@@ -231,7 +231,7 @@ try {
   await assignedCard.getByText('Drivers requested: 3 · Assigned: 2 · 1 still needed').waitFor();
   await assignedCard.getByRole('region',{name:'Day Shift drivers'}).getByText('Day Shift',{exact:true}).waitFor();
   await assignedCard.getByRole('region',{name:'Night Shift drivers'}).getByText('Night Shift',{exact:true}).waitFor();
-  // A shift list starts at one row, grows through three, then scrolls.
+  // Each shift list reserves space for three generous two-line rows and scrolls after that.
   for (const shift of ['Day', 'Night']) {
     const metrics = await assignedCard.getByRole('region',{name:`${shift} Shift drivers`}).evaluate(panel => {
       const list = panel.querySelector('.overflow-y-auto');
@@ -253,14 +253,13 @@ try {
         nameRight: name?.getBoundingClientRect().right || 0, controlsLeft: controls?.getBoundingClientRect().left || 0 };
     });
     assert.ok(metrics.width >= 240, `${shift} shift panel should be wide enough for wrapped names at ${width}px`);
-    assert.ok(metrics.rowMinHeight >= 70 && metrics.heights[0] >= metrics.rowMinHeight && metrics.heights[0] < metrics.rowMinHeight * 1.5,
-      `${shift} shift list starts at one row at ${width}px`);
-    assert.ok(metrics.heights[1] > metrics.heights[0] && metrics.heights[2] > metrics.heights[1]
-      && metrics.heights[3] <= metrics.heights[2] + 1 && metrics.scrollsAtFour,
-      `${shift} shift list grows to three rows and scrolls on the fourth at ${width}px`);
+    assert.ok(metrics.rowMinHeight >= 100 && metrics.heights[0] >= metrics.rowMinHeight * 3 - 2,
+      `${shift} shift list reserves three padded driver rows at ${width}px`);
+    assert.ok(metrics.heights.every(height => Math.abs(height - metrics.heights[0]) < 2) && metrics.scrollsAtFour,
+      `${shift} shift list holds its height and scrolls on the fourth row at ${width}px`);
     assert.equal(metrics.whiteSpace, 'normal', `${shift} shift names should wrap`);
     assert.notEqual(metrics.textOverflow, 'ellipsis', `${shift} shift names must not truncate`);
-    assert.ok(metrics.rowRight - metrics.controlsRight < 12 && metrics.nameRight <= metrics.controlsLeft,
+    assert.ok(metrics.rowRight - metrics.controlsRight <= 16 && metrics.nameRight <= metrics.controlsLeft,
       `${shift} shift controls should use the right side without overlapping the driver name at ${width}px`);
   }
   assert.equal(await assignedCard.getByLabel('1 day shift drivers').count(),1);
@@ -333,7 +332,7 @@ try {
   await queue.getByRole('button',{name:/Needs a driver/}).click();
   const linkedCard=dialog.getByRole('article').filter({has:page.getByRole('heading',{name:'Pipe run ltl',exact:true})});
   await linkedCard.getByText('Choose drivers').click();
-  assert.equal(await linkedCard.getByRole('checkbox',{name:'Choose Outside Driver for Pipe run ltl'}).isDisabled(),true,'ongoing assignment stays visible but unavailable');
+  assert.equal(await linkedCard.getByRole('checkbox',{name:'Choose Outside Driver for Pipe run ltl'}).isEnabled(),true,'an assigned driver remains selectable before work starts');
   assert.equal(await linkedCard.getByRole('checkbox',{name:'Choose Isaac H. for Pipe run ltl'}).isDisabled(),true,'inactive driver stays visible');
   await linkedCard.getByRole('checkbox',{name:'Choose Nitto–Anthony (Marcial Lebaron) for Pipe run ltl'}).check();
   await linkedCard.getByRole('combobox',{name:'Shift for Nitto–Anthony (Marcial Lebaron) on Pipe run ltl'}).selectOption('night');
@@ -374,6 +373,8 @@ try {
   await page.getByRole('region',{name:'In progress jobs'}).getByRole('article').filter({hasText:'Pipe run water-hauling'}).waitFor();
   await assignedLinkedCard.getByText('Choose drivers').click();
   await assignedLinkedCard.getByText('Working · Day').waitFor();
+  assert.equal(await assignedLinkedCard.getByRole('checkbox',{name:'Choose Outside Driver for Pipe run ltl'}).isDisabled(),true,
+    'an in-progress driver remains visible but unavailable on another job');
   if (width >= 1024) {
     const workLaneWidth=await page.getByRole('region',{name:'Assigned jobs'}).evaluate(element => element.getBoundingClientRect().width / element.parentElement.getBoundingClientRect().width);
     assert.ok(workLaneWidth > .45 && workLaneWidth < .55, `assigned and in-progress jobs should split the board at ${width}px`);
@@ -382,6 +383,8 @@ try {
   assert.equal(await progressCard.getByRole('button',{name:'Edit',exact:true}).count(),0);
   await progressCard.getByRole('button',{name:'Mark completed',exact:true}).click();
   await progressCard.waitFor({state:'detached'});
+  assert.equal(await assignedLinkedCard.getByRole('checkbox',{name:'Choose Outside Driver for Pipe run ltl'}).isEnabled(),true,
+    'completing the active job releases the driver for another assignment');
   await page.getByRole('combobox',{name:'Job status',exact:true}).selectOption('completed');
   const completedCard=page.getByRole('region',{name:'Completed jobs'}).getByRole('article').filter({hasText:'Pipe run water-hauling'});
   await completedCard.waitFor();

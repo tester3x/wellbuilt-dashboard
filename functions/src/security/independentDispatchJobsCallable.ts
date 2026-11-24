@@ -124,7 +124,8 @@ export const staffIndependentDispatchJobs = httpsV2.onCall(
         customerRef ? tx.get(customerRef) : Promise.resolve(null),
         newCustomerRef ? tx.get(newCustomerRef) : Promise.resolve(null),
         newCustomerRef ? tx.get(companyRef.collection('independent_dispatch_customers').limit(500)) : Promise.resolve(null),
-        ['assign', 'addDriver', 'addDrivers', 'replaceDriver', 'update'].includes(op) ? tx.get(db.collection(COLLECTION).where('companyId', '==', authority.companyId)) : Promise.resolve(null),
+        (['assign', 'addDriver', 'addDrivers', 'replaceDriver', 'update'].includes(op) || (op === 'status' && raw.status === 'in_progress'))
+          ? tx.get(db.collection(COLLECTION).where('companyId', '==', authority.companyId)) : Promise.resolve(null),
       ]);
       if (!hasIndependentDispatchPackage(freshCompany.data()))
         throw new httpsV2.HttpsError('permission-denied', 'independent_dispatch_package_inactive');
@@ -312,6 +313,10 @@ export const staffIndependentDispatchJobs = httpsV2.onCall(
       if (op === 'status') {
         if (!independentJobTransition(previous!.status, raw.status as IndependentJobStatus))
           throw new httpsV2.HttpsError('failed-precondition', 'invalid_job_transition');
+        if (raw.status === 'in_progress' && assignedDriverKeys(previous!).some(key =>
+          hasDriverAssignmentConflict({ ...previous, id: jobRef.id }, key,
+            otherJobs?.docs.map(doc => ({ ...doc.data(), id: doc.id })) || [])))
+          throw new httpsV2.HttpsError('failed-precondition', 'driver_assignment_conflict');
         patch = { status: raw.status, ...(raw.status === 'completed' ? { completedAt: now } : {}) };
       }
       if (op === 'markWhatsAppSent') {
