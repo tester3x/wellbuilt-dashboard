@@ -56,8 +56,8 @@ function JobDialpadLinks({ job, directory, drivers, profiles }: { job: Independe
   </div>;
 }
 
-export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers }: {
-  companyId: string; canWrite: boolean; canManageDrivers: boolean;
+export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers, canManageCustomers }: {
+  companyId: string; canWrite: boolean; canManageDrivers: boolean; canManageCustomers: boolean;
 }) {
   const [jobs, setJobs] = useState<IndependentJob[]>([]);
   const [drivers, setDrivers] = useState<ExternalDriver[]>([]);
@@ -89,6 +89,14 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
   const [saveCustomer, setSaveCustomer] = useState(false);
   const [savePickup, setSavePickup] = useState(false);
   const [saveDestination, setSaveDestination] = useState(false);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickCustomerName, setQuickCustomerName] = useState('');
+  const [quickCustomerSearch, setQuickCustomerSearch] = useState('');
+  const [quickCustomerSectors, setQuickCustomerSectors] = useState<IndependentSector[]>([]);
+  const [quickCustomerOperators, setQuickCustomerOperators] = useState<string[]>([]);
+  const [quickCustomerError, setQuickCustomerError] = useState('');
+  const [quickCustomerBusy, setQuickCustomerBusy] = useState(false);
+  const [fullCatalogLocations, setFullCatalogLocations] = useState(false);
   const [sector, setSector] = useState<IndependentSector | ''>('');
   const [sectorFields, setSectorFields] = useState<Record<string, string>>({});
   const [categoryId, setCategoryId] = useState('');
@@ -148,6 +156,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     setForm(EMPTY); setEditing(null); setScheduledLocal(''); setEstimatedEndLocal(''); setCustomerId(''); setContactId(''); setNewCustomer(false); setSaveCustomer(false); setSector(''); setSectorFields({}); setCategoryId(''); setAsset('');
     setOperatorOverride(null);
     setSavePickup(false); setSaveDestination(false);
+    setFullCatalogLocations(false);
     setPastedRequest(''); setParseReport(null);
     creation.current = { jobId: crypto.randomUUID(), requestId: crypto.randomUUID() };
   }
@@ -202,6 +211,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     ? catalogOperators.filter(operator => directory.catalogOperators?.includes(operator.name) || mappedOperators.includes(operator.name)) : catalogOperators;
   const matchedOperator = matchIndependentOperator([selectedCustomer?.name || form.customer, ...(selectedCustomer?.alternateNames || [])], allowedOperators);
   const operatorName = operatorOverride ?? (mappedOperators.length > 1 ? '__customer__' : mappedOperators[0] || matchedOperator);
+  const selectedOperatorNames = operatorName === '__customer__' ? mappedOperators : operatorName ? [operatorName] : [];
   const operatorNamesKey = JSON.stringify(operatorName === '__customer__' ? mappedOperators : operatorName ? [operatorName] : []);
   useEffect(() => {
     const operatorNames = JSON.parse(operatorNamesKey) as string[];
@@ -215,9 +225,12 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
   const locationResults = (key: 'pickup' | 'destination') => {
     const query = form[key];
     const saved = key === 'pickup' ? selectedCustomer?.pickupLocations || [] : selectedCustomer?.deliveryLocations || [];
+    const selectedNames = new Set(selectedOperatorNames.map(name => name.toLowerCase()));
+    const disposalPool = fullCatalogLocations || selectedNames.size === 0
+      ? catalogDisposals : catalogDisposals.filter(row => selectedNames.has(row.operator?.toLowerCase()));
     return combinedLocationResults(query, {
       wells: [], operatorWells: catalogWells,
-      disposalMatches: searchDisposals(query, catalogDisposals, 15),
+      disposalMatches: searchDisposals(query, disposalPool, 15),
       customLocations: saved.map(locationName => ({ locationName, company: selectedCustomer?.name || form.customer })),
     });
   };
@@ -289,6 +302,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
   }
   function chooseSavedCustomer(id: string) {
     setOperatorOverride(null);
+    setFullCatalogLocations(false);
     setSavePickup(false); setSaveDestination(false);
     const next = directory?.customers.find(customer => customer.id === id);
     const retainParsed = !!parseReport && !customerId;
@@ -301,6 +315,33 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     setSector(nextSector);
     setSectorFields(retainParsed && nextSector === parsedSector ? parseReport?.sectorFields || {} : {});
     setCategoryId(''); setAsset('');
+  }
+  const normalizedQuickName = quickCustomerName.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const quickDuplicate = directory?.customers.find(customer => [customer.name, ...(customer.alternateNames || [])]
+    .some(name => name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() === normalizedQuickName));
+  async function saveQuickCustomer() {
+    if (!directory || !normalizedQuickName || !quickCustomerSectors.length || quickDuplicate) return;
+    setQuickCustomerBusy(true); setQuickCustomerError('');
+    const id = crypto.randomUUID();
+    try {
+      await independentDispatchDirectory({ op: 'saveCustomer', customer: {
+        id, name: quickCustomerName.trim(), alternateNames: [], contacts: [], phoneE164: '',
+        sectors: quickCustomerSectors, wellCatalogOperators: quickCustomerOperators,
+        workCategories: [], jobNames: [], pickupLocations: [], deliveryLocations: [], active: true,
+      } });
+      const refreshed = await independentDispatchDirectory({ op: 'list' });
+      if (refreshed.companyId !== companyId) throw Error('Company scope changed.');
+      const saved = refreshed.customers.find(customer => customer.id === id);
+      if (!saved) throw Error('Customer save was not confirmed. Refresh and try again.');
+      setDirectory(refreshed); setCustomerId(saved.id); setNewCustomer(false); setSaveCustomer(false); setContactId('');
+      setOperatorOverride(null); setFullCatalogLocations(false);
+      setForm(current => ({ ...current, customer: saved.name }));
+      if (!sector || !saved.sectors.includes(sector)) setSector(saved.sectors.length === 1 ? saved.sectors[0] : '');
+      setQuickAddOpen(false); setQuickCustomerName(''); setQuickCustomerSearch(''); setQuickCustomerSectors([]); setQuickCustomerOperators([]);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Unable to save customer.';
+      setQuickCustomerError(detail.includes('customer_name_conflict') ? 'That company name is already saved.' : detail);
+    } finally { setQuickCustomerBusy(false); }
   }
   function fillFromRequest() {
     if (!directory || !pastedRequest.trim() || editing) return;
@@ -487,13 +528,15 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2"><div><h2 className={`text-lg font-semibold ${editing ? 'text-amber-200' : 'text-cyan-300'}`}>{editing ? `Editing job: ${editing.title}` : 'New Independent Dispatch job'}</h2>{editing && <p className="mt-1 text-sm text-amber-100">{editing.customer} · Review the details below, then Save changes.</p>}</div><button type="button" className="text-sm text-cyan-200 underline" onClick={editing ? leaveEdit : () => setIntakeOpen(false)}>{editing ? 'Cancel edit / back to board' : 'Hide intake'}</button></div>
       <fieldset disabled={busy || !loaded} className="grid gap-3 md:grid-cols-2">
         {(!editing || editing.sector) ? <>
-          <div className="text-xs text-gray-300">Customer *<select aria-label="Customer" required value={newCustomer ? '__new__' : customerId} className={inputClass} onChange={event => {
+          <div className="text-xs text-gray-300">Customer *<div className="flex items-stretch gap-2"><select aria-label="Customer" required value={newCustomer ? '__new__' : customerId} className={inputClass} onChange={event => {
             if (event.target.value === '__new__') { setOperatorOverride(null); setNewCustomer(true); setSaveCustomer(false); setSavePickup(false); setSaveDestination(false); setCustomerId(''); setContactId('');
               setForm(current => ({ ...current, customer: parseReport?.customerLabel || '',
                 ...(parseReport ? {} : { jobContactName: '', jobContactRole: '', jobContactPhoneE164: '' }) }));
               setSector(parseReport?.sector || ''); setSectorFields(parseReport?.sectorFields || {}); setCategoryId(''); setAsset(''); return; }
             chooseSavedCustomer(event.target.value);
           }}><option value="">Choose customer…</option>{directory?.customers.map(customer => <option key={customer.id} value={customer.id}>{customer.name}</option>)}<option value="__new__">NEW customer…</option></select>
+            {canManageCustomers && <button type="button" aria-label="Quick add customer" title="Quick add a saved billing customer" className="shrink-0 rounded border border-cyan-700 px-3 text-lg text-cyan-200 hover:bg-cyan-900/40"
+              onClick={() => { setQuickAddOpen(true); setQuickCustomerError(''); setQuickCustomerSectors(sector ? [sector] : directory?.sectors.length === 1 ? [...directory.sectors] : []); }}>+</button>}</div>
             {newCustomer && <div className="mt-2 space-y-2"><label className="block">NEW customer · enter the official company name
               <input aria-label="New customer's official company name" required maxLength={180} value={form.customer}
                 onChange={event => setForm(current => ({ ...current, customer: event.target.value }))} className={inputClass} />
@@ -537,9 +580,11 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
             <option value="">No NDIC wells — saved locations and manual entry</option>
             {mappedOperators.length > 1 && <option value="__customer__">All {mappedOperators.length} sources saved for {selectedCustomer?.name}</option>}
             {operatorName && operatorName !== '__customer__' && !allowedOperators.some(operator => operator.name === operatorName) && <option value={operatorName}>{operatorName}</option>}
-            {allowedOperators.map(operator => <option key={operator.name} value={operator.name}>{operator.name}{operator.well_count != null ? ` · ${operator.well_count} wells` : ''}</option>)}
+            {allowedOperators.map(operator => <option key={operator.name} value={operator.name}>{operator.name}{operator.well_count != null ? ` · ${operator.well_count} wells` : ''}{operator.disposal_count ? ` · ${operator.disposal_count} SWDs` : ''}</option>)}
           </select>
           <p className="mt-1 text-gray-400">The paying customer stays {selectedCustomer?.name || form.customer || 'the chosen customer'}. This source controls which NDIC wells appear. Set its usual sources in that customer’s profile; saved locations and disposal sites remain available.</p>
+          <button type="button" className="mt-2 text-xs text-cyan-200 underline" aria-pressed={fullCatalogLocations}
+            onClick={() => setFullCatalogLocations(value => !value)}>{fullCatalogLocations ? 'Use associated locations first' : 'Search full catalog, including all SWDs'}</button>
           {catalogError && <p className="mt-1 text-amber-200">{catalogError}</p>}
         </div>
         {FIELDS.map(([key, label, max, required]) => key === 'pickup' || key === 'destination' ? <div key={key} className="relative text-xs text-gray-300">
@@ -595,6 +640,27 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
           <button type="button" className="text-sm text-gray-300" onClick={resetForm}>Clear / new job</button></div>
       </fieldset>
     </form>}
+    {quickAddOpen && canManageCustomers && <div role="dialog" aria-modal="true" aria-label="Quick add billing customer" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded border border-cyan-700 bg-gray-900 p-4 text-white">
+        <div className="flex items-center justify-between gap-3"><h2 className="font-semibold text-cyan-200">Quick add billing customer</h2><button type="button" aria-label="Close quick add customer" className="text-gray-300" onClick={() => setQuickAddOpen(false)}>✕</button></div>
+        <p className="mt-1 text-xs text-gray-400">Search exact catalog names or enter a manual customer. The billing customer remains independent from pickup and delivery operators.</p>
+        <label className="mt-3 block text-xs text-gray-300">Search master catalog
+          <input value={quickCustomerSearch} onChange={event => setQuickCustomerSearch(event.target.value)} placeholder="Search exact operator name" className={`${inputClass} mt-1`} />
+        </label>
+        {quickCustomerSearch.trim() && <div className="mt-1 max-h-32 overflow-y-auto rounded border border-gray-700 p-1">{catalogOperators
+          .filter(operator => operator.name.toLowerCase().includes(quickCustomerSearch.trim().toLowerCase())).slice(0, 20)
+          .map(operator => <button key={operator.name} type="button" className="block w-full p-1 text-left text-xs text-cyan-200 hover:bg-gray-800"
+            onClick={() => { setQuickCustomerName(operator.name); setQuickCustomerSearch(''); }}>Use {operator.name}</button>)}</div>}
+        <label className="mt-3 block text-xs text-gray-300">Official billing customer name
+          <input aria-label="Quick customer official name" maxLength={180} value={quickCustomerName} onChange={event => setQuickCustomerName(event.target.value)} className={`${inputClass} mt-1`} />
+        </label>
+        {quickDuplicate && <p className="mt-1 text-xs text-amber-200">Already saved as {quickDuplicate.name}. Choose it from the normal customer list.</p>}
+        <fieldset className="mt-3 rounded border border-gray-700 p-3"><legend className="px-1 text-xs text-gray-300">Customer sectors</legend><div className="grid gap-2 sm:grid-cols-2">{directory?.sectors.map(value => <label key={value} className="text-sm"><input type="checkbox" className="mr-2" checked={quickCustomerSectors.includes(value)} onChange={event => setQuickCustomerSectors(current => event.target.checked ? [...current, value] : current.filter(item => item !== value))} />{sectorLabel(value)}</label>)}</div></fieldset>
+        <fieldset className="mt-3 rounded border border-gray-700 p-3"><legend className="px-1 text-xs text-gray-300">Associated NDIC sources (optional)</legend><p className="mb-2 text-xs text-gray-400">Select exact source records only; add more than one when the customer uses multiple operators.</p><div className="max-h-36 overflow-y-auto">{catalogOperators.map(operator => <label key={operator.name} className="block py-0.5 text-xs"><input type="checkbox" className="mr-2" checked={quickCustomerOperators.includes(operator.name)} onChange={event => setQuickCustomerOperators(current => event.target.checked ? [...current, operator.name] : current.filter(name => name !== operator.name))} />{operator.name}</label>)}</div></fieldset>
+        {quickCustomerError && <p role="alert" className="mt-2 text-sm text-red-300">{quickCustomerError}</p>}
+        <div className="mt-4 flex justify-end gap-2"><button type="button" className="rounded border border-gray-600 px-3 py-2 text-sm" onClick={() => setQuickAddOpen(false)}>Cancel</button><button type="button" className={buttonClass} disabled={quickCustomerBusy || !normalizedQuickName || !quickCustomerSectors.length || !!quickDuplicate} onClick={() => void saveQuickCustomer()}>{quickCustomerBusy ? 'Saving…' : 'Save and select customer'}</button></div>
+      </div>
+    </div>}
     </div>
   </div>;
 }

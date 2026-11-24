@@ -101,8 +101,23 @@ export const staffIndependentDispatchDirectory = httpsV2.onCall(
       const [operators, disposals] = await Promise.all([
         db.collection('operators').limit(1000).get(), db.collection('disposals').limit(3000).get(),
       ]);
+      const operatorRows = new Map<string, any>();
+      for (const doc of operators.docs) {
+        const row = doc.data();
+        if (typeof row.name !== 'string' || !row.name.trim()) continue;
+        operatorRows.set(row.name, { ...row, catalog_sources: ['wells'] });
+      }
+      for (const doc of disposals.docs) {
+        const row = doc.data();
+        if (typeof row.operator !== 'string' || !row.operator.trim()) continue;
+        const existing = operatorRows.get(row.operator);
+        operatorRows.set(row.operator, existing
+          ? { ...existing, disposal_count: (existing.disposal_count || 0) + 1,
+            catalog_sources: [...new Set([...(existing.catalog_sources || []), 'disposals'])] }
+          : { name: row.operator, disposal_count: 1, catalog_sources: ['disposals'] });
+      }
       return { ok: true, companyId: authority.companyId,
-        operators: operators.docs.map(doc => doc.data()).filter(row => typeof row.name === 'string')
+        operators: [...operatorRows.values()]
           .sort((a, b) => a.name.localeCompare(b.name)),
         disposals: disposals.docs.map(doc => doc.data()).filter(row => typeof row.well_name === 'string') };
     }

@@ -9,11 +9,7 @@ const join = (value: string[] | undefined) => (value || []).join('\n');
 const normalizeName = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const catalogSearchMatches = (name: string, query: string) => {
   const term = query.trim().toLowerCase();
-  if (!term) return true;
-  if (name.toLowerCase().includes(term)) return true;
-  const legalName = name.toUpperCase();
-  return (/^(chord|chorde|cord)( energy)?$/.test(term) && /OASIS|WHITING|ENERPLUS/.test(legalName))
-    || (/^exxon(mobil)?$/.test(term) && legalName.includes('XTO'));
+  return !term || name.toLowerCase().includes(term);
 };
 
 export function IndependentDispatchSetupCard({ companyId, canEdit }: { companyId: string; canEdit: boolean }) {
@@ -93,7 +89,7 @@ export function IndependentDispatchSetupCard({ companyId, canEdit }: { companyId
       </fieldset>
       <fieldset disabled={!canEdit || busy} className="mt-6 border-t border-gray-700 pt-4">
         <legend className="text-sm font-medium">NDIC well data sources</legend>
-        <p className="mt-1 text-xs text-gray-400">These are registered well operators, not your dispatch customers. Search Chord to find its Oasis, Whiting, and Enerplus records, or ExxonMobil to find XTO. An empty list makes all sources available. Manage paying customers below.</p>
+        <p className="mt-1 text-xs text-gray-400">These are exact operator names from the well and SWD catalogs, not your dispatch customers. An empty list makes all sources available. Manage paying customers below.</p>
         <input aria-label="Find NDIC operator" value={operatorSearch} onChange={event => setOperatorSearch(event.target.value)} placeholder="Find NDIC operator, e.g. XTO"
           className="mt-2 w-full rounded border border-gray-600 bg-gray-900 p-2 text-sm text-white" />
         <div className="mt-2 max-h-56 space-y-1 overflow-y-auto rounded border border-gray-700 p-2">
@@ -101,6 +97,7 @@ export function IndependentDispatchSetupCard({ companyId, canEdit }: { companyId
             .map(operator => <label key={operator.name} className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={catalogOperators.includes(operator.name)} onChange={event => setCatalogOperators(current => event.target.checked
                 ? [...current, operator.name] : current.filter(name => name !== operator.name))} />{operator.name}{operator.state ? ` (${operator.state})` : ''}
+              {operator.disposal_count ? <span className="text-xs text-amber-300">{operator.disposal_count} SWD{operator.disposal_count === 1 ? '' : 's'}</span> : null}
             </label>)}
         </div>
         <p className="mt-1 text-xs text-gray-400">{catalogOperators.length ? `${catalogOperators.length} NDIC sources selected` : 'All NDIC sources available'}</p>

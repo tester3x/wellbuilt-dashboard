@@ -29,12 +29,12 @@ export async function independentDispatchJobs(data){
  if(data.op==='status')Object.assign(job,{status:data.status,revision:job.revision+1});
  return {ok:true,job};
 }`;
-const bundle = await build({ stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {IndependentDispatchBoard} from './src/components/IndependentDispatchBoard';createRoot(document.getElementById('root')).render(<IndependentDispatchBoard companyId="fixture" canWrite={true} canManageDrivers={true}/>);`, loader: 'tsx', resolveDir: process.cwd() }, bundle: true, write: false, jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' }, plugins: [{ name: 'fixture', setup(b) {
+const bundle = await build({ stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {IndependentDispatchBoard} from './src/components/IndependentDispatchBoard';createRoot(document.getElementById('root')).render(<IndependentDispatchBoard companyId="fixture" canWrite={true} canManageDrivers={true} canManageCustomers={true}/>);`, loader: 'tsx', resolveDir: process.cwd() }, bundle: true, write: false, jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' }, plugins: [{ name: 'fixture', setup(b) {
   b.onResolve({ filter: /^next\/link$/ }, () => ({ path: 'next/link', namespace: 'fixture-link' }));
   b.onLoad({ filter: /.*/, namespace: 'fixture-link' }, () => ({ contents: `import React from 'react';export default function Link({href,children,...props}){return React.createElement('a',{href,...props},children)}`, loader: 'js', resolveDir: process.cwd() }));
   b.onResolve({ filter: /^@\/lib\/(independentDispatchJobs|independentDispatchDirectory|externalAssignmentDelivery|independentDriverProfiles)$/ }, a => ({ path: a.path, namespace: 'fixture' }));
   b.onLoad({ filter: /.*/, namespace: 'fixture' }, a => ({ contents: a.path.endsWith('independentDispatchJobs') ? transport
-    : a.path.endsWith('independentDispatchDirectory') ? `export const independentDispatchDirectory=async()=>({ok:true,companyId:'fixture',sectors:['water-hauling','ltl','otr','hot-shot','aggregate'],communicationChannels:['sms'],dispatchPhoneE164:'+17015550100',customers:[{id:'customer-a',name:'Customer A',phoneE164:'+17015550111',active:true,sectors:['water-hauling','ltl','otr','hot-shot','aggregate'],contacts:[{id:'john',name:'John Wick',role:'Company man',phoneE164:'+17015550112'},{id:'jane',name:'Jane Doe',role:'Lead',phoneE164:'+17015550113'}],workCategories:[{id:'rig-work',name:'Rig Work',sector:'water-hauling',sourceChannels:['Rig Work chat'],assets:['Rig 429']}],jobNames:['Pipe run'],pickupLocations:['Yard A'],deliveryLocations:['Site B']},{id:'bob',name:"Bob's Hot Shot LLC",alternateNames:["Bob's",'BHS'],phoneE164:'',active:true,sectors:['hot-shot'],jobNames:[],pickupLocations:[],deliveryLocations:[]}]});export const independentDispatchCatalog=async()=>({operators:[{name:'XTO ENERGY INC'}],disposals:[]});export const independentOperatorWells=async()=>[{well_name:'XTO 1',operator:'XTO ENERGY INC'}];`
+    : a.path.endsWith('independentDispatchDirectory') ? `let customers=[{id:'customer-a',name:'Customer A',phoneE164:'+17015550111',active:true,sectors:['water-hauling','ltl','otr','hot-shot','aggregate'],contacts:[{id:'john',name:'John Wick',role:'Company man',phoneE164:'+17015550112'},{id:'jane',name:'Jane Doe',role:'Lead',phoneE164:'+17015550113'}],workCategories:[{id:'rig-work',name:'Rig Work',sector:'water-hauling',sourceChannels:['Rig Work chat'],assets:['Rig 429']}],jobNames:['Pipe run'],pickupLocations:['Yard A'],deliveryLocations:['Site B']},{id:'bob',name:"Bob's Hot Shot LLC",alternateNames:["Bob's",'BHS'],phoneE164:'',active:true,sectors:['hot-shot'],jobNames:[],pickupLocations:[],deliveryLocations:[]},{id:'tallgrass',name:'Tallgrass',phoneE164:'',active:true,sectors:['water-hauling'],wellCatalogOperators:['XTO ENERGY INC','SECOND WELL OPERATOR'],jobNames:[],pickupLocations:[],deliveryLocations:[]}];const directory=()=>({ok:true,companyId:'fixture',sectors:['water-hauling','ltl','otr','hot-shot','aggregate'],communicationChannels:['sms'],dispatchPhoneE164:'+17015550100',customers:structuredClone(customers)});export const independentDispatchDirectory=async data=>{if(data?.op==='saveCustomer'){const duplicate=customers.find(c=>c.id!==data.customer.id&&[c.name,...(c.alternateNames||[])].some(n=>n.toLowerCase()===data.customer.name.toLowerCase()));if(duplicate)throw Error('customer_name_conflict');customers=customers.filter(c=>c.id!==data.customer.id).concat(structuredClone(data.customer));return {ok:true,customer:data.customer};}return directory()};export const independentDispatchCatalog=async()=>({operators:[{name:'CHORD ENERGY TEST EXACT'},{name:'Disposal Co.',disposal_count:1,catalog_sources:['disposals']},{name:'SECOND WELL OPERATOR',well_count:1},{name:'XTO ENERGY INC',well_count:1}],disposals:[{well_name:'SEPARATE DISPOSAL SWD',operator:'Disposal Co.',api_no:'SWD-1'}]});export const independentOperatorWells=async operator=>operator==='XTO ENERGY INC'?[{well_name:'XTO PICKUP 1',operator,api_no:'XTO-1'}]:operator==='SECOND WELL OPERATOR'?[{well_name:'SECOND PICKUP 1',operator,api_no:'SECOND-1'}]:[];`
     : a.path.endsWith('independentDriverProfiles') ? `let profiles=[{driverKey:'outside:driver-a',phoneE164:'+17015550999',whatsappName:'Outside A WA'},{driverKey:'wellbuilt:wb-marcial',phoneE164:'+17015550888',whatsappName:'Marcial WA'}];window.savedProfiles=profiles;export const listIndependentDriverProfiles=async()=>structuredClone(profiles);export const saveIndependentDriverProfile=async(p,expectedRevision)=>{const previous=profiles.find(x=>x.driverKey===p.driverKey);if((previous?.revision||0)!==expectedRevision)throw Error('revision_conflict');const saved={...p,companyId:'fixture',revision:expectedRevision+1,updatedAt:new Date().toISOString(),updatedBy:'fixture'};profiles=profiles.filter(x=>x.driverKey!==p.driverKey).concat(saved);window.savedProfiles=profiles;return saved};`
     : `let roster=[{externalDriverId:'driver-a',displayName:'Outside Driver',phoneE164:'+17015550123',channels:['sms'],active:true},...['b','c','d','e','f'].map(x=>({externalDriverId:'driver-'+x,displayName:'Driver '+x.toUpperCase(),phoneE164:'',channels:[],active:true,shiftPreference:x==='b'?'night':undefined})),{externalDriverId:'isaac',displayName:'Isaac H.',phoneE164:'+17015550124',channels:[],active:false,shiftPreference:'day'}];export const listExternalDrivers=async()=>structuredClone(roster);`, loader: 'js' }));
 } }] });
@@ -409,7 +409,59 @@ try {
     assert.ok(page.url().startsWith('http://127.0.0.1:') && await page.getByRole('heading',{name:'Dispatch board'}).isVisible(), 'another share also preserves the dispatch tab');
     await shareTab.close();
   }
-  await page.close();
+ await page.close();
  }
- console.log('Independent Dispatch actual UI: five sector forms, compact waiting alert/modal, checkbox crew batch and swap, adaptive work lanes, assign/start/complete, filters, terminal lock; desktop/mobile; no messaging.');
+ const regressionPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+ await regressionPage.goto(`http://127.0.0.1:${server.address().port}`);
+ await regressionPage.getByRole('button',{name:'New job / paste request'}).click();
+ await regressionPage.getByLabel('Job name *').fill('Draft survives quick add');
+ assert.equal(await regressionPage.getByRole('combobox',{name:'Customer',exact:true}).locator('option').filter({hasText:'CHORD ENERGY TEST EXACT'}).count(),0,
+   'normal customer list contains only saved company customers');
+ await regressionPage.getByRole('button',{name:'Quick add customer'}).click();
+ await regressionPage.getByLabel('Search master catalog').fill('chord');
+ await regressionPage.getByRole('button',{name:'Use CHORD ENERGY TEST EXACT'}).click();
+ await regressionPage.getByRole('checkbox',{name:'Water hauling'}).check();
+ await regressionPage.getByRole('button',{name:'Save and select customer'}).click();
+ await regressionPage.getByRole('dialog',{name:'Quick add billing customer'}).waitFor({state:'detached'});
+ assert.equal(await regressionPage.getByRole('combobox',{name:'Customer',exact:true}).inputValue(),
+   await regressionPage.getByRole('combobox',{name:'Customer',exact:true}).locator('option',{hasText:'CHORD ENERGY TEST EXACT'}).getAttribute('value'),
+   'quick-added customer is selected');
+ assert.equal(await regressionPage.getByLabel('Job name *').inputValue(),'Draft survives quick add','quick add preserves the job draft');
+ await regressionPage.getByRole('button',{name:'Quick add customer'}).click();
+ await regressionPage.getByLabel('Quick customer official name').fill('Tallgrass');
+ await regressionPage.getByText('Already saved as Tallgrass').waitFor();
+ assert.equal(await regressionPage.getByRole('button',{name:'Save and select customer'}).isDisabled(),true,'quick add blocks duplicate customers');
+ await regressionPage.getByRole('button',{name:'Close quick add customer'}).click();
+ await regressionPage.getByRole('button',{name:'Clear / new job'}).click();
+ await regressionPage.getByRole('combobox',{name:'Customer',exact:true}).selectOption('tallgrass');
+ assert.equal(await regressionPage.getByRole('combobox',{name:'Well catalog operator'}).inputValue(),'__customer__','multiple customer operator associations load together');
+ await regressionPage.getByLabel('Job name *').fill('TEST ONLY / NO WORK REQUIRED');
+ await regressionPage.getByLabel('Pickup address / location').fill('XTO PICK');
+ await regressionPage.getByText('XTO PICKUP 1',{exact:true}).click();
+ await regressionPage.getByLabel('Delivery address / location').fill('SEPARATE DISPOSAL');
+ assert.equal(await regressionPage.getByText('SEPARATE DISPOSAL SWD',{exact:true}).count(),0,'unassociated SWD is not mixed into prioritized results');
+ await regressionPage.getByRole('button',{name:'Search full catalog, including all SWDs'}).click();
+ await regressionPage.getByLabel('Delivery address / location').focus();
+ await regressionPage.getByText('SEPARATE DISPOSAL SWD',{exact:true}).click();
+ await regressionPage.getByRole('combobox',{name:'Water type'}).selectOption({label:'Production water'});
+ await regressionPage.getByLabel('Estimated barrels').fill('1');
+ await regressionPage.getByRole('button',{name:'Create job',exact:true}).click();
+ const regressionQueue=regressionPage.getByRole('region',{name:'Needs a driver jobs'});
+ await regressionQueue.getByRole('button',{name:/Needs a driver 1/}).click();
+ const regressionDialog=regressionPage.getByRole('dialog',{name:'Jobs needing a driver'});
+ const regressionCard=regressionDialog.getByRole('article').filter({hasText:'TEST ONLY / NO WORK REQUIRED'});
+ await regressionCard.getByText('Choose drivers').click();
+ await regressionCard.getByRole('checkbox',{name:'Choose Nitto–Anthony (Marcial Lebaron) for TEST ONLY / NO WORK REQUIRED'}).check();
+ await regressionCard.getByRole('combobox',{name:'Shift for Nitto–Anthony (Marcial Lebaron) on TEST ONLY / NO WORK REQUIRED'}).selectOption('day');
+ await regressionCard.getByRole('button',{name:'Assign selected drivers'}).click();
+ await regressionDialog.waitFor({state:'detached'});
+ const regressionAssigned=regressionPage.getByRole('region',{name:'Assigned jobs'}).getByRole('article').filter({hasText:'TEST ONLY / NO WORK REQUIRED'});
+ await regressionAssigned.getByText('Preview WhatsApp message').click();
+ const preview=regressionAssigned.getByTestId('independent-whatsapp-message-preview');
+ assert.match(await preview.textContent(),/Customer: Tallgrass/);
+ assert.match(await preview.textContent(),/XTO PICKUP 1/);
+ assert.match(await preview.textContent(),/SEPARATE DISPOSAL SWD/);
+ assert.equal(await regressionAssigned.getByText('Marked sent').count(),0,'regression stops at WhatsApp preview and never marks or sends');
+ await regressionPage.close();
+  console.log('Independent Dispatch actual UI: five sector forms, compact waiting alert/modal, checkbox crew batch and swap, adaptive work lanes, assign/start/complete, filters, terminal lock; desktop/mobile; no messaging.');
 } finally { await browser.close(); await new Promise(resolve=>server.close(resolve)); }

@@ -37,8 +37,15 @@ describe('Independent Dispatch directory', () => {
     records.set('wells/xto-one', { well_name: 'XTO 1', operator: 'XTO ENERGY INC' });
     records.set('wells/exmo-one', { well_name: 'EXMO 1', operator: 'EXXONMOBIL OIL CORPORATION' });
     records.set('disposals/swd-one', { well_name: 'SWD 1', operator: 'Disposal Co.' });
+    records.set('disposals/swd-two', { well_name: 'SWD 2', operator: 'XTO ENERGY INC' });
     await expect(call({ op: 'catalog' })).resolves.toMatchObject({ companyId: 'company-a',
-      operators: [{ name: 'XTO ENERGY INC' }], disposals: [{ well_name: 'SWD 1' }] });
+      operators: [
+        { name: 'Disposal Co.', disposal_count: 1, catalog_sources: ['disposals'] },
+        { name: 'XTO ENERGY INC', disposal_count: 1, catalog_sources: ['wells', 'disposals'] },
+      ], disposals: expect.arrayContaining([
+        expect.objectContaining({ well_name: 'SWD 1', operator: 'Disposal Co.' }),
+        expect.objectContaining({ well_name: 'SWD 2', operator: 'XTO ENERGY INC' }),
+      ]) });
     await expect(call({ op: 'operatorWells', operator: 'XTO ENERGY INC' })).resolves.toMatchObject({
       companyId: 'company-a', wells: [{ well_name: 'XTO 1' }],
     });
@@ -71,13 +78,13 @@ describe('Independent Dispatch directory', () => {
   });
   it('keeps the paying customer distinct from the well catalog operator', async () => {
     await call({ op: 'saveCustomer', customer: { id: 'tallgrass', name: 'Tallgrass', active: true,
-      sectors: ['water-hauling'], wellCatalogOperators: ['XTO ENERGY INC'],
+      sectors: ['water-hauling'], wellCatalogOperators: ['XTO ENERGY INC', 'Disposal Co.'],
       jobNames: [], pickupLocations: ['Dwyer'], deliveryLocations: [] } });
     await call({ op: 'saveCustomer', customer: { id: 'custom-only', name: 'Custom Customer', active: true,
       sectors: ['water-hauling'], wellCatalogOperators: [],
       jobNames: [], pickupLocations: ['Private yard'], deliveryLocations: [] } });
     await expect(call({ op: 'list' })).resolves.toMatchObject({ customers: expect.arrayContaining([
-      expect.objectContaining({ name: 'Tallgrass', wellCatalogOperators: ['XTO ENERGY INC'], pickupLocations: ['Dwyer'] }),
+      expect.objectContaining({ name: 'Tallgrass', wellCatalogOperators: ['XTO ENERGY INC', 'Disposal Co.'], pickupLocations: ['Dwyer'] }),
       expect.objectContaining({ name: 'Custom Customer', wellCatalogOperators: [], pickupLocations: ['Private yard'] }),
     ]) });
   });
