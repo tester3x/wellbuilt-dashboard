@@ -334,6 +334,11 @@ export const staffIndependentDispatchJobs = httpsV2.onCall(
             throw new httpsV2.HttpsError('failed-precondition', 'driver_assignment_conflict');
         }
       }
+      // A roster, shift, or job-detail change alters the handoff text. Require
+      // dispatch to confirm the revised message was sent to each driver.
+      if (previous && !['markWhatsAppSent', 'status'].includes(op)) {
+        patch = { ...patch, whatsappSent: [] };
+      }
       const job = { ...previous, ...patch,
         ...(op === 'create' ? { companyId: authority.companyId, packageId: 'independent-dispatch', status: 'unassigned', createdAt: now, createdBy: authority.uid } : {}),
         revision: (previous?.revision || 0) + 1, updatedAt: now, updatedBy: authority.uid };

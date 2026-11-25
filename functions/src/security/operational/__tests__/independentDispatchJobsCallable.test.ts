@@ -123,6 +123,9 @@ describe('Independent Dispatch callable boundaries', () => {
     await expect(call(mark)).resolves.toMatchObject({ idempotent: true });
     await expect(call({ ...mark, requestId: 'wrong-driver', expectedRevision: 3, driverKey: 'outside:driver-b' }))
       .rejects.toThrow('driver_not_on_active_job');
+    const edited = await call({ op: 'update', jobId: 'job-a', requestId: 'edit-after-send', expectedRevision: 3,
+      job: { ...details, title: 'Revised delivery' } });
+    expect(edited.job.whatsappSent).toEqual([]);
   });
   it('adds a checked crew atomically with one revision and rejects a partly unavailable selection', async () => {
     for (const id of ['outside-a', 'outside-b', 'outside-c']) records.set(`companies/company-a/external_drivers/${id}`,
