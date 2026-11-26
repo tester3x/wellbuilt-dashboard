@@ -76,7 +76,6 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [assignments, setAssignments] = useState<Record<string, SelectedDriverShifts>>({});
-  const [pickerEpochs, setPickerEpochs] = useState<Record<string, number>>({});
   const [directory, setDirectory] = useState<IndependentDirectory | null>(null);
   const [catalogOperators, setCatalogOperators] = useState<NdicOperator[]>([]);
   const [catalogWells, setCatalogWells] = useState<NdicWell[]>([]);
@@ -123,6 +122,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     const result = await independentDispatchJobs({ op: 'list' });
     if (result.companyId !== companyId) throw Error('Your staff account belongs to a different company.');
     setJobs(result.jobs || []);
+    setEditing(current => current ? (result.jobs || []).find(job => job.id === current.id) || current : null);
     setWbDrivers(result.wbDrivers || []);
     const setup = await independentDispatchDirectory({ op: 'list' });
     if (setup.companyId !== companyId) throw Error('Your directory belongs to a different company.');
@@ -153,6 +153,8 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     finally { setBusy(false); }
   }
   function resetForm() {
+    const assignmentId = editing?.id || creation.current.jobId;
+    setAssignments(current => ({ ...current, [assignmentId]: {} }));
     setForm(EMPTY); setEditing(null); setScheduledLocal(''); setEstimatedEndLocal(''); setCustomerId(''); setContactId(''); setNewCustomer(false); setSaveCustomer(false); setSector(''); setSectorFields({}); setCategoryId(''); setAsset('');
     setOperatorOverride(null);
     setSavePickup(false); setSaveDestination(false);
@@ -179,6 +181,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     if (job) returnToBoardJob(job);
   }
   function edit(job: IndependentJob) {
+    setAssignments(current => ({ ...current, [job.id]: {} }));
     setOperatorOverride(null);
     setSavePickup(false); setSaveDestination(false);
     setSelectedJobId(job.id);
@@ -247,7 +250,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
         && driverAvailability(job, key, jobs, active, availabilityNow).available;
     });
   }
-  function crewRow(job: IndependentJob, driver: ReturnType<typeof jobCrew>[number]) {
+  function crewRow(job: IndependentJob, driver: ReturnType<typeof jobCrew>[number], manage = false) {
     const contact = independentDriverContact(driver, driverProfiles, drivers);
     const missingPhone = !normalizeWhatsAppNumber(contact.phoneE164);
     const chatUrl = independentWhatsAppDriverUrl(job, contact.whatsappName, contact.phoneE164, directory?.routeGuides);
@@ -270,7 +273,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
                 expectedRevision: job.revision, requestId: crypto.randomUUID() })}>Mark sent</button>}
         </div>}
       </div>
-      {canWrite && canManageDrivers && ['assigned', 'in_progress'].includes(job.status) && <div className="flex flex-col items-end gap-1 text-xs">
+      {manage && canWrite && canManageDrivers && ['assigned', 'in_progress'].includes(job.status) && <div className="flex flex-col items-end gap-1 text-xs">
         <select aria-label={`Assignment shift for ${driver.name} on ${job.title}`} value={crewShift(driver)} disabled={busy}
           className="rounded border border-gray-600 bg-gray-950 px-1 py-0.5 text-xs text-white"
           onChange={event => void run({ op: 'setDriverShift', jobId: job.id, expectedRevision: job.revision,
@@ -359,12 +362,59 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     setParseReport(result);
     document.getElementById('independent-job-form')?.scrollIntoView({ behavior: 'smooth' });
   }
+  const formJob: IndependentJob = {
+    ...(editing || { id: creation.current.jobId, companyId, revision: 0, status: 'unassigned' as const, updatedAt: '' }),
+    ...form,
+    scheduledAt: scheduledLocal ? new Date(scheduledLocal).toISOString() : '',
+    estimatedEndAt: estimatedEndLocal ? new Date(estimatedEndLocal).toISOString() : '',
+  };
+  async function saveJobAndDrivers(job: IndependentJobDetails) {
+    const selected = Object.entries(assignments[formJob.id] || {}).map(([key, shift]) => ({ key, shift }));
+    if (selected.length && !canAddSelection(formJob)) {
+      setError('Review driver availability before saving this job.'); return;
+    }
+    setBusy(true); setError(''); setJobActionError(null); setNotice('');
+    let saved: IndependentJob | null = null;
+    let assignmentsSaved = false;
+    try {
+      if (editing?.status === 'in_progress') {
+        saved = editing;
+      } else {
+        const result = await independentDispatchJobs({ op: editing ? 'update' : 'create',
+          jobId: formJob.id, requestId: editing ? crypto.randomUUID() : creation.current.requestId,
+          ...(editing ? { expectedRevision: editing.revision } : {}),
+          ...(!editing && newCustomer && saveCustomer ? { saveCustomer: true } : {}),
+          ...(savePickup || saveDestination ? { saveLocations: { pickup: savePickup, destination: saveDestination } } : {}), job });
+        saved = result.job || null;
+        if (!saved) throw Error('Job save returned no job. Refresh before retrying.');
+      }
+      if (selected.length) {
+        const result = await independentDispatchJobs({ op: 'addDrivers', jobId: saved.id,
+          expectedRevision: saved.revision, requestId: crypto.randomUUID(), drivers: selected });
+        saved = result.job || saved;
+      }
+      assignmentsSaved = true;
+      const completedJob = editing ? saved : null;
+      resetForm();
+      setNotice(selected.length ? 'Job and driver assignments saved.' : 'Job saved. Assign drivers when ready.');
+      await refresh();
+      if (completedJob) returnToBoardJob(completedJob);
+      else requestAnimationFrame(() => document.getElementById('dispatch-board-title')?.scrollIntoView({ behavior: 'smooth' }));
+    } catch (error) {
+      setError(saved ? `${assignmentsSaved ? 'Job saved, but the board did not refresh' : 'Job saved, but driver assignment failed'}: ${error instanceof Error ? error.message : 'Refresh and try again.'}`
+        : error instanceof Error ? error.message : 'Unable to save. Refresh and try again.');
+      if (saved) {
+        setEditing(saved);
+        await refresh().catch(() => undefined);
+      }
+    } finally { setBusy(false); }
+  }
   return <div className="flex flex-col gap-4">
     {error && <div role="alert" className="rounded border border-red-700 bg-red-950 p-3 text-red-200">{error}</div>}
     {notice && <p role="status" className="text-green-300">{notice}</p>}
     <section aria-labelledby="dispatch-board-title" className="space-y-4">
     <div data-testid="independent-board-toolbar" className="sticky z-30 space-y-3 rounded-lg border border-gray-700 bg-gray-900/95 p-3 shadow-lg backdrop-blur" style={{ top: appHeaderHeight }}>
-      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 id="dispatch-board-title" className="text-lg font-semibold text-white">Dispatch board</h2><p className="text-sm text-gray-400">Save requests now. Assign a driver when one is available. Driver phone app delivery is not connected yet.</p></div>
+      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 id="dispatch-board-title" className="text-lg font-semibold text-white">Dispatch board</h2><p className="text-sm text-gray-400">Create a job with drivers now, or leave it unassigned and add the crew when ready. Driver phone app delivery is not connected yet.</p></div>
         <div className="flex flex-wrap items-center gap-3">{canManageDrivers && <a href="/dispatch/independent/drivers/" className="text-sm text-cyan-300 underline">Driver profiles</a>}{canWrite && <button type="button" aria-expanded={intakeOpen} aria-controls="independent-intake" className={buttonClass} onClick={() => { setIntakeOpen(true); scrollBelowBoardToolbar('independent-intake'); }}>New job / paste request</button>}</div>
         <div className="flex flex-wrap gap-2 text-xs"><span className="rounded bg-amber-900/40 px-2 py-1 text-amber-200">{jobs.filter(job => job.status === 'unassigned').length} need drivers</span><span className="rounded bg-blue-900/40 px-2 py-1 text-blue-200">{jobs.filter(job => job.status === 'assigned').length} assigned</span><span className="rounded bg-emerald-900/40 px-2 py-1 text-emerald-200">{jobs.filter(job => job.status === 'in_progress').length} in progress</span></div>
       </div>
@@ -440,25 +490,11 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
           {jobCrew(job).filter(driver => !crewShift(driver)).map(driver => crewRow(job, driver))}
         </div>}
       </> : 'Needs a driver'}</div>
-      {canWrite && canManageDrivers && ['unassigned', 'assigned', 'in_progress'].includes(job.status) && <div className="mt-3 rounded border border-cyan-900/60 bg-cyan-950/10 p-2">
-        <IndependentDriverPicker key={`${job.id}-${pickerEpochs[job.id] || 0}`} job={job} jobs={jobs} outside={drivers} linked={wbDrivers} profiles={driverProfiles}
-          now={availabilityNow} selected={assignments[job.id] || {}} disabled={busy}
-          onChange={next => setAssignments(current => ({ ...current, [job.id]: next }))} />
-        <div className="mt-2 flex justify-start">
-          <button disabled={busy || !canAddSelection(job)} className={buttonClass} onClick={() => {
-            const selected = Object.entries(assignments[job.id] || {}).map(([key, shift]) => ({ key, shift }));
-            if (!selected.length) return;
-            void run({ op: 'addDrivers', jobId: job.id, expectedRevision: job.revision, requestId: crypto.randomUUID(), drivers: selected },
-              () => {
-                setAssignments(current => ({ ...current, [job.id]: {} }));
-                setPickerEpochs(current => ({ ...current, [job.id]: (current[job.id] || 0) + 1 }));
-              });
-          }}>{jobCrew(job).length ? 'Add selected drivers' : 'Assign selected drivers'}</button>
-        </div>
-      </div>}
+      {canWrite && canManageDrivers && ['unassigned', 'assigned', 'in_progress'].includes(job.status) &&
+        <p className="mt-3 text-xs text-cyan-200">Use Edit job &amp; drivers to assign or change this crew.</p>}
       {jobActionError?.jobId === job.id && <p role="alert" className="mt-2 text-sm text-red-300">Assignment was not saved: {jobActionError.message}</p>}
       {canWrite && !['completed', 'cancelled'].includes(job.status) && <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-gray-600/80 pt-3">
-        {['unassigned', 'assigned'].includes(job.status) && <button className={buttonClass} disabled={busy} onClick={() => { if (isWaitingQueue) needsDriverDialog.current?.close(); edit(job); }}>Edit</button>}
+        <button className={buttonClass} disabled={busy} onClick={() => { if (isWaitingQueue) needsDriverDialog.current?.close(); edit(job); }}>Edit job &amp; drivers</button>
         {(job.status === 'assigned' || job.status === 'in_progress') && <button disabled={busy || (job.status === 'assigned' && jobCrew(job).some(driver => !driverAvailability(job, driver.key, jobs, true, availabilityNow).available))} title={job.status === 'assigned' && jobCrew(job).some(driver => !driverAvailability(job, driver.key, jobs, true, availabilityNow).available) ? 'A driver is working on another job. Complete that job or move the driver before starting this one.' : undefined} className={buttonClass} onClick={() => void run({ op: 'status', jobId: job.id, expectedRevision: job.revision, requestId: crypto.randomUUID(), status: job.status === 'assigned' ? 'in_progress' : 'completed' })}>{job.status === 'assigned' ? 'Mark started' : 'Mark completed'}</button>}
         <button disabled={busy} className="ml-auto rounded border border-red-700 px-3 py-2 text-sm text-red-300" onClick={() => { if (window.confirm(`Cancel ${job.title}? Its history will be retained.`)) void run({ op: 'status', jobId: job.id, expectedRevision: job.revision, requestId: crypto.randomUUID(), status: 'cancelled' }); }}>Cancel job</button>
       </div>}
@@ -506,7 +542,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     </section>}
     {canWrite && <form id="independent-job-form" className={`rounded p-4 ${editing ? 'border-2 border-amber-400 bg-amber-950/30 ring-2 ring-amber-500/30 shadow-xl shadow-amber-950/30' : 'border border-gray-700 bg-gray-800'}`} onSubmit={event => {
       event.preventDefault();
-      if (!form.pickup.trim() && !form.destination.trim() && !(form.additionalStops || []).some(stop => stop.trim())) {
+      if (editing?.status !== 'in_progress' && !form.pickup.trim() && !form.destination.trim() && !(form.additionalStops || []).some(stop => stop.trim())) {
         setError('Enter at least one job location.'); return;
       }
       const job = { ...form, additionalStops: (form.additionalStops || []).map(stop => stop.trim()).filter(Boolean),
@@ -514,19 +550,10 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
         estimatedEndAt: estimatedEndLocal ? new Date(estimatedEndLocal).toISOString() : '',
         ...(sector ? { ...(customerId ? { customerId } : {}), sector, sectorFields } : {}),
         ...(customerId ? { categoryId, asset: categoryId ? asset.trim() : '' } : {}) };
-      void run({ op: editing ? 'update' : 'create', jobId: editing?.id || creation.current.jobId,
-        requestId: editing ? crypto.randomUUID() : creation.current.requestId,
-        ...(editing ? { expectedRevision: editing.revision } : {}),
-        ...(!editing && newCustomer && saveCustomer ? { saveCustomer: true } : {}),
-        ...(savePickup || saveDestination ? { saveLocations: { pickup: savePickup, destination: saveDestination } } : {}), job }, () => {
-          const editedJob = editing;
-          resetForm();
-          if (editedJob) returnToBoardJob(editedJob);
-          else requestAnimationFrame(() => document.getElementById('dispatch-board-title')?.scrollIntoView({ behavior: 'smooth' }));
-        });
+      void saveJobAndDrivers(job);
     }}>
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2"><div><h2 className={`text-lg font-semibold ${editing ? 'text-amber-200' : 'text-cyan-300'}`}>{editing ? `Editing job: ${editing.title}` : 'New Independent Dispatch job'}</h2>{editing && <p className="mt-1 text-sm text-amber-100">{editing.customer} · Review the details below, then Save changes.</p>}</div><button type="button" className="text-sm text-cyan-200 underline" onClick={editing ? leaveEdit : () => setIntakeOpen(false)}>{editing ? 'Cancel edit / back to board' : 'Hide intake'}</button></div>
-      <fieldset disabled={busy || !loaded} className="grid gap-3 md:grid-cols-2">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2"><div><h2 className={`text-lg font-semibold ${editing ? 'text-amber-200' : 'text-cyan-300'}`}>{editing ? `Editing job: ${editing.title}` : 'New Independent Dispatch job'}</h2>{editing && <p className="mt-1 text-sm text-amber-100">{editing.customer} · {editing.status === 'in_progress' ? 'Job details are locked while work is in progress. You can still manage its drivers below.' : 'Review the job and drivers below, then save.'}</p>}</div><button type="button" className="text-sm text-cyan-200 underline" onClick={editing ? leaveEdit : () => setIntakeOpen(false)}>{editing ? 'Cancel edit / back to board' : 'Hide intake'}</button></div>
+      <fieldset disabled={busy || !loaded || editing?.status === 'in_progress'} className="grid gap-3 md:grid-cols-2">
         {(!editing || editing.sector) ? <>
           <div className="text-xs text-gray-300">Customer *<div className="flex items-stretch gap-2"><select aria-label="Customer" required value={newCustomer ? '__new__' : customerId} className={inputClass} onChange={event => {
             if (event.target.value === '__new__') { setOperatorOverride(null); setNewCustomer(true); setSaveCustomer(false); setSavePickup(false); setSaveDestination(false); setCustomerId(''); setContactId('');
@@ -636,9 +663,21 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
         <label className="text-xs text-gray-300">Drivers requested<input aria-label="Drivers requested" type="number" min={1} max={30} step={1} className={inputClass} value={form.requestedDriverCount ?? ''} onChange={e => setForm(current => ({ ...current, requestedDriverCount: e.target.value ? Number(e.target.value) : null }))} /></label>
         <label className="flex items-center gap-2 text-sm text-gray-200"><input type="checkbox" checked={form.ongoing || false} onChange={e => setForm(current => ({ ...current, ongoing: e.target.checked }))} />Ongoing / recurring work</label>
         <p className="text-xs text-gray-400 md:col-span-2">Assigned drivers remain selectable for planning. Once work starts, those drivers are unavailable for other jobs until this job is completed or cancelled.</p>
-        <div className="flex items-end gap-2"><button disabled={!editing && ((!customerId && !newCustomer) || !sector || !form.customer.trim())} className={buttonClass}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Create job'}</button>
-          <button type="button" className="text-sm text-gray-300" onClick={resetForm}>Clear / new job</button></div>
       </fieldset>
+      {canManageDrivers && <section aria-label="Drivers for this job" className="mt-5 space-y-3 rounded border border-cyan-900/60 bg-cyan-950/10 p-3">
+        <div><h3 className="font-semibold text-cyan-200">Drivers for this job</h3><p className="text-xs text-gray-300">Choose a crew now or leave this job unassigned. Set each driver’s shift here; the job is not sent to drivers automatically.</p></div>
+        {editing && jobCrew(editing).length > 0 && <div className="rounded border border-gray-700 bg-gray-900/70">
+          {jobCrew(editing).map(driver => crewRow(editing, driver, true))}
+        </div>}
+        <IndependentDriverPicker key={formJob.id} job={formJob} jobs={jobs} outside={drivers} linked={wbDrivers} profiles={driverProfiles}
+          now={availabilityNow} selected={assignments[formJob.id] || {}} disabled={busy || !loaded}
+          onChange={next => setAssignments(current => ({ ...current, [formJob.id]: next }))} />
+        {Object.keys(assignments[formJob.id] || {}).length > 0 && <p className="text-sm text-cyan-200">{Object.keys(assignments[formJob.id]).length} driver(s) will be added when you save.</p>}
+      </section>}
+      <div className="mt-4 flex items-center gap-3">
+        <button disabled={busy || !loaded || (editing?.status === 'in_progress' ? !canAddSelection(formJob) : !editing && ((!customerId && !newCustomer) || !sector || !form.customer.trim()))} className={buttonClass}>{busy ? 'Saving…' : editing?.status === 'in_progress' ? 'Add selected drivers' : editing ? 'Save job & drivers' : 'Create job'}</button>
+        <button type="button" className="text-sm text-gray-300" onClick={resetForm}>Clear / new job</button>
+      </div>
     </form>}
     {quickAddOpen && canManageCustomers && <div role="dialog" aria-modal="true" aria-label="Quick add billing customer" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded border border-cyan-700 bg-gray-900 p-4 text-white">

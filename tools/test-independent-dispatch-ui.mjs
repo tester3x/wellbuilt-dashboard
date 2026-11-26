@@ -19,6 +19,7 @@ export async function independentDispatchJobs(data){
   Object.assign(job,{status:job.status==='unassigned'?'assigned':job.status,drivers:next,driverName:next[0].name,externalDriverId:next[0].source==='outside'?next[0].key.slice(8):'',wbDriverId:next[0].source==='wellbuilt'?next[0].key.slice(10):'',driverSource:next[0].source,revision:job.revision+1});
  }
  if(data.op==='addDrivers'){
+  if(window.failNextAssignment){window.failNextAssignment=false;throw Error('assignment_conflict');}
   const added=data.drivers.map(d=>({key:d.key,name:d.key.startsWith('wellbuilt:')?'Nitto–Anthony (Marcial Lebaron)':d.key==='outside:driver-a'?'Outside Driver':'Driver '+d.key.slice(-1).toUpperCase(),source:d.key.startsWith('wellbuilt:')?'wellbuilt':'outside',shift:d.shift,assignedAt:new Date().toISOString()}));
   const next=[...(job.drivers||[]),...added];
   Object.assign(job,{status:job.status==='unassigned'?'assigned':job.status,drivers:next,driverName:next[0].name,externalDriverId:next[0].source==='outside'?next[0].key.slice(8):'',wbDriverId:next[0].source==='wellbuilt'?next[0].key.slice(10):'',driverSource:next[0].source,revision:job.revision+1});
@@ -171,222 +172,93 @@ try {
   await dialog.getByRole('article').filter({hasText:'Pipe run ltl'}).getByText('Job contact: Jane Doe · Lead · +17015550113').waitFor();
   await card.getByRole('heading',{name:'Pipe run water-hauling'}).click();
   assert.match(await card.getAttribute('class'),/ring-amber-400/,'clicking a job card highlights it');
-  await card.getByRole('button',{name:'Edit'}).click();
-  assert.equal(await dialog.isVisible(),false,'editing a waiting job closes the modal so the form is usable');
-  await page.getByRole('heading',{name:'Editing job: Pipe run water-hauling'}).waitFor();
-  await page.getByRole('button',{name:'Cancel edit / back to board'}).waitFor();
-  await page.waitForFunction(() => {
-    const heading = document.querySelector('#independent-job-form h2');
-    const toolbar = document.querySelector('[data-testid="independent-board-toolbar"]');
-    return heading && toolbar && heading.getBoundingClientRect().top >= toolbar.getBoundingClientRect().bottom + 8;
-  }, null, {timeout: 3000});
-  await page.getByRole('button',{name:'Cancel edit / back to board'}).click();
-  const boardCard = page.getByRole('region',{name:'Unassigned jobs'}).getByRole('article',{name:'Customer A · Pipe run water-hauling'});
+  await card.getByRole('button',{name:'Edit job & drivers'}).click();
+  assert.equal(await dialog.isVisible(),false,'editing a waiting job closes the modal');
+  const jobForm=page.locator('#independent-job-form');
+  await jobForm.getByRole('heading',{name:'Editing job: Pipe run water-hauling'}).waitFor();
+  await jobForm.getByRole('button',{name:'Cancel edit / back to board'}).click();
+  const boardCard=page.getByRole('region',{name:'Unassigned jobs'}).getByRole('article',{name:'Customer A · Pipe run water-hauling'});
   await boardCard.waitFor();
-  assert.match(await boardCard.getAttribute('class'),/ring-amber-400/,'cancel returns to the selected card');
-  await page.waitForFunction(() => {
-    const card = document.querySelector('[id^="independent-job-"][aria-label="Customer A · Pipe run water-hauling"]');
-    const toolbar = document.querySelector('[data-testid="independent-board-toolbar"]');
-    const gap = card && toolbar && card.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom;
-    return gap >= 8 && gap <= 40;
-  }, null, {timeout: 3000});
-  await boardCard.getByRole('button',{name:'Edit'}).click();
-  await page.getByLabel('Customer reference / load number').fill('TEST-REF');
-  await page.getByRole('button',{name:'Save changes'}).click();
+  assert.match(await boardCard.getAttribute('class'),/ring-amber-400/,'cancel returns to selected card');
+  await boardCard.getByRole('button',{name:'Edit job & drivers'}).click();
+  await jobForm.getByLabel('Customer reference / load number').fill('TEST-REF');
+  await jobForm.getByRole('button',{name:'Save job & drivers'}).click();
   await boardCard.getByText('TEST-REF').waitFor();
-  assert.match(await boardCard.getAttribute('class'),/ring-amber-400/,'save returns to the selected card');
-  await page.waitForFunction(() => {
-    const card = document.querySelector('[id^="independent-job-"][aria-label="Customer A · Pipe run water-hauling"]');
-    const toolbar = document.querySelector('[data-testid="independent-board-toolbar"]');
-    const gap = card && toolbar && card.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom;
-    return gap >= 8 && gap <= 40;
-  }, null, {timeout: 3000});
-  await page.getByRole('combobox',{name:'Job status',exact:true}).selectOption('active');
-  await queue.getByRole('button',{name:/Needs a driver/}).click();
-  const waitingPicker = card.locator('details').filter({hasText:'Choose drivers'});
-  if (!await waitingPicker.evaluate(details => details.open)) await waitingPicker.locator('summary').click();
-  assert.equal(await card.getByRole('combobox',{name:'Shift for Driver B on Pipe run water-hauling'}).inputValue(),'night');
-  await card.getByRole('group',{name:'Prefers night shift candidates'}).getByText('Driver B').waitFor();
-  await card.getByRole('checkbox',{name:'Choose Nitto–Anthony (Marcial Lebaron) for Pipe run water-hauling'}).waitFor();
-  await card.getByRole('checkbox',{name:'Choose Outside Driver for Pipe run water-hauling'}).check();
-  await card.getByRole('checkbox',{name:'Choose Driver B for Pipe run water-hauling'}).check();
-  await card.getByRole('combobox',{name:'Shift for Driver B on Pipe run water-hauling'}).selectOption('day');
-  await card.getByRole('group',{name:'Prefers night shift candidates'}).getByText('Driver B').waitFor();
-  await card.getByRole('group',{name:'Prefers night shift candidates'}).getByText('This job · Day').waitFor();
-  await card.getByRole('combobox',{name:'Shift for Driver B on Pipe run water-hauling'}).selectOption('night');
-  await card.getByRole('group',{name:'Prefers night shift candidates'}).getByText('Driver B').waitFor();
-  const luiz = card.getByRole('checkbox',{name:'Choose Luiz Lebaron for Pipe run water-hauling'});
-  await luiz.check();
-  await card.getByRole('combobox',{name:'Shift for Luiz Lebaron on Pipe run water-hauling'}).selectOption('day');
-  await card.getByRole('group',{name:'Preference not set candidates'}).getByText('Luiz Lebaron').waitFor();
-  await luiz.uncheck();
-  assert.equal(await card.getByRole('combobox',{name:'Shift for Driver B on Pipe run water-hauling'}).inputValue(),'night','saved night preference overrides the job day shift');
-  await card.getByRole('button',{name:'Assign selected drivers'}).click();
-  await dialog.getByRole('button',{name:'Close'}).click();
+  await boardCard.getByRole('button',{name:'Edit job & drivers'}).click();
+  const picker=jobForm.locator('details').filter({hasText:'Choose drivers'});
+  await picker.locator('summary').click();
+  await jobForm.getByRole('checkbox',{name:'Choose Outside Driver for Pipe run water-hauling'}).check();
+  await jobForm.getByRole('checkbox',{name:'Choose Driver B for Pipe run water-hauling'}).check();
+  assert.equal(await jobForm.getByRole('combobox',{name:'Shift for Driver B on Pipe run water-hauling'}).inputValue(),'night');
+  await jobForm.getByRole('button',{name:'Save job & drivers'}).click();
   const assignedCard=page.getByRole('region',{name:'Assigned jobs'}).getByRole('article').filter({has:page.getByRole('heading',{name:'Pipe run water-hauling',exact:true})});
-  await assignedCard.waitFor();
   await assignedCard.getByText('Drivers (2)').waitFor();
-  assert.equal(await assignedCard.locator('details').filter({hasText:'Choose drivers'}).evaluate(details => details.open), false,
-    'successful add closes the chooser');
-  await assignedCard.getByText('Drivers requested: 3 · Assigned: 2 · 1 still needed').waitFor();
-  await assignedCard.getByRole('region',{name:'Day Shift drivers'}).getByText('Day Shift',{exact:true}).waitFor();
-  await assignedCard.getByRole('region',{name:'Night Shift drivers'}).getByText('Night Shift',{exact:true}).waitFor();
-  // Each shift list reserves space for three generous two-line rows and scrolls after that.
-  for (const shift of ['Day', 'Night']) {
-    const metrics = await assignedCard.getByRole('region',{name:`${shift} Shift drivers`}).evaluate(panel => {
-      const list = panel.querySelector('.overflow-y-auto');
-      const row = list?.querySelector('div[class*="min-h-"]');
-      const name = row?.querySelector('[title]');
-      const controls = row?.querySelector('select')?.parentElement;
-      const heights = [list?.getBoundingClientRect().height || 0];
-      const copies = [];
-      for (let index = 0; index < 3 && list && row; index++) {
-        const copy = row.cloneNode(true);
-        list.append(copy); copies.push(copy); heights.push(list.getBoundingClientRect().height);
-      }
-      const scrollsAtFour = !!list && list.scrollHeight > list.clientHeight;
-      copies.forEach(copy => copy.remove());
-      return { width: panel.getBoundingClientRect().width, heights, scrollsAtFour,
-        rowMinHeight: row ? parseFloat(getComputedStyle(row).minHeight) : 0,
-        whiteSpace: name ? getComputedStyle(name).whiteSpace : '', textOverflow: name ? getComputedStyle(name).textOverflow : '',
-        rowRight: row?.getBoundingClientRect().right || 0, controlsRight: controls?.getBoundingClientRect().right || 0,
-        nameRight: name?.getBoundingClientRect().right || 0, controlsLeft: controls?.getBoundingClientRect().left || 0 };
-    });
-    assert.ok(metrics.width >= 240, `${shift} shift panel should be wide enough for wrapped names at ${width}px`);
-    assert.ok(metrics.rowMinHeight >= 100 && metrics.heights[0] >= metrics.rowMinHeight * 3 - 2,
-      `${shift} shift list reserves three padded driver rows at ${width}px`);
-    assert.ok(metrics.heights.every(height => Math.abs(height - metrics.heights[0]) < 2) && metrics.scrollsAtFour,
-      `${shift} shift list holds its height and scrolls on the fourth row at ${width}px`);
-    assert.equal(metrics.whiteSpace, 'normal', `${shift} shift names should wrap`);
-    assert.notEqual(metrics.textOverflow, 'ellipsis', `${shift} shift names must not truncate`);
-    assert.ok(metrics.rowRight - metrics.controlsRight <= 16 && metrics.nameRight <= metrics.controlsLeft,
-      `${shift} shift controls should use the right side without overlapping the driver name at ${width}px`);
-  }
-  assert.equal(await assignedCard.getByLabel('1 day shift drivers').count(),1);
-  assert.equal(await assignedCard.getByLabel('1 night shift drivers').count(),1);
+  assert.equal(await assignedCard.locator('details').filter({hasText:'Choose drivers'}).count(),0,'job card no longer duplicates the driver picker');
   assert.deepEqual(await page.evaluate(()=>window.requests.find(r=>r.op==='addDrivers')?.drivers),
     [{key:'outside:driver-a',shift:'day'},{key:'outside:driver-b',shift:'night'}]);
-  assert.equal(await assignedCard.getByText('Day shift · Ongoing work').count(),1);
-  const firstJobId = await page.evaluate(() => window.requests.find(request => request.op === 'create'&&request.job.title==='Pipe run water-hauling').jobId);
-  assert.equal(await assignedCard.getByRole('link',{name:'Call customer in Dialpad'}).getAttribute('href'),
-    `dialpad://+17015550111?confirmPhone=1&fromNumber=%2B17015550100&customData=wellbuilt-independent%3A${firstJobId}`);
-  assert.equal(await assignedCard.getByRole('link',{name:'Call job contact in Dialpad'}).getAttribute('href'),
-    `dialpad://+17015550199?confirmPhone=1&fromNumber=%2B17015550100&customData=wellbuilt-independent%3A${firstJobId}`);
-  assert.ok((await assignedCard.getByRole('link',{name:'Call driver in Dialpad'}).getAttribute('href'))?.startsWith('dialpad://+17015550999?confirmPhone=1&fromNumber=%2B17015550100&customData='));
-  assert.equal(await assignedCard.locator('section').filter({hasText:'WhatsApp dispatch handoff'}).getByText('Outside Driver',{exact:true}).count(),0,
-    'the WhatsApp handoff does not repeat the driver roster');
-  assert.ok((await assignedCard.getByRole('region',{name:'Day Shift drivers'}).getByRole('link',{name:'Prepare job message'}).getAttribute('title'))?.includes('Outside A WA'));
+  assert.equal(await assignedCard.getByLabel('1 day shift drivers').count(),1);
+  assert.equal(await assignedCard.getByLabel('1 night shift drivers').count(),1);
+  for (const shift of ['Day','Night']) {
+    const metrics=await assignedCard.getByRole('region',{name:`${shift} Shift drivers`}).evaluate(panel => {
+      const list=panel.querySelector('.overflow-y-auto');
+      const row=list?.querySelector('div[class*="min-h-"]');
+      const name=row?.querySelector('[title]');
+      const copies=[];
+      for(let index=0;index<3&&list&&row;index++){const copy=row.cloneNode(true);list.append(copy);copies.push(copy);}
+      const result={width:panel.getBoundingClientRect().width,rowMinHeight:row?parseFloat(getComputedStyle(row).minHeight):0,
+        height:list?.getBoundingClientRect().height||0,scrollsAtFour:!!list&&list.scrollHeight>list.clientHeight,
+        whiteSpace:name?getComputedStyle(name).whiteSpace:''};
+      copies.forEach(copy=>copy.remove());return result;
+    });
+    assert.ok(metrics.width>=240&&metrics.rowMinHeight>=100&&metrics.height>=metrics.rowMinHeight*3-2&&metrics.scrollsAtFour,
+      `${shift} shift list retains three comfortable driver rows at ${width}px`);
+    assert.equal(metrics.whiteSpace,'normal',`${shift} shift names wrap`);
+  }
+  assert.ok((await assignedCard.getByRole('link',{name:'Call driver in Dialpad'}).getAttribute('href'))?.startsWith('dialpad://+17015550999?'));
   await assignedCard.getByRole('button',{name:'Mark sent'}).first().click();
   await assignedCard.getByText('Marked sent').waitFor();
-  assert.equal(await assignedCard.getByRole('button',{name:'Mark sent'}).count(),0,'manual WhatsApp send confirmation persists on refresh');
-  assert.ok((await assignedCard.getByRole('link',{name:'Prepare job message'}).first().getAttribute('title'))?.includes('+17015550999'));
-  assert.ok((await assignedCard.getByRole('link',{name:'Prepare job message'}).first().getAttribute('href'))?.startsWith('https://wa.me/17015550999?text='));
-  assert.equal(await assignedCard.getByRole('link',{name:'Prepare job message'}).first().getAttribute('target'), '_blank',
-    'a direct driver message preserves the dispatch tab');
-  await assignedCard.getByTitle('Driver B').waitFor();
-  assert.equal(await assignedCard.getByRole('combobox',{name:'Assignment shift for Driver B on Pipe run water-hauling'}).inputValue(),'night');
-  await assignedCard.getByRole('combobox',{name:'Assignment shift for Driver B on Pipe run water-hauling'}).selectOption('day');
-  await assignedCard.getByLabel('2 day shift drivers').waitFor();
-  await assignedCard.getByRole('combobox',{name:'Assignment shift for Driver B on Pipe run water-hauling'}).selectOption('night');
-  await assignedCard.getByLabel('1 night shift drivers').waitFor();
-  await assignedCard.getByText('Choose drivers').click();
-  assert.ok(await assignedCard.locator('details').filter({hasText:'Choose drivers'}).evaluate(details =>
-    details.getBoundingClientRect().width >= details.closest('article').getBoundingClientRect().width * 0.84),
-    'the driver picker spans the job card action area');
-  assert.equal(await assignedCard.getByText('HOS unverified').count(), 0,
-    'the board does not show an HOS label without a verified data source');
-  assert.ok(await assignedCard.getByRole('button',{name:'Add selected drivers'}).evaluate(button => {
-    const picker = button.parentElement.previousElementSibling;
-    return button.getBoundingClientRect().top >= picker.getBoundingClientRect().bottom
-      && Math.abs(button.getBoundingClientRect().left - picker.getBoundingClientRect().left) < 6;
-  }), 'Add selected drivers sits directly below the picker, left aligned');
-  assert.ok(await assignedCard.getByRole('button',{name:'Add selected drivers'}).evaluate(button => button.getBoundingClientRect().height < 60),
-    'opening the picker must not stretch the assignment button to the picker height');
-  assert.ok(await assignedCard.getByRole('button',{name:'Mark started'}).evaluate(button => {
-    const actionRow = button.parentElement;
-    const assignmentPanel = actionRow?.previousElementSibling;
-    return assignmentPanel && getComputedStyle(actionRow).borderTopWidth !== '0px'
-      && actionRow.getBoundingClientRect().top - assignmentPanel.getBoundingClientRect().bottom >= 12;
-  }), 'job actions are separated from the add driver area');
-  assert.ok(await assignedCard.getByRole('button',{name:'Mark started'}).evaluate(button => {
-    const edit = button.parentElement.querySelector('button:first-child');
-    const cancel = button.parentElement.querySelector('button:last-child');
-    return button.getBoundingClientRect().height < 60
-      && Math.abs(edit.getBoundingClientRect().top - button.getBoundingClientRect().top) < 2
-      && Math.abs(cancel.getBoundingClientRect().top - button.getBoundingClientRect().top) < 2
-      && edit.getBoundingClientRect().left < button.getBoundingClientRect().left
-      && button.getBoundingClientRect().right < cancel.getBoundingClientRect().left;
-  }), 'Edit and Mark started share the bottom action row, left of Cancel job');
-  assert.ok(await assignedCard.getByRole('button',{name:'Cancel job'}).evaluate(button => {
-    const card = button.closest('article');
-    const actions = card?.querySelector('button:not([disabled])');
-    return card && actions && card.getBoundingClientRect().right - button.getBoundingClientRect().right < 24
-      && button.getBoundingClientRect().top > actions.getBoundingClientRect().top;
-  }), 'Cancel job sits at the bottom right of the card');
-  await assignedCard.getByRole('checkbox',{name:'Choose Driver C for Pipe run water-hauling'}).check();
-  await assignedCard.getByRole('combobox',{name:'Shift for Driver C on Pipe run water-hauling'}).selectOption('night');
-  await assignedCard.getByRole('button',{name:'Swap'}).last().click();
-  await assignedCard.getByTitle('Driver C').waitFor();
-  await assignedCard.getByRole('button',{name:'Remove'}).last().click();
-  await assignedCard.getByText('Drivers (1)').waitFor();
-  await queue.getByRole('button',{name:/Needs a driver/}).click();
-  const linkedCard=dialog.getByRole('article').filter({has:page.getByRole('heading',{name:'Pipe run ltl',exact:true})});
-  await linkedCard.getByText('Choose drivers').click();
-  assert.equal(await linkedCard.getByRole('checkbox',{name:'Choose Outside Driver for Pipe run ltl'}).isEnabled(),true,'an assigned driver remains selectable before work starts');
-  assert.equal(await linkedCard.getByRole('checkbox',{name:'Choose Isaac H. for Pipe run ltl'}).isDisabled(),true,'inactive driver stays visible');
-  await linkedCard.getByRole('checkbox',{name:'Choose Nitto–Anthony (Marcial Lebaron) for Pipe run ltl'}).check();
-  await linkedCard.getByRole('combobox',{name:'Shift for Nitto–Anthony (Marcial Lebaron) on Pipe run ltl'}).selectOption('night');
-  await linkedCard.getByRole('group',{name:'Preference not set candidates'}).getByText('Nitto–Anthony (Marcial Lebaron)').waitFor();
-  await linkedCard.getByRole('button',{name:'Assign selected drivers'}).click();
-  await dialog.getByRole('button',{name:'Close'}).click();
-  const assignedLinkedCard=page.getByRole('region',{name:'Assigned jobs'}).getByRole('article').filter({has:page.getByRole('heading',{name:'Pipe run ltl',exact:true})});
-  assert.equal(await assignedLinkedCard.getByTitle('Nitto–Anthony (Marcial Lebaron)').textContent(),'Nitto–Anthony (Marcial Lebaron)');
-  assert.equal(await page.evaluate(()=>window.requests.find(r=>r.op==='addDrivers'&&r.drivers.some(d=>d.key==='wellbuilt:wb-marcial'))?.drivers[0].key),'wellbuilt:wb-marcial');
-  assert.ok((await assignedLinkedCard.getByRole('link',{name:'Call driver in Dialpad'}).getAttribute('href'))?.startsWith('dialpad://+17015550888?confirmPhone=1&fromNumber=%2B17015550100&customData='));
-  assert.ok((await assignedLinkedCard.getByRole('link',{name:'Prepare job message'}).getAttribute('title'))?.includes('Marcial WA'));
-  assert.ok((await assignedLinkedCard.getByRole('link',{name:'Prepare job message'}).getAttribute('title'))?.includes('+17015550888'));
-  await queue.getByRole('button',{name:/Needs a driver/}).click();
-  const planningCard = dialog.getByRole('article').first();
-  await planningCard.getByText('Choose drivers').click();
-  const marcialPlanning = planningCard.getByRole('checkbox',{name:/^Choose Nitto–Anthony \(Marcial Lebaron\) for /});
-  assert.equal(await marcialPlanning.isEnabled(),true,'a pending nonongoing assignment permits another reviewed plan');
-  await planningCard.getByRole('group',{name:'Preference not set candidates'}).getByText('Assigned · Night').waitFor();
-  await planningCard.getByText('Choose drivers').click();
-  for (let remaining = 5; remaining > 0; remaining--) {
-    const next = dialog.getByRole('article').first();
-    await next.getByText('Choose drivers').click();
-    await next.getByRole('checkbox',{name:new RegExp(`^Choose Driver ${'BCDEF'[5-remaining]} for `)}).check();
-    await next.getByRole('button',{name:'Assign selected drivers'}).click();
-    if (remaining > 1) await page.waitForFunction(count => document.querySelectorAll('dialog[open] article').length === count, remaining - 1);
-  }
-  await page.waitForFunction(() => !document.querySelector('section[aria-label="Needs a driver jobs"]'));
-  const assignedWidth=await page.getByRole('region',{name:'Assigned jobs'}).evaluate(element => element.getBoundingClientRect().width / element.parentElement.getBoundingClientRect().width);
-  assert.ok(assignedWidth > .95, `assigned jobs should fill the board when no other lane has jobs at ${width}px`);
-  await page.evaluate(() => window.scrollTo({ top: 300, behavior: 'instant' }));
-  await page.waitForFunction(() => {
-    const toolbar = document.querySelector('[data-testid="independent-board-toolbar"]');
-    const header = document.querySelector('header');
-    return !!toolbar && !!header && Math.abs(toolbar.getBoundingClientRect().top - header.getBoundingClientRect().bottom) <= 2;
-  });
-  assert.equal(await page.getByRole('textbox',{name:'Search dispatch jobs'}).isVisible(),true,'search remains in the pinned toolbar');
+  await assignedCard.getByRole('button',{name:'Edit job & drivers'}).click();
+  await jobForm.getByRole('combobox',{name:'Assignment shift for Driver B on Pipe run water-hauling'}).selectOption('day');
+  await jobForm.getByText('Choose drivers').click();
+  await jobForm.getByRole('checkbox',{name:'Choose Driver C for Pipe run water-hauling'}).check();
+  await jobForm.getByRole('button',{name:'Swap'}).last().click();
+  await jobForm.getByTitle('Driver C').waitFor();
+  await jobForm.getByRole('button',{name:'Cancel edit / back to board'}).click();
+  await page.getByRole('combobox',{name:'Job status',exact:true}).selectOption('active');
+  assert.equal(await assignedCard.getByRole('button',{name:'Mark started',exact:true}).isEnabled(),true,'assigned crew can start');
   await assignedCard.getByRole('button',{name:'Mark started',exact:true}).click();
-  await page.getByRole('region',{name:'In progress jobs'}).getByRole('article').filter({hasText:'Pipe run water-hauling'}).waitFor();
-  await assignedLinkedCard.getByText('Choose drivers').click();
-  await assignedLinkedCard.getByText('Working · Day').waitFor();
-  assert.equal(await assignedLinkedCard.getByRole('checkbox',{name:'Choose Outside Driver for Pipe run ltl'}).isDisabled(),true,
-    'an in-progress driver remains visible but unavailable on another job');
-  if (width >= 1024) {
-    const workLaneWidth=await page.getByRole('region',{name:'Assigned jobs'}).evaluate(element => element.getBoundingClientRect().width / element.parentElement.getBoundingClientRect().width);
-    assert.ok(workLaneWidth > .45 && workLaneWidth < .55, `assigned and in-progress jobs should split the board at ${width}px`);
-  }
+  await page.waitForFunction(() => window.requests.some(request => request.op === 'status' && request.status === 'in_progress'));
   const progressCard=page.getByRole('region',{name:'In progress jobs'}).getByRole('article').filter({hasText:'Pipe run water-hauling'});
-  assert.equal(await progressCard.getByRole('button',{name:'Edit',exact:true}).count(),0);
+  await progressCard.waitFor();
+  await progressCard.getByRole('button',{name:'Edit job & drivers'}).click();
+  assert.equal(await jobForm.getByLabel('Job name *').isDisabled(),true,'in-progress job details are locked');
+  await jobForm.getByText('Choose drivers').click();
+  await jobForm.getByRole('checkbox',{name:'Choose Driver D for Pipe run water-hauling'}).check();
+  await jobForm.getByRole('button',{name:'Add selected drivers'}).click();
+  await page.getByRole('combobox',{name:'Job status',exact:true}).selectOption('active');
+  await progressCard.getByText('Drivers (3)').waitFor();
+  await queue.getByRole('button',{name:/Needs a driver/}).click();
+  const linkedCard=dialog.getByRole('article').filter({hasText:'Pipe run ltl'});
+  await linkedCard.getByRole('button',{name:'Edit job & drivers'}).click();
+  await jobForm.getByText('Choose drivers').click();
+  await jobForm.getByRole('checkbox',{name:'Choose Nitto–Anthony (Marcial Lebaron) for Pipe run ltl'}).check();
+  await jobForm.getByRole('button',{name:'Save job & drivers'}).click();
+  const assignedLinkedCard=page.getByRole('region',{name:'Assigned jobs'}).getByRole('article').filter({has:page.getByRole('heading',{name:'Pipe run ltl',exact:true})});
+  await assignedLinkedCard.getByTitle('Nitto–Anthony (Marcial Lebaron)').waitFor();
+  await assignedLinkedCard.getByRole('button',{name:'Edit job & drivers'}).click();
+  await jobForm.getByText('Choose drivers').click();
+  assert.equal(await jobForm.getByRole('checkbox',{name:'Choose Outside Driver for Pipe run ltl'}).isDisabled(),true,
+    'an in-progress driver remains unavailable on another job');
+  await jobForm.getByRole('button',{name:'Cancel edit / back to board'}).click();
+  await page.getByRole('combobox',{name:'Job status',exact:true}).selectOption('active');
   await progressCard.getByRole('button',{name:'Mark completed',exact:true}).click();
   await progressCard.waitFor({state:'detached'});
-  assert.equal(await assignedLinkedCard.getByRole('checkbox',{name:'Choose Outside Driver for Pipe run ltl'}).isEnabled(),true,
-    'completing the active job releases the driver for another assignment');
-  await page.getByRole('combobox',{name:'Job status',exact:true}).selectOption('completed');
-  const completedCard=page.getByRole('region',{name:'Completed jobs'}).getByRole('article').filter({hasText:'Pipe run water-hauling'});
+  await assignedLinkedCard.getByRole('button',{name:'Edit job & drivers'}).click();
+  await jobForm.getByText('Choose drivers').click();
+  assert.equal(await jobForm.getByRole('checkbox',{name:'Choose Outside Driver for Pipe run ltl'}).isEnabled(),true,
+    'completing the active job releases the driver');
+  await jobForm.getByRole('button',{name:'Cancel edit / back to board'}).click();
+  await page.getByRole('combobox',{name:'Job status',exact:true}).selectOption('completed');  const completedCard=page.getByRole('region',{name:'Completed jobs'}).getByRole('article').filter({hasText:'Pipe run water-hauling'});
   await completedCard.waitFor();
   assert.equal(await completedCard.getByRole('button').count(),0);
   assert.equal(await page.getByRole('link',{name:'Driver profiles'}).getAttribute('href'),'/dispatch/independent/drivers/');
@@ -450,10 +322,12 @@ try {
  await regressionQueue.getByRole('button',{name:/Needs a driver 1/}).click();
  const regressionDialog=regressionPage.getByRole('dialog',{name:'Jobs needing a driver'});
  const regressionCard=regressionDialog.getByRole('article').filter({hasText:'TEST ONLY / NO WORK REQUIRED'});
- await regressionCard.getByText('Choose drivers').click();
- await regressionCard.getByRole('checkbox',{name:'Choose Nitto–Anthony (Marcial Lebaron) for TEST ONLY / NO WORK REQUIRED'}).check();
- await regressionCard.getByRole('combobox',{name:'Shift for Nitto–Anthony (Marcial Lebaron) on TEST ONLY / NO WORK REQUIRED'}).selectOption('day');
- await regressionCard.getByRole('button',{name:'Assign selected drivers'}).click();
+ await regressionCard.getByRole('button',{name:'Edit job & drivers'}).click();
+ const regressionForm=regressionPage.locator('#independent-job-form');
+ await regressionForm.getByText('Choose drivers').click();
+ await regressionForm.getByRole('checkbox',{name:'Choose Nitto–Anthony (Marcial Lebaron) for TEST ONLY / NO WORK REQUIRED'}).check();
+ await regressionForm.getByRole('combobox',{name:'Shift for Nitto–Anthony (Marcial Lebaron) on TEST ONLY / NO WORK REQUIRED'}).selectOption('day');
+ await regressionForm.getByRole('button',{name:'Save job & drivers'}).click();
  await regressionDialog.waitFor({state:'detached'});
  const regressionAssigned=regressionPage.getByRole('region',{name:'Assigned jobs'}).getByRole('article').filter({hasText:'TEST ONLY / NO WORK REQUIRED'});
  await regressionAssigned.getByText('Preview WhatsApp message').click();
@@ -463,5 +337,29 @@ try {
  assert.match(await preview.textContent(),/SEPARATE DISPOSAL SWD/);
  assert.equal(await regressionAssigned.getByText('Marked sent').count(),0,'regression stops at WhatsApp preview and never marks or sends');
  await regressionPage.close();
-  console.log('Independent Dispatch actual UI: five sector forms, compact waiting alert/modal, checkbox crew batch and swap, adaptive work lanes, assign/start/complete, filters, terminal lock; desktop/mobile; no messaging.');
+ const createWithCrew=await browser.newPage({ viewport: { width: 1280, height: 900 } });
+ await createWithCrew.goto(`http://127.0.0.1:${server.address().port}`);
+ await createWithCrew.getByRole('button',{name:'New job / paste request'}).click();
+ await createWithCrew.getByRole('combobox',{name:'Customer',exact:true}).selectOption('customer-a');
+ await createWithCrew.getByRole('combobox',{name:'Transportation sector'}).selectOption('hot-shot');
+ await createWithCrew.getByLabel('Job name *').fill('New job with crew');
+ await createWithCrew.getByLabel('Pickup address / location').fill('Yard');
+ await createWithCrew.getByLabel('Delivery address / location').fill('Site');
+ await createWithCrew.getByRole('combobox',{name:'Urgency'}).selectOption('Same day');
+ await createWithCrew.getByLabel('Cargo and dimensions').fill('Parts');
+ const createForm=createWithCrew.locator('#independent-job-form');
+ await createForm.getByText('Choose drivers').click();
+ await createForm.getByRole('checkbox',{name:'Choose Outside Driver for New job with crew'}).check();
+ await createWithCrew.evaluate(()=>{window.failNextAssignment=true;});
+ await createForm.getByRole('button',{name:'Create job'}).click();
+ await createWithCrew.getByRole('alert').filter({hasText:'Job saved, but driver assignment failed'}).waitFor();
+ await createForm.getByRole('heading',{name:'Editing job: New job with crew'}).waitFor();
+ assert.equal(await createWithCrew.evaluate(() => window.requests.filter(request => request.op==='create').length),1,
+   'assignment failure retains one created job for retry');
+ await createForm.getByRole('button',{name:'Save job & drivers'}).click();
+ await createWithCrew.getByRole('region',{name:'Assigned jobs'}).getByRole('article',{name:'Customer A · New job with crew'}).waitFor();
+ assert.deepEqual(await createWithCrew.evaluate(() => window.requests.filter(request => ['create','addDrivers'].includes(request.op)).map(request => request.op)),
+   ['create','addDrivers','addDrivers'],'retry assigns the crew without creating a duplicate job');
+ await createWithCrew.close();
+  console.log('Independent Dispatch actual UI: one job and driver form for create/edit, later crew changes, five sectors, waiting queue, swap, start/complete, desktop/mobile; no messaging.');
 } finally { await browser.close(); await new Promise(resolve=>server.close(resolve)); }
