@@ -54,6 +54,9 @@ export class PhotoInbox {
           const previous = this.queue.data.photoInbox[key];
           const revision = createHash('sha256').update(JSON.stringify([post.digest, post.rows, post.body, post.chat])).digest('hex');
           if (previous?.complete && previous.revision === revision) {
+            // Observation-only Chord screens cannot have a load receipt. One
+            // immutable photo upload is enough; never poll for a fictional load.
+            if(post.rows.every(row=>row.photo?.observationOnly===true))continue;
             const delay=Math.min(900000,60000*2**Math.min(previous.receiptPolls||0,4));
             if(!previous.cloudSettled&&Date.now()-(previous.receiptCheckedAt||0)>=delay){
               previous.receiptCheckedAt=Date.now();this.queue.save();

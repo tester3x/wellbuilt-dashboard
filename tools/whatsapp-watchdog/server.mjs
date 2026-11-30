@@ -22,11 +22,13 @@ import {ReceiverRecovery,restartClosedReceiver} from './recovery.mjs';
 import {collectReceiver} from './receiver-history.mjs';
 import {finishSyncedLogin} from './receiver-ready.mjs';
 import {DwyerPhotoIntake,downloadDwyerMedia,isTallgrassChannel} from './dwyer-photo.mjs';
+import {captureChordPhoto,isChordPhotoChannel} from './chord-photo.mjs';
 const require=createRequire(import.meta.url);
 const {splitChat,parsePullChat,chatTimestamp}=require('../../functions/lib/imports/pullParser.js');
 const root=path.dirname(fileURLToPath(import.meta.url));
 const directory=process.env.WBC_WATCHDOG_DATA||path.join(process.env.LOCALAPPDATA||process.cwd(),'WellBuilt','WhatsAppWatchdog');
 const queue=new Queue(directory);const transport=new Transport(queue);transport.configure();
+queue.data.chordPhotoStartedAt ??= Date.now();
 const workerConfig=loadWorkerConfig(directory);
 const monitoring=new AdaptiveMonitoring(queue,workerConfig?.monitoring||{});
 transport.monitoring=monitoring;
@@ -63,11 +65,13 @@ async function pollReceiver(){
   if(times.length)checkpoints[id]=Math.max(...times);
  }
  const ids=[...new Set([...(paused?[]:channels.map(c=>c.id)),queue.data.reviewAlerts?.groupId].filter(Boolean))];
- const result=await activeClient.pupPage.evaluate(collectReceiver,{ids,checkpoints,now:Math.floor(Date.now()/1000),pairedPhotoChannels:channels.filter(isTallgrassChannel).map(c=>c.id)});
+ const result=await activeClient.pupPage.evaluate(collectReceiver,{ids,checkpoints,now:Math.floor(Date.now()/1000),pairedPhotoChannels:channels.filter(c=>isTallgrassChannel(c)||isChordPhotoChannel(c)).map(c=>c.id)});
  if(client!==activeClient)return;
  chats=result.groups;receiverGroups=result.diagnostics;lastReceiverCheck=new Date().toISOString();receiverMode='Polling synced messages';state='Connected';error='';
  for(const m of result.messages)await commands.receive(m,(id,body)=>client.sendMessage(id,body),{state,paused,transportStatus:transport.status});
- if(!paused)for(const m of newestReceiverMessages(result.messages,Infinity)){const selected=channels.find(c=>c.id===m.channel);if(!selected||isIgnoredSender(senderIgnoreRules,m.channel,m.senderId))continue;if(m.image&&isTallgrassChannel(selected)){
+ if(!paused)for(const m of newestReceiverMessages(result.messages,Infinity)){const selected=channels.find(c=>c.id===m.channel);if(!selected||isIgnoredSender(senderIgnoreRules,m.channel,m.senderId))continue;
+ if(m.image&&isChordPhotoChannel(selected)){captureChordPhoto(queue,m);continue;}
+ if(m.image&&isTallgrassChannel(selected)){
    const download=id=>downloadDwyerMedia(activeClient,m.channel,id,async()=>(await activeClient.getMessageById(id))?.downloadMedia());
    dwyerPhotos.receive(m,async()=>m.photoMediaId
     ? Promise.all([m.photoMediaId,m.id].map(id=>download(id).catch(()=>undefined)))
@@ -102,7 +106,7 @@ const workerReportTimer=setInterval(()=>{if(workerCoordinator&&transport.secret)
 function status(){return {reviewCorrectionsEnabled:true,receiverControl:control,remoteReviewError:remoteReviews.error,remotePhotoInboxError:photoInbox.error,remotePhotoInboxEnabled:queue.data.remotePhotoInboxEnabled===true,reviewAlerts:{enabled:!!queue.data.reviewAlerts?.enabled,groupId:queue.data.reviewAlerts?.groupId||'',lastSentAt:queue.data.reviewAlerts?.lastSentAt||null,error:alerts.error},state,paused,error,qr,channels,chats,receiverMode,lastReceiverCheck,receiverGroups,transportStatus:transport.status,wellLifecycle:transport.wells||[],enabledAt:transport.config?.enabledAt,deliveries:queue.data.deliveries||{},livePosts:queue.liveFeed(channels.map(c=>c.id)),...queue.snapshot()};}
 function respond(res,code,value,type='application/json'){res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'"});res.end(type==='application/json'?JSON.stringify(value):value);}
 async function capture(m,deleted=false){const channelId=m.fromMe?m.to:m.from;if(await commands.receive({id:m.id._serialized||m.id.id,channel:channelId,body:m.body,timestamp:m.timestamp,fromMe:m.fromMe,senderId:m.id?.participant?._serialized||m.author||null,deleted},(id,body)=>client.sendMessage(id,body),{state,paused,transportStatus:transport.status}))return;if(paused)return;const configured=channels.find(c=>c.id===channelId);if(!configured)return;const senderId=m.id?.participant?._serialized||m.author||null;if(isIgnoredSender(senderIgnoreRules,channelId,senderId))return;
- if(!deleted&&m.type==='image'&&isTallgrassChannel(configured)){
+ if(!deleted&&m.type==='image'&&(isTallgrassChannel(configured)||isChordPhotoChannel(configured))){
   // History polling resolves linked SD and HD media before enqueueing the post.
   return;
  }
