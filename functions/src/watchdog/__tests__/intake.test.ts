@@ -444,3 +444,22 @@ test('accepted observation saves WhatsApp display metadata without changing load
  const packet=database.get('packets/incoming/'+first.result.packetId);expect(packet.watchdogProvenance).toMatchObject({author:'Driver',channelName:'North Area'});expect(packet.driverId).toBeNull();
  const again=await call(ingestWatchdogPullV2,'ingestWatchdogPullV2',observation());expect(again.result.packetId).toBe(first.result.packetId);expect([...database.keys()].filter(k=>k.startsWith('packets/incoming/'))).toHaveLength(1);
 });
+
+test.each(['ICEMAN FED CTB','MAVERICK FED CTB'])('single-well channel %s accepts unnamed written loads without a driver account exactly once',async(wellName)=>{
+ const policy=documents.get('watchdog_v2_config/laptop');
+ policy.channels.group={name:wellName+' (Chord)',wells:[wellName],defaultWell:wellName,requireWrittenBarrels:true};
+ database.set('well_config',{[wellName]:{bblPerFoot:60,tankHeight:30,companyId:'liquid-gold',tankInfoStatus:'unverified'}});
+ const base=observation(),body={...base,chat:base.chat.replace(/Driver:[\s\S]*/,'Driver: 12.0/9.0\n185 bbls')};
+ const first=await call(ingestWatchdogPullV2,'ingestWatchdogPullV2',body);
+ expect(first.result.status).toBe('queued');
+ const packet=database.get('packets/incoming/'+first.result.packetId);
+ expect(packet).toMatchObject({wellName,bblsTaken:185,driverId:null,driverName:null});
+ expect(packet.watchdogProvenance.reportedBottomFeet).toBe(9);
+ const again=await call(ingestWatchdogPullV2,'ingestWatchdogPullV2',body);
+ expect(again.result.packetId).toBe(first.result.packetId);
+ expect([...database.keys()].filter(k=>k.startsWith('packets/incoming/'))).toHaveLength(1);
+ const missing={...body,messageId:'missing',chat:body.chat.replace('185 bbls','')};
+ const held=await call(ingestWatchdogPullV2,'ingestWatchdogPullV2',missing);
+ expect(held.result).toMatchObject({status:'review',issues:['Written barrels required for this channel; no load estimated']});
+ expect([...database.keys()].filter(k=>k.startsWith('packets/incoming/'))).toHaveLength(1);
+});

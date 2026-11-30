@@ -133,6 +133,11 @@ export const ingestWatchdogPullV2=https.onRequest(options,async(req,res)=>{
  const config=catalog[mapped.wellName],status=(await db.ref('wells/'+mapped.wellName+'/status').once('value')).val();
  const noDefault=photo?.row??parsePullChat(body.chat,{levelNotation:'feet_inches',defaultWell:channel.defaultWell||'',wellNames:channel.wells||[]})[body.rowIndex];
  const writtenBarrels=review?.bblsTaken!=null&&review.bblsTaken!==originalMeasurements.bblsTaken?review.bblsTaken:noDefault?.bblsTaken??null;
+ // Some dispatch channels permit only actual posted quantities. Keep their
+ // incomplete posts in review instead of creating an estimated/default load.
+ if(channel.requireWrittenBarrels===true&&!row.levelOnly&&!(typeof writtenBarrels==='number'&&Number.isFinite(writtenBarrels)&&writtenBarrels>0)){
+  res.json({ok:true,status:'review',issues:['Written barrels required for this channel; no load estimated']});return;
+ }
  const earlyAppMatch=matchExistingAppPull({...row,wellName:mapped.wellName,bblsTaken:writtenBarrels},history[mapped.wellName],owner?.driverId??null,mapped.bank,writtenBarrels!==null);
  if(earlyAppMatch.status==='matched'){await admin.firestore().runTransaction(tx=>reserveMessage(tx,{channel:body.chatId,messageId:body.messageId,rowIndex:body.rowIndex,identity:'app:'+earlyAppMatch.packetIds[0],packetId:earlyAppMatch.packetIds[0]}));res.json({ok:true,status:'duplicate',alreadyRecorded:true,matchedPacketId:earlyAppMatch.packetIds[0],matchedDateTimeUTC:earlyAppMatch.dateTimeUTC,issues:['Already recorded through the app; original gauge time preserved']});return;}
  const driverCapacity=channel.driverCapacities?.[body.senderId]??channel.driverCapacities?.[row.author];

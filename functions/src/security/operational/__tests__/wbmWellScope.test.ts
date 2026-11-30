@@ -19,6 +19,13 @@ const pool = {
   'Legacy Pool 1': unscopedWell,
 };
 
+test('authorized unverified tank setup remains visible without exposing unrelated fields',()=>{
+ const scope=evaluateWbmWellScope(['Test Route'],[]);if(!scope.ok)throw Error('scope');
+ const projected=projectWbmWells({Test:{companyId:'liquid-gold',route:'Test Route',tankInfoStatus:'unverified',tankInfoNote:'Field check pending',secret:'hidden'}},'liquid-gold',scope);
+ expect(projected.Test).toMatchObject({tankInfoStatus:'unverified',tankInfoNote:'Field check pending'});
+ expect(projected.Test).not.toHaveProperty('secret');
+});
+
 describe('evaluateWbmWellScope', () => {
   it('missing assignedRoutes and assignedWells is scope_missing, not empty', () => {
     expect(evaluateWbmWellScope(undefined, undefined)).toEqual({ ok: false, reason: 'scope_missing' });
