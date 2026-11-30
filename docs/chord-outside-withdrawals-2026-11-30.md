@@ -43,3 +43,13 @@ Deployment scope: only the new trigger. Rules, Hosting, intake, photo fallback,
 phone apps and existing processors are not released by this task. To stop
 recording new estimates, set only the two policies' `enabled` fields false;
 preserve the evidence ledger. A prospective cutoff prevents historical backfill.
+
+Release receipt: source `adc662804b15d09bf916eafa34d6ecfd7e93190f` committed
+and pushed. Only `dashboard:recordOutsideHaulerWithdrawal` deployed; Cloud
+Functions independently reported ACTIVE, generation 1/version 1, updated
+2026-11-30T17:37:34.656909389Z. Both policies were enabled and read back with a
+prospective cutoff of 2026-11-30T17:37:52.909Z. Both estimate ledgers were empty
+at activation, verifying no replay/backfill was published. Private deployment
+and policy receipts are under `C:/dev/release-artifacts/chord-outside-withdrawal-*`.
+The first live inferred discrepancy remains to be observed; no synthetic live
+report was created to force it.
