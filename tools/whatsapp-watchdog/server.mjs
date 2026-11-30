@@ -22,13 +22,14 @@ import {ReceiverRecovery,restartClosedReceiver} from './recovery.mjs';
 import {collectReceiver} from './receiver-history.mjs';
 import {finishSyncedLogin} from './receiver-ready.mjs';
 import {DwyerPhotoIntake,downloadDwyerMedia,isTallgrassChannel} from './dwyer-photo.mjs';
-import {captureChordPhoto,isChordPhotoChannel} from './chord-photo.mjs';
+import {ChordPhotoIntake,isChordPhotoChannel} from './chord-photo.mjs';
 const require=createRequire(import.meta.url);
 const {splitChat,parsePullChat,chatTimestamp}=require('../../functions/lib/imports/pullParser.js');
 const root=path.dirname(fileURLToPath(import.meta.url));
 const directory=process.env.WBC_WATCHDOG_DATA||path.join(process.env.LOCALAPPDATA||process.cwd(),'WellBuilt','WhatsAppWatchdog');
 const queue=new Queue(directory);const transport=new Transport(queue);transport.configure();
 queue.data.chordPhotoStartedAt ??= Date.now();
+const chordPhotos=new ChordPhotoIntake(queue);
 const workerConfig=loadWorkerConfig(directory);
 const monitoring=new AdaptiveMonitoring(queue,workerConfig?.monitoring||{});
 transport.monitoring=monitoring;
@@ -70,7 +71,11 @@ async function pollReceiver(){
  chats=result.groups;receiverGroups=result.diagnostics;lastReceiverCheck=new Date().toISOString();receiverMode='Polling synced messages';state='Connected';error='';
  for(const m of result.messages)await commands.receive(m,(id,body)=>client.sendMessage(id,body),{state,paused,transportStatus:transport.status});
  if(!paused)for(const m of newestReceiverMessages(result.messages,Infinity)){const selected=channels.find(c=>c.id===m.channel);if(!selected||isIgnoredSender(senderIgnoreRules,m.channel,m.senderId))continue;
- if(m.image&&isChordPhotoChannel(selected)){captureChordPhoto(queue,m);continue;}
+ if(m.image&&isChordPhotoChannel(selected)){
+   const id=m.photoMediaId||m.id;
+   void chordPhotos.receive(m,()=>downloadDwyerMedia(activeClient,m.channel,id,async()=>(await activeClient.getMessageById(id))?.downloadMedia()));
+   continue;
+ }
  if(m.image&&isTallgrassChannel(selected)){
    const download=id=>downloadDwyerMedia(activeClient,m.channel,id,async()=>(await activeClient.getMessageById(id))?.downloadMedia());
    dwyerPhotos.receive(m,async()=>m.photoMediaId
@@ -92,8 +97,9 @@ const photoInbox = new PhotoInbox(queue, transport, async post => {
  let downloader;
  try { downloader = await import('./dwyer-photo.mjs'); }
  catch (error) { if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error; }
- const legacy = async () => (await activeClient.getMessageById(post.id))?.downloadMedia();
- return downloader ? downloader.downloadDwyerMedia(activeClient, post.channel, post.id, legacy) : legacy();
+ const mediaId=post.photoMediaId||post.id;
+ const legacy = async () => (await activeClient.getMessageById(mediaId))?.downloadMedia();
+ return downloader ? downloader.downloadDwyerMedia(activeClient, post.channel, mediaId, legacy) : legacy();
 });
 const photoInboxTimer=setInterval(()=>{if(!paused&&queue.data.remotePhotoInboxEnabled===true)void photoInbox.tick(channels);},30000);photoInboxTimer.unref();
 const remoteReviewTimer=setInterval(()=>{if(!paused&&queue.data.remoteReviewsEnabled===true)void remoteReviews.tick(channels);},30000);remoteReviewTimer.unref();

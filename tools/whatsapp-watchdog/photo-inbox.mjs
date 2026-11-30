@@ -41,6 +41,7 @@ export class PhotoInbox {
       const errors = [];
       for (const post of posts) {
         try {
+          if(post.photoPending)continue;
           // Successful local reads already send structured intake/receipt
           // metadata. Only unresolved photos need the private image upload.
           const unresolved=post.rows.some(row=>{
