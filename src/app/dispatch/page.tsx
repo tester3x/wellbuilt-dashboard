@@ -1,6 +1,7 @@
 'use client';
 import { canChooseHotWater, freshWaterFields } from '@/lib/freshWater';
 import { FreshWaterRate } from '@/components/FreshWaterRate';
+import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
 
 import { useEffect, useState, useMemo, useCallback, useRef, Suspense, type ReactNode } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
@@ -618,6 +619,8 @@ function DispatchPageInner() {
     return tab === 'jobs' || tab === 'completed' || tab === 'cancelled' || tab === 'projects' ? 'jobs'
       : tab === 'queue' ? 'queue' : 'build';
   });
+  const [expandedBuilder,setExpandedBuilder]=useState(false);
+  const [showBoardExceptions,setShowBoardExceptions]=useState(false);
   const [demoTourTarget, setDemoTourTarget] = useState<string | null>(null);
   const [demoTourPointer, setDemoTourPointer] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const demoTourRun = useRef(0);
@@ -2957,7 +2960,7 @@ function DispatchPageInner() {
     <WellSearchStatusProvider wells={catalogRouteWells} nowMs={asOfMs}><div className="dashboard-viewport-shell bg-gray-900">
       <AppHeader />
 
-      <main data-dashboard-scroll="dispatch" data-dispatch-scroll="primary" className="dispatch-scroll-main px-4 py-4">
+      <main data-dashboard-scroll="dispatch" data-dispatch-scroll="primary" className="dispatch-scroll-main dispatch-live-board px-4 py-4">
 
         {(message || readErrors.dispatches || readErrors.drivers || readErrors.wells || readErrors.operatorCatalog) && <div className="flex-shrink-0 mb-4">
           {/* Status message */}
@@ -2976,29 +2979,32 @@ function DispatchPageInner() {
           )}
         </div>}
 
-        <nav aria-label="Dispatch workspace" className="flex flex-wrap gap-2 mb-3 border-b border-gray-700 pb-2">
+        <div className="dispatch-board-heading"><div><h1>Dispatch</h1><p>Choose a well, see the drivers, review the assignment.</p></div><div className="dispatch-board-summary" aria-label="Dispatch overview"><span>{queueReady?needsPullSplit.unassigned:'—'} ready · unassigned</span><button type="button" onClick={()=>{setRightPanelTab('cancelled');setWorkspaceTab('jobs');}}>{dispatches.filter(isCancelledDispatchCard).length} jobs need review</button></div></div>
+        <nav aria-label="Dispatch workspace" className="dispatch-board-navigation flex flex-wrap gap-2 mb-3 border-b border-gray-700 pb-2">
+          <button type="button" className="dispatch-board-live-link" onClick={()=>{setRightPanelTab('jobs');setWorkspaceTab('jobs');if(builderTab==='water'||builderTab==='projects')handleBuilderTabChange('pw');setExpandedBuilder(false);}}>Live board</button>
           {independentJobPackage?.companyId === viewedCompanyId && independentJobPackage?.active === true && (
             <a href="/dispatch/independent" className="inline-flex items-center rounded px-4 py-2 text-sm font-medium text-cyan-300 hover:bg-gray-800">Independent Dispatch</a>
           )}
           <a href="/dispatch/fresh-water" className="inline-flex items-center rounded px-4 py-2 text-sm font-medium text-cyan-300 hover:bg-gray-800">Fresh Water Tanks</a>
           {([
-            ['jobs', 'Jobs'],
-            ['build', 'Job Builder'],
-            ['queue', 'Well Queue'],
+            ['jobs', 'Drivers & jobs'],
+            ['build', 'Assignment'],
+            ['queue', 'Wells to pull'],
           ] as const).map(([tab, label]) => {
             const poppedOut = (tab === 'queue' && queueDetached) || (tab === 'jobs' && jobsDetached);
             return <button key={tab} type="button" aria-pressed={workspaceTab === tab}
               disabled={poppedOut}
               title={poppedOut ? `${label} is open in another window` : undefined}
               onClick={() => { if (demoTourRunning.current) stopDemoDispatchTour(); setWorkspaceTab(tab); }}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded text-sm font-medium transition-colors disabled:cursor-not-allowed ${poppedOut ? 'text-white bg-gray-800 border border-amber-500/70' : workspaceTab === tab ? 'bg-blue-600 text-white' : 'text-gray-300 hover:bg-gray-800 hover:text-white'}`}>
+              className={`dispatch-board-pane-tab inline-flex items-center gap-2 px-4 py-2 rounded text-sm font-medium transition-colors disabled:cursor-not-allowed ${poppedOut ? 'text-white bg-gray-800 border border-amber-500/70' : workspaceTab === tab ? 'bg-blue-600 text-white' : 'text-gray-300 hover:bg-gray-800 hover:text-white'}`}>
               {label}{tab === 'queue' && selectedWells.size > 0 ? ` · ${selectedWells.size} selected` : ''}
               {poppedOut && <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-gray-950">⧉ Popped out</span>}
             </button>;
           })}
         </nav>
 
-        {workspaceTab === 'jobs' && <>
+        <details className="dispatch-board-exceptions" onToggle={e=>setShowBoardExceptions(e.currentTarget.open)}><summary>Outside-driver assignments</summary>
+          {showBoardExceptions&&<>
           {independentDispatchAccess?.companyId === viewedCompanyId && independentDispatchAccess?.enabled === true && (
           <ExternalAssignmentDeliveryPanel
             canManage={canCreateDispatch && hasCapability(user, 'manageDrivers')}
@@ -3007,20 +3013,22 @@ function DispatchPageInner() {
               .map(job => ({ id: job.id as string, wellName: job.wellName, driverName: job.driverName, status: job.status }))}
           />
           )}
-          <LoadTransferPanel companyId={viewedCompanyId || null} />
-        </>}
+          </>}
+        </details>
+        {workspaceTab==='jobs'&&<LoadTransferPanel companyId={viewedCompanyId || null} />}
 
-        <div className={`dispatch-workspace${queueDetached ? ' is-queue-detached' : ''}${jobsDetached ? ' is-jobs-detached' : ''}`}>
+        <div className={`dispatch-workspace${queueDetached ? ' is-queue-detached' : ''}${jobsDetached ? ' is-jobs-detached' : ''}${expandedBuilder||builderTab==='water'||builderTab==='projects'||builderTab==='sw'&&swSplitTicket?' is-builder-expanded':''}`}>
 
             {/* ── Tabbed Dispatch Builder (PW / SW / Projects) ── */}
             <div className={`dispatch-builder bg-gray-800 border rounded-lg p-4 flex flex-col ${workspaceTab !== 'build' ? 'is-inactive ' : ''}${
               builderTab === 'pw' ? 'border-blue-600/40' : builderTab === 'sw' ? 'border-purple-600/40' : builderTab === 'water' ? 'border-cyan-600/40' : 'border-emerald-600/40'
             }`}>
+              <div className="dispatch-assignment-heading"><h2>New assignment</h2><button type="button" aria-pressed={expandedBuilder||builderTab==='sw'&&swSplitTicket||builderTab==='water'||builderTab==='projects'} disabled={builderTab==='sw'&&swSplitTicket||builderTab==='water'||builderTab==='projects'} onClick={()=>setExpandedBuilder(!expandedBuilder)}>{builderTab==='sw'&&swSplitTicket?'Expanded for splits':builderTab==='water'||builderTab==='projects'?'Expanded editor':expandedBuilder?'Compact editor':'Expand editor'}</button></div>
               {/* Builder tab bar + Add Pull */}
-              <div className="flex items-center gap-1 mb-3 border-b border-gray-700 pb-2">
+              <div className="flex flex-wrap items-center gap-1 mb-3 border-b border-gray-700 pb-2">
                 {([
-                  { key: 'pw' as const, label: 'PW', active: 'bg-blue-600/30 text-blue-400' },
-                  { key: 'sw' as const, label: 'SW', active: 'bg-purple-600/30 text-purple-400' },
+                  { key: 'pw' as const, label: 'Production water', active: 'bg-blue-600/30 text-blue-400' },
+                  { key: 'sw' as const, label: 'Service work', active: 'bg-purple-600/30 text-purple-400' },
                   { key: 'water' as const, label: 'Water Orders', active: 'bg-cyan-600/30 text-cyan-400' },
                   { key: 'projects' as const, label: 'Projects', active: 'bg-emerald-600/30 text-emerald-400' },
                 ] as const).map(tab => (
@@ -3081,7 +3089,7 @@ function DispatchPageInner() {
                 ready={!dataLoading && !driversLoading && dispatchesLoaded && !statusUnavailable && !readErrors.wells && !readErrors.dispatches}
                 canWrite={canCreateDispatch} createDispatch={staffCreateDispatch} />}
               {builderTab === 'pw' && (
-                <div className="flex flex-col min-h-0">
+                <div data-pw-builder className="flex flex-col min-h-0">
                   <div className="text-blue-400 text-xs font-medium uppercase tracking-wider mb-3">Dispatch Production Water</div>
                   {isDemoCompany && (
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded border border-cyan-700/60 bg-cyan-950/30 px-3 py-2 text-xs text-cyan-100">
@@ -3138,7 +3146,7 @@ function DispatchPageInner() {
                       )}
                     </div>
                     {/* Every checked well keeps its own live queue details and load count. */}
-                    <div className="bg-gray-900 rounded px-2 py-1.5 min-h-[44px] max-h-[min(30vh,260px)] overflow-y-auto">
+                    <details className="dispatch-well-summary bg-gray-900 rounded px-2 py-1.5 max-h-[min(30vh,260px)] overflow-y-auto"><summary className="text-xs text-gray-400 cursor-pointer">Well details · levels, flow and route</summary>
                       {(() => {
                         const chosen = selectedWells.size > 0
                           ? Array.from(selectedWells, ([name, loads]) => ({ name, loads }))
@@ -3169,7 +3177,7 @@ function DispatchPageInner() {
                           })}
                         </div>;
                       })()}
-                    </div>
+                    </details>
                   </div>
                   {/* Bottom: Driver, Disposal, Loads+Notes, Dispatch */}
                   <div className="flex flex-col gap-2">
@@ -3238,7 +3246,7 @@ function DispatchPageInner() {
                       </div>
                     </div>
                     {/* Bottom Action Row: Clear + Dispatch */}
-                    <div className="flex gap-2 mt-2 flex-shrink-0">
+                    <div className="dispatch-builder-actions flex gap-2 mt-2 flex-shrink-0">
                       <button
                         type="button"
                         onClick={cancelPWDispatch}
@@ -3721,7 +3729,7 @@ function DispatchPageInner() {
                     </div>
                   )}
                   {/* Dispatch button */}
-                  <div className="flex gap-2 mt-2 flex-shrink-0">
+                  <div className="dispatch-builder-actions flex gap-2 mt-2 flex-shrink-0">
                     <button
                       type="button"
                       onClick={cancelServiceWork}
@@ -3875,7 +3883,7 @@ function DispatchPageInner() {
                   </div>
                   </div>
                 {/* Bottom Action Row: Clear + Create Project */}
-                <div className="flex gap-2 mt-2 flex-shrink-0">
+                <div className="dispatch-builder-actions flex gap-2 mt-2 flex-shrink-0">
                   <button
                     type="button"
                     onClick={cancelProject}
@@ -3906,7 +3914,7 @@ function DispatchPageInner() {
             >
               {/* Panel header with filters */}
               <div className="flex items-center gap-2 px-4 py-2.5 border-b border-gray-700 flex-shrink-0 flex-wrap">
-                <h3 className="text-sm font-semibold text-white flex-shrink-0">Well Queue</h3>
+                <h3 className="text-base font-semibold text-white flex-shrink-0">Wells to pull</h3>
                 {/* Primary actionable views (route is a secondary filter below) */}
                 <div className="flex rounded-md overflow-hidden border border-gray-600 flex-shrink-0">
                   {([
@@ -4003,7 +4011,7 @@ function DispatchPageInner() {
                 ) : queueRows.length === 0 ? (
                   <div className="text-gray-400 py-8 text-center">{showingSearchHits ? 'No wells match search' : 'No wells match filters'}</div>
                 ) : (
-                  <table className="w-full">
+                  <table className="dispatch-well-cards w-full">
                     <thead className="bg-gray-700 sticky top-0 z-10">
                       <tr>
                         <th className="px-2 py-2 text-left text-[11px] font-medium text-gray-300 w-24 min-w-[88px]">Priority</th>
@@ -4017,7 +4025,7 @@ function DispatchPageInner() {
                           <div className="flex items-center justify-end gap-1.5">
                             <span>Action</span>
                             {user?.role !== 'demo_viewer' && (() => { const sel = queueRows.filter(q => !q.assignment && q.priority.state !== 'down'); return (
-                            <input type="checkbox" checked={sel.length > 0 && sel.every(q => selectedWells.has(q.well.wellName))} onChange={toggleSelectAll} className="w-4 h-4 rounded border-gray-600 bg-gray-800 text-blue-600 focus:ring-blue-500 focus:ring-offset-0 cursor-pointer" />
+                            <input type="checkbox" aria-label="Select all eligible wells" checked={sel.length > 0 && sel.every(q => selectedWells.has(q.well.wellName))} onChange={toggleSelectAll} className="w-4 h-4 rounded border-gray-600 bg-gray-800 text-blue-600 focus:ring-blue-500 focus:ring-offset-0 cursor-pointer" />
                             ); })()}
                           </div>
                         </th>
@@ -4047,6 +4055,7 @@ function DispatchPageInner() {
                         return (
                           <tr
                             key={well.responseId || well.wellName}
+                            data-selected={isSelected || assignTarget?.wellName===well.wellName || undefined}
                             onClick={wbmHref ? () => router.push(wbmHref) : undefined}
                             className={`transition-colors ${wbmHref ? 'cursor-pointer' : ''} ${isAssigned ? 'bg-gray-800/40 hover:bg-gray-750' : `hover:bg-gray-750 ${priority.state === 'pull-now' ? 'bg-red-900/10' : ''}`} ${isSelected ? 'bg-blue-900/20' : ''}`}
                           >
@@ -4075,6 +4084,7 @@ function DispatchPageInner() {
                                 Operator: {operatorForBuilderWell(well.wellName, allOperatorWells, well.ndicName) || 'Not linked in well directory'}
                               </div>
                               <div className="text-gray-500 text-[10px]">{well.route || 'Unrouted'}</div>
+                              {Number.isFinite(Date.parse(well.lastPullDateTimeUTC||well.timestamp||''))&&asOfMs-Date.parse(well.lastPullDateTimeUTC||well.timestamp||'')>48*3600000&&<div className="text-amber-300 text-xs mt-1" title="The estimate still uses the existing flow model; this is a reading-age notice, not a change to pull priority.">Older reading · verify current level</div>}
                             </td>
                             <td className="px-2 py-1.5 font-mono text-[10px]">
                               {(() => {
@@ -4344,6 +4354,22 @@ function DispatchPageInner() {
               )}
               {/* Scrollable content (owns internal scroll in the CP2 desktop grid) */}
               <div data-dashboard-scroll="dispatch-jobs" className="dispatch-jobs-body p-3">
+                {rightPanelTab==='jobs'&&<DispatchBoardDrivers
+                  rows={drivers.map(driver=>{
+                    const jobs=dispatches.filter(job=>isActiveDispatchCard(job)&&resolveDispatchDriver(job,drivers)?.key===driver.key);
+                    const active=jobs.filter(job=>job.status==='accepted'||job.status==='in_progress'||job.status==='paused');
+                    const current=active[0];
+                    return {key:driver.key,name:driver.legalName||driver.displayName,shift:driverShiftDot(driver).title,
+                      currentWork:current?`${current.wellName}${current.disposal?' → '+current.disposal:''}`:'',
+                      stage:current?`${(current.driverStage||current.status).replace(/_/g,' ')}${active.length>1?' · '+active.length+' active jobs':''}`:'',
+                      queued:jobs.length-active.length,active:active.length,
+                      canSelect:canCreateDispatch&&!preDispatchBlocked(driver,builderShiftDate,driverShiftDot(driver).title)&&(builderTab==='pw'||builderTab==='sw')};
+                  })}
+                  selected={builderTab==='sw'?swDriverHashes:new Set(assignDriverHash?[assignDriverHash]:[])}
+                  loading={driversLoading||!dispatchesLoaded}
+                  onSelect={key=>{if(!canCreateDispatch)return;if(builderTab==='sw')setSwDriverHashes(prev=>{const next=new Set(prev);if(next.has(key))next.delete(key);else next.add(key);return next;});else setAssignDriverHash(key);setWorkspaceTab('build');}}
+                />}
+                {rightPanelTab==='jobs'&&<h3 className="text-sm font-semibold text-gray-300 mt-5 mb-2">Job details &amp; queued work</h3>}
                 {rightPanelTab === 'jobs' && (
                   <ActiveDispatchPanel
                     dispatches={dispatches.filter(isActiveDispatchCard)}

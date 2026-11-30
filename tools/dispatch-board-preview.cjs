@@ -1,0 +1,57 @@
+/** Isolated local UI preview. Actual Dispatch React page + local fake Firebase.
+ * Never authenticates or sends network requests to production. */
+const fs=require('fs'),path=require('path'),http=require('http'),cp=require('child_process'),ts=require('typescript');
+const root=process.cwd(),out=process.env.WB_DISPATCH_PREVIEW_DIR||'C:/dev/release-artifacts/dispatch-board-preview';fs.mkdirSync(out,{recursive:true});
+let esbuild;try{esbuild=require('esbuild');}catch{const cache=path.join(cp.execFileSync('npm.cmd',['config','get','cache'],{encoding:'utf8',shell:true}).trim(),'_npx');const matches=fs.readdirSync(cache).map(n=>path.join(cache,n,'node_modules/esbuild/lib/main.js')).filter(fs.existsSync);matches.sort((a,b)=>fs.statSync(b).mtimeMs-fs.statSync(a).mtimeMs);esbuild=require(matches[0]);}
+const imports=new Map();function walk(dir){for(const d of fs.readdirSync(dir,{withFileTypes:true})){const f=path.join(dir,d.name);if(d.isDirectory())walk(f);else if(/\.[tj]sx?$/.test(f)){const source=ts.createSourceFile(f,fs.readFileSync(f,'utf8'),ts.ScriptTarget.Latest,true);source.forEachChild(n=>{if(ts.isImportDeclaration(n)&&n.moduleSpecifier.text?.startsWith('firebase/')){const mod=n.moduleSpecifier.text;imports.set(mod,imports.get(mod)||new Set());for(const el of n.importClause?.namedBindings?.elements||[])imports.get(mod).add(el.propertyName?.text||el.name.text);}});}}}walk(path.join(root,'src'));
+const bootstrap=String.raw`
+const now=Date.now(),date=new Date(now).toISOString();
+const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
+const approved=Object.fromEntries(ids.map((id,i)=>[id,{driverId:id,companyId:'liquid-gold',displayName:i?'Local Driver Two':'Local Driver One',legalName:i?'Local Driver Two':'Local Driver One',active:true}]));
+const configs=Object.fromEntries(['LOCAL WELL A','LOCAL WELL B'].map((name,i)=>[name,{wellName:name,route:'Local test route',companyId:'liquid-gold',operator:'Local Operator',ndicName:name,ndicApiNo:'9900000000000'+i,maxLevel:20,bottomLevel:3,tanks:1,tankCapacity:400,tankHeight:20,pullBbls:140,avgFlowRateMinutes:120}]));
+const statuses=Object.fromEntries(Object.keys(configs).map((wellName,i)=>[wellName,{wellName,currentLevel:'12\'0"',lastPullBottomLevel:'12\'0"',lastPullTopLevel:'19\'0"',lastPullBbls:'140',lastPullDateTimeUTC:new Date(now-1800000).toISOString(),flowRate:'2:00:00',timestampUTC:date,status:'success',wellDown:false}]));
+const wells=Object.keys(configs).map((well_name,i)=>({well_name,api_no:'9900000000000'+i,operator:'Local Operator',latitude:47,longitude:-103}));
+const swds=[{well_name:'LOCAL SWD',api_no:'99000000000999',operator:'Local Operator',latitude:47.1,longitude:-103.1,kind:'SWD'}];
+const writes=[],jobs=[['local-existing',{companyId:'liquid-gold',driverId:ids[1],driverHash:ids[1],driverName:'Local Driver Two',wellName:'LOCAL WELL B',ndicWellName:'LOCAL WELL B',disposal:'LOCAL SWD',jobType:'pw',jobTypeId:'pw',status:'in_progress',driverStage:'at_pickup',priority:5,assignedBy:'local@example.invalid',assignedAt:{toDate:()=>new Date(now-3600000),toMillis:()=>now-3600000}}]];window.__dispatchPreview={writes,jobs,ids};
+const snap=(records)=>({docs:records.map(([id,data])=>({id,data:()=>data,exists:()=>true})),forEach(fn){this.docs.forEach(fn)},empty:!records.length,size:records.length,exists:()=>false,data:()=>({})});
+window.__fixture={user:{uid:'local-dispatch-review',role:new URLSearchParams(location.search).get('role')||'admin',companyId:'liquid-gold',email:'local@example.invalid'},company:{id:'liquid-gold',name:'LOCAL PREVIEW',activePackages:['water-hauling'],assignedOperators:['Local Operator']},
+ sdk(mod,name,args){
+  if(name==='httpsCallable')return async body=>{const call=args[1];if(call==='adminGetDashboardCatalog')return {data:{ok:true,companyId:'liquid-gold',approved,profiles:{},users:{},wellConfig:configs,wellStatus:statuses}};
+   if(call==='adminGetWellPool')return {data:{ok:true,canViewWellPool:true,wellConfig:configs,wellStatus:statuses}};
+   if(call==='getDispatchLocationCatalog')return {data:{wells,disposals:swds,freshWaterDepots:[],customLocations:[]}};
+   if(call==='staffResolveCompanyDriverShifts')return {data:{companyId:'liquid-gold',asOf:date,results:ids.map(driverId=>({driverId,state:'open',asOf:date}))}};
+   if(call==='staffWriteDispatch'){writes.push({call,body});return {data:{dispatchId:body.dispatchId||body.id||'local-created',ok:true}};}
+   if(/Access|access/i.test(call))return {data:{companyId:'liquid-gold',enabled:false}};
+   return {data:{ok:true,rows:[],items:[],companyId:'liquid-gold'}};
+  };
+  if(name==='getApps')return [];
+  if(name==='collection'||name==='doc'||name==='ref')return {path:args.filter(x=>typeof x==='string').join('/')};
+  if(name==='query')return args[0];
+  if(name==='onSnapshot'){queueMicrotask(()=>args[1](snap(args[0]?.path==='dispatches'?jobs:[])));return ()=>{};}
+  if(name==='getDocs')return Promise.resolve(snap(args[0]?.path==='job_packages'?[['water-hauling',{jobTypes:['Service Work','Pressure Wash']}]]:[]));
+  if(name==='getDoc'||name==='getDocFromServer')return Promise.resolve({exists:()=>true,data:()=>window.__fixture.company});
+  if(name==='get')return Promise.resolve({exists:()=>false,val:()=>null,forEach(){}});
+  if(name==='setDoc'||name==='updateDoc'||name==='addDoc'||name==='deleteDoc'||name==='set'){writes.push({call:name,args});return Promise.resolve({id:'local-doc'});}
+  if(name==='onValue'||name==='onAuthStateChanged')return ()=>{};
+  if(name==='getAuth')return {currentUser:{uid:'local-dispatch-review',getIdToken:async()=> 'local',getIdTokenResult:async()=>({claims:{}})}};
+  return {};
+ }};
+`;
+const mock={
+ '@/contexts/AuthContext':`export const useAuth=()=>({user:window.__fixture.user,loading:false,userCompany:window.__fixture.company,operatingCompanyId:'liquid-gold'});`,
+ '@/components/AppHeader':`import React from 'react';export const AppHeader=()=> <header style={{padding:12,color:'#67e8f9',background:'#172233'}}>WellBuilt · LOCAL PREVIEW · synthetic data · production connections disabled</header>;`,
+ '@/lib/companySettings':`export const loadCompanyById=async()=>window.__fixture.company;`,
+ 'next/navigation':`const router={push:()=>{},replace:()=>{}};export const useRouter=()=>router;export const useSearchParams=()=>new URLSearchParams(location.search);export const usePathname=()=>'/dispatch';`,
+ 'next/link':`import React from 'react';export default function Link(p){return <a {...p}/>;}`,
+};
+for(const [name,exports]of Object.entries({WaterOrderBuilder:['WaterOrderBuilder'],AddPullModal:['AddPullModal'],LoadTransferPanel:['LoadTransferPanel'],ExternalAssignmentDeliveryPanel:['ExternalAssignmentDeliveryPanel'],DriverArrivalRecommendations:['DriverArrivalRecommendations']}))mock['@/components/'+name]=exports.map(x=>`export const ${x}=()=>null;`).join('\n');
+const plugin={name:'local-only-firebase',setup(b){b.onResolve({filter:/^(firebase\/|next\/|@\/)/},a=>{if(mock[a.path]||imports.has(a.path))return {path:a.path,namespace:'fixture'};});b.onLoad({filter:/.*/,namespace:'fixture'},a=>({loader:'jsx',resolveDir:root,contents:mock[a.path]||[...imports.get(a.path)].map(name=>name==='Timestamp'?`export class Timestamp{constructor(seconds){this.seconds=seconds;}static now(){return Timestamp.fromDate(new Date());}static fromDate(d){return new Timestamp(d.getTime()/1000);}toDate(){return new Date(this.seconds*1000);}toMillis(){return this.seconds*1000;}}`:`export const ${name}=(...args)=>window.__fixture.sdk(${JSON.stringify(a.path)},${JSON.stringify(name)},args);`).join('\n')}));}};
+(async()=>{await esbuild.build({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import Dispatch from './src/app/dispatch/page.tsx';${bootstrap};createRoot(document.getElementById('root')).render(<Dispatch/>);`,resolveDir:root,loader:'jsx'},bundle:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[plugin],alias:{'@':path.join(root,'src')},outfile:path.join(out,'bundle.js'),logLevel:'silent'});
+const cssDir=path.join(root,'out/_next/static/css');const css=fs.existsSync(cssDir)?fs.readdirSync(cssDir).filter(f=>f.endsWith('.css')).map(f=>fs.readFileSync(path.join(cssDir,f),'utf8')).join('\n'):'';
+// Raw board CSS supplies local edits even before the final exact-source build.
+const rawCss=fs.readFileSync(path.join(root,'src/app/globals.css'),'utf8');
+fs.writeFileSync(path.join(out,'index.html'),`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; img-src 'self' data:"><style>${css}\n${rawCss.slice(rawCss.indexOf('/* Viewport shell'))}</style></head><body><div id="root"></div><script src="/bundle.js"></script></body></html>`);
+if(process.env.WB_DISPATCH_PREVIEW_BUILD_ONLY==='1')return;
+const server=http.createServer((req,res)=>{const js=req.url==='/bundle.js';res.setHeader('Content-Type',js?'text/javascript':'text/html');res.end(fs.readFileSync(path.join(out,js?'bundle.js':'index.html')));});server.listen(Number(process.env.PORT||4177),'127.0.0.1',()=>console.log('Isolated Dispatch preview http://127.0.0.1:'+server.address().port));
+
+})().catch(error=>{console.error(error.message);process.exitCode=1;});

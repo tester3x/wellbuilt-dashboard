@@ -191,6 +191,66 @@ body {
   .dispatch-queue-toggle { display: none; }
 }
 
+/* Dispatch live board: the same mounted forms and handlers, now visible together.
+   Narrow devices keep focused panes; no duplicated desktop/mobile forms. */
+.dispatch-board-heading {display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:.8rem;flex-shrink:0;}
+.dispatch-board-heading h1 {font-size:1.5rem;font-weight:700;color:#f8fafc;}
+.dispatch-board-heading p {font-size:.85rem;color:#94a3b8;margin-top:.15rem;}
+.dispatch-board-summary {display:flex;gap:.7rem;flex-wrap:wrap;font-size:.8rem;color:#cbd5e1;}
+.dispatch-board-summary>* {padding:.45rem .7rem;border:1px solid #334155;border-radius:.45rem;background:#172233;}
+.dispatch-board-summary button {color:#fcd34d;}
+.dispatch-board-live-link {padding:.5rem 1rem;border-bottom:2px solid #22d3ee;color:#67e8f9;font-weight:600;}
+.dispatch-board-navigation {flex-shrink:0;align-items:center;}
+.dispatch-board-exceptions {flex-shrink:0;margin-bottom:.65rem;font-size:.8rem;color:#94a3b8;}
+.dispatch-board-exceptions summary {cursor:pointer;padding:.35rem 0;}
+.dispatch-assignment-heading {display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:1rem;}
+.dispatch-assignment-heading h2 {font-weight:700;font-size:1.1rem;color:#f8fafc;}
+.dispatch-assignment-heading button {font-size:.75rem;color:#67e8f9;border:1px solid #334155;padding:.3rem .5rem;border-radius:.3rem;}
+.dispatch-builder-actions {position:sticky;bottom:0;z-index:20;background:#1f2937;padding:.8rem 0 .4rem;border-top:1px solid #475569;}
+.dispatch-builder-actions button:last-child:not(:disabled) {background:#eab308;color:#111827;font-weight:700;}
+.dispatch-board-drivers {padding-bottom:1rem;border-bottom:1px solid #475569;}
+.dispatch-board-drivers th,.dispatch-board-drivers td {vertical-align:top;}
+.dispatch-well-cards {border-collapse:separate;border-spacing:0;}
+.dispatch-well-cards thead tr {display:flex;justify-content:flex-end;background:#172233;}
+.dispatch-well-cards thead th:not(:last-child) {display:none;}
+.dispatch-well-cards tbody {display:block;padding:.6rem;}
+.dispatch-well-cards tbody tr {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem .6rem;border:1px solid #334155;border-radius:.6rem;margin-bottom:.6rem;padding:.7rem;background:#172233;}
+.dispatch-well-cards tbody tr[data-selected] {border-color:#22d3ee;background:#123443;}
+.dispatch-well-cards tbody td {display:block;padding:0;min-width:0;}
+.dispatch-well-cards tbody td:nth-child(3) {grid-column:1;grid-row:1;}
+.dispatch-well-cards tbody td:nth-child(3)>div:first-child {font-size:.95rem;font-weight:700;line-height:1.4;}
+.dispatch-well-cards tbody td:nth-child(3)>div:not(:first-child) {font-size:.72rem;line-height:1.5;}
+.dispatch-well-cards tbody td:nth-child(1) {grid-column:2;grid-row:1;}
+.dispatch-well-cards tbody td:nth-child(2) {grid-column:1/-1;grid-row:2;}
+.dispatch-well-cards tbody td:nth-child(4) {grid-column:1/-1;grid-row:3;font-size:.8rem;}
+.dispatch-well-cards tbody td:nth-child(5) {grid-column:1;grid-row:4;font-size:.72rem;color:#94a3b8;}
+.dispatch-well-cards tbody td:nth-child(5)::before {content:'Flow: ';}
+.dispatch-well-cards tbody td:nth-child(6) {grid-column:2;grid-row:4;font-size:.72rem;}
+.dispatch-well-cards tbody td:nth-child(6)::before {content:'Ready: ';color:#94a3b8;}
+.dispatch-well-cards tbody td:nth-child(7) {display:none;}
+.dispatch-well-cards tbody td:nth-child(8) {grid-column:1/-1;grid-row:5;border-top:1px solid #334155;padding-top:.5rem;margin-top:.2rem;}
+.dispatch-well-cards button {font-size:.75rem;min-height:30px;}
+@media (min-width:1240px) and (min-height:650px) {
+  .dispatch-live-board {overflow:hidden;padding:.8rem;}
+  .dispatch-live-board .dispatch-workspace {display:grid;grid-template-columns:minmax(285px,.9fr) minmax(370px,1.25fr) minmax(340px,1fr);gap:.8rem;flex:1 1 0%;min-height:0;}
+  .dispatch-live-board .dispatch-workspace>.dispatch-builder,
+  .dispatch-live-board .dispatch-workspace>.dispatch-queue,
+  .dispatch-live-board .dispatch-workspace>.dispatch-pane-jobs {display:flex;min-height:0;min-width:0;grid-row:1;}
+  .dispatch-live-board .dispatch-workspace>.dispatch-queue {grid-column:1;}
+  .dispatch-live-board .dispatch-workspace>.dispatch-pane-jobs {grid-column:2;overflow:hidden;}
+  .dispatch-live-board .dispatch-workspace>.dispatch-builder {grid-column:3;overflow-y:auto;overscroll-behavior:contain;}
+  .dispatch-live-board .dispatch-jobs {height:100%;min-height:0;}
+  .dispatch-live-board .dispatch-jobs-body,.dispatch-live-board .dispatch-queue-body {flex:1 1 0%;min-height:0;overflow-y:auto;overscroll-behavior:contain;}
+  .dispatch-live-board .dispatch-queue>div {min-height:0;}
+  .dispatch-live-board .dispatch-workspace.is-builder-expanded>.dispatch-builder {grid-column:2/4;}
+  .dispatch-live-board .dispatch-workspace.is-builder-expanded>.dispatch-pane-jobs {display:none;}
+  .dispatch-live-board .dispatch-workspace.is-queue-detached {grid-template-columns:0 minmax(370px,1.25fr) minmax(340px,1fr);}
+  .dispatch-live-board .dispatch-workspace.is-jobs-detached {grid-template-columns:minmax(285px,1fr) 0 minmax(340px,1fr);}
+  .dispatch-live-board .dispatch-workspace>.is-detached {display:none;}
+  .dispatch-live-board .dispatch-board-pane-tab {font-size:.8rem;padding:.4rem .65rem;}
+  .dispatch-live-board .dispatch-popout-control {display:inline-flex;}
+}
+
 /* Column condensing: when the Well Queue column itself gets narrow, drop the
    lowest-priority column (Pulls/Day) FIRST; never wrap/split a Priority badge.
    Priority / Well / Last Level / TTP / Action are always preserved. */
