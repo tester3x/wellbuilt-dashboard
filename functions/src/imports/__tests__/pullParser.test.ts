@@ -1,5 +1,15 @@
 import { parsePullChat, parseFeet, chatTimestamp } from '../pullParser';
 const msg = (body: string, time = '3:41:19 PM') => `[9/20/26, ${time}] Driver: ${body}`;
+
+test.each(['Iceman','ICEMAN FED CTB','Kahuna 5'])('foreign heading %s after gauges cannot use a single-well default',name=>{
+ const [row]=parsePullChat(msg(`15.5\n13.5\n${name}\n150 bbls`),{levelNotation:'feet_inches',defaultWell:'MAVERICK FED CTB',wellNames:['MAVERICK FED CTB']});
+ expect(row.wellName).not.toBe('MAVERICK FED CTB');
+ if(!row.wellName)expect(row.issues).toContain('Choose the well for this shorthand message');
+});
+test.each(['Maverick\n15.5\n13.5\n150 bbls','15.5\n13.5\nMaverick\n150 bbls','15.5\n13.5\n150 bbls'])('same scoped shorthand or no heading remains valid: %s',body=>{
+ const [row]=parsePullChat(msg(body),{levelNotation:'feet_inches',defaultWell:'MAVERICK FED CTB',wellNames:['MAVERICK FED CTB']});
+ expect(row.wellName).toBe('MAVERICK FED CTB');expect(row.bblsTaken).toBe(150);expect(row.issues).toEqual([]);
+});
 describe('historical pull parser', () => {
   test.each([
     ['00:39:21','12:38','2026-10-24T05:38:00.000Z'],

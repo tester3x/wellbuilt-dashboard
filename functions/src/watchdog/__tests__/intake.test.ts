@@ -458,6 +458,10 @@ test.each(['ICEMAN FED CTB','MAVERICK FED CTB'])('single-well channel %s accepts
  const again=await call(ingestWatchdogPullV2,'ingestWatchdogPullV2',body);
  expect(again.result.packetId).toBe(first.result.packetId);
  expect([...database.keys()].filter(k=>k.startsWith('packets/incoming/'))).toHaveLength(1);
+ const foreign={...body,messageId:'foreign',chat:base.chat.replace(/Driver:[\s\S]*/,'Driver: 15.5\n13.5\nOther Pad\n150 bbls')};
+ const rejected=await call(ingestWatchdogPullV2,'ingestWatchdogPullV2',foreign);
+ expect(rejected.result.status).toBe('review');
+ expect([...database.keys()].filter(k=>k.startsWith('packets/incoming/'))).toHaveLength(1);
  const missing={...body,messageId:'missing',chat:body.chat.replace('185 bbls','')};
  const held=await call(ingestWatchdogPullV2,'ingestWatchdogPullV2',missing);
  expect(held.result).toMatchObject({status:'review',issues:['Written barrels required for this channel; no load estimated']});

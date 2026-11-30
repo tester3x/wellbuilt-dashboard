@@ -165,6 +165,20 @@ export function parsePullChat(text: string, options: PullImportOptions = {}): Pu
           segment.well = candidates.length === 1 ? candidates[0] : '';
         }
       }
+      // A single-well default is only for unnamed reports. A foreign heading
+      // after the gauges is still an explicit name, not permission to default.
+      if (!matches.length && options.defaultWell && options.wellNames?.length === 1
+          && normalizeWell(options.wellNames[0]) === normalizeWell(options.defaultWell)) {
+        const headings = body.split('\n').map(line => line.trim()).filter(line =>
+          /^[a-z][a-z0-9\s'’#-]*$/i.test(line) && !/^(?:top|bottom|btm|t|b|on|off|levels?|bbls?|barrels?)\b/i.test(line));
+        const root = options.defaultWell.replace(/\b(?:fed|federal|ctb|pad)\b/ig, '').trim();
+        const allowed = new Set([normalizeWell(options.defaultWell), normalizeWell(root), normalizeWell(root.replace(/\s*\d+$/, ''))]);
+        if (headings.some(line => !allowed.has(normalizeWell(line)))) segment.well = '';
+        else if (headings.length) {
+          segment.well = options.defaultWell;
+          segment.body = body.split('\n').filter(line => !headings.includes(line.trim())).join('\n');
+        }
+      }
       let inlineTime = '';
       // A well-name suffix such as '. On' is pump status, not a gauge line.
       // Strip only that exact leading annotation; keep arbitrary prose held.
