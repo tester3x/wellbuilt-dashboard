@@ -49,3 +49,9 @@ external-driver, water-order and Add Pull ancillary components are stubbed in
 that fixture; production/service/split form controls and submission logic are real.
 
 Deployment remains held for Mike's visual review. No claim of a live UI pass.
+
+## Real-data read-only review — November 30, 2026
+
+The optional `WB_DISPATCH_PREVIEW_SNAPSHOT` mode loads a private, timestamped Liquid Gold snapshot into the same local preview. `tools/dispatch-board-snapshot.cjs` reads production data using existing CLI authorization, applies the existing company-scoped catalog projection, queries company dispatch records and resolves driver shift authority with the existing decision core. It performs no production writes. Data remains outside Git in release-artifacts; the loopback-only preview embeds no production credentials.
+
+The browser retains `connect-src 'none'`. All callable mutations and SDK writes throw; assignment permission is view-only. Navigation and mutation links are disabled. PW, SW and split editor rendering passed `tools/test-dispatch-board-readonly.cjs`, including a rejected mutation attempt, zero external requests, zero writes and no browser errors. This is a snapshot review, not a live subscription or deployment. The initial snapshot contained 99 wells, 15 driver records and 500 company dispatch records.
