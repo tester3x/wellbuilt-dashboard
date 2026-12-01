@@ -62,3 +62,13 @@ Validation: 23 passing worker/reader/photo tests; three existing private Dwyer
 image fixture tests skipped because their files were not supplied to that run.
 Server syntax and diff checks passed. ROG/HP installation remains deferred to
 home Wi-Fi as requested; no live measurements or loads were submitted in tests.
+
+## Home worker installation — December 1, 2026
+
+Installed the four reader/intake runtime files from source 42778bf5 onto HP first, then ROG. Both old runtimes matched the expected b4156bba files after accounting for CRLF; the existing compiled parser patch was preserved. Private backups retain old worker files, metadata and queues. The restored queue keeps its original receiver intent and adds a prospective photo cutoff; historical photos were not replayed. Both machines' four installed file hashes exactly match the laptop source files. Base runtime, worker IDs, primary/backup coordination and delivery configuration remain unchanged.
+
+Each installed worker passed eight Chord reader/intake tests. Local combined Chord/photo-inbox regression passed 14 tests. A real Tesseract/sharp execution on each machine returned an unreadable synthetic image as needs_review with no invented numbers. No cloud OCR test, photo resend, load creation or bank projection was performed.
+
+ROG restarted through its existing scheduled supervisor and verified Connected, unpaused, Ready, 11 channels, no receiver/review/photo-inbox errors. HP files are installed and tested, but its receiver was already stopped before installation. Its existing interactive-login scheduled task cannot start without a Windows desktop session; no explorer session was present. Mike was asked to sign into HP. HP live receiver verification remains pending that login. Do not describe HP as online or the next-photo delivery as passed until observed.
+
+Private installed hashes/metadata: release-artifacts/rog-chord-install-20261201.txt and hp-chord-install-20261201.txt. The next new Chord photo still needs an end-to-end review-item check; a real Maverick screen layout remains unverified. Individual observations remain review-only, not automatic single-level WB M loads.
