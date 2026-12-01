@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { hasCapability } from '@/lib/auth';
+import { SettingsNavigation, SettingsSection, type SettingsSectionId } from '@/components/settings/SettingsNavigation';
 import { AppHeader } from '@/components/AppHeader';
 import {
   type CompanyConfig,
@@ -65,6 +66,7 @@ function StandardSettingsPage() {
   const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
   const [dataLoading, setDataLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>('company');
   const [newJobTypeRequest, setNewJobTypeRequest] = useState<{ label: string; key: number } | null>(null);
 
   // Determine if WB admin (no companyId = sees all companies)
@@ -168,7 +170,7 @@ function StandardSettingsPage() {
     <div className="min-h-screen bg-gray-900">
       <AppHeader />
 
-      <main className="max-w-4xl mx-auto px-4 py-8">
+      <main className="max-w-7xl mx-auto px-4 py-6">
         {/* Page Header */}
         <div className="mb-6">
           <div className="flex items-center justify-between">
@@ -191,23 +193,27 @@ function StandardSettingsPage() {
         ) : !company ? (
           <div className="text-gray-500 text-center py-12">No company found</div>
         ) : (
-          <div className="space-y-4">
-            <CompanyProfileCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
-            {/* Employee Registration — the company's own join code (self-gated to
-                manageDrivers/platform; the card sends no companyId for a tenant user,
-                so the server resolves their OWN company). */}
-            {user.role !== 'demo_viewer' && <CompanyJoinCodeCard companyId={company.id} />}
-            <PackagesCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
-            {company.activePackages?.includes('independent-dispatch') &&
+          <SettingsNavigation active={activeSection} onChange={setActiveSection}>
+            <SettingsSection id="company" active={activeSection === 'company'} title="Company">
+              <CompanyProfileCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+              {user.role !== 'demo_viewer' && <CompanyJoinCodeCard companyId={company.id} />}
+              <PackagesCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+              {company.activePackages?.includes('independent-dispatch') &&
               <IndependentDispatchSetupCard companyId={company.id} canEdit={hasCapability(user, 'manageCompany', userCompany)} />}
-            <CustomJobTypesCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)}
+              <BrandingCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+            </SettingsSection>
+            <SettingsSection id="field" active={activeSection === 'field'} title="Field work">
+              <CustomJobTypesCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)}
               prefillLabel={newJobTypeRequest?.label} prefillKey={newJobTypeRequest?.key} />
-            <InvoiceConfigCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
-            <OperationsCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
-            <LevelReportsCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
-            <PhotosCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
-            <JsaCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
-            {(hasCapability(user, 'viewSafety', userCompany) || hasCapability(user, 'manageSafety', userCompany) || hasCapability(user, 'viewSettings', userCompany)) && (
+              <OperationsCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+              <LevelReportsCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+              <PhotosCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+              <OilCompaniesCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+              <SWDDirectoryCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+            </SettingsSection>
+            <SettingsSection id="safety" active={activeSection === 'safety'} title="Safety & shifts">
+              <JsaCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+              {(hasCapability(user, 'viewSafety', userCompany) || hasCapability(user, 'manageSafety', userCompany) || hasCapability(user, 'viewSettings', userCompany)) && (
               <SpillNotificationCard
                 company={company}
                 onSave={handleRefresh}
@@ -215,26 +221,28 @@ function StandardSettingsPage() {
                 actorUid={user.uid}
               />
             )}
-            <WorkPeriodCard company={company} onSave={handleRefresh} />
-            <OilCompaniesCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
-            <SWDDirectoryCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
-            <RateSheetsCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)}
-              onCreateJobType={label => setNewJobTypeRequest({ label, key: Date.now() })} />
-            <BillingConfigCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'editBilling', userCompany)} />
-            <TicketTemplateCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
-            <PayrollTemplateCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
-            <PayConfigCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
-            <BrandingCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
-            {/* Roles & Permissions — anyone with viewSettings can see it, but only
-                users with manageRolesAndCapabilities can actually edit (default: 'it'). */}
-            <RolesCard
+              <WorkPeriodCard company={company} onSave={handleRefresh} />
+            </SettingsSection>
+            <SettingsSection id="billing" active={activeSection === 'billing'} title="Billing & rates">
+              <InvoiceConfigCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+              <RateSheetsCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)}
+              onCreateJobType={label => { setActiveSection('field'); setNewJobTypeRequest({ label, key: Date.now() }); }} />
+              <BillingConfigCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'editBilling', userCompany)} />
+              <TicketTemplateCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+            </SettingsSection>
+            <SettingsSection id="payroll" active={activeSection === 'payroll'} title="Payroll">
+              <PayrollTemplateCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+              <PayConfigCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+            </SettingsSection>
+            <SettingsSection id="access" active={activeSection === 'access'} title="Access & advanced">
+              <RolesCard
               company={company}
               onSave={handleRefresh}
               canEdit={hasCapability(user, 'manageRolesAndCapabilities', userCompany)}
             />
-            {/* WB Admin only — R&D pipeline for job type auto-promote/prune */}
-            {isWbAdmin && <JobTypeRnDCard />}
-          </div>
+              {isWbAdmin && <JobTypeRnDCard />}
+            </SettingsSection>
+          </SettingsNavigation>
         )}
       </main>
     </div>
