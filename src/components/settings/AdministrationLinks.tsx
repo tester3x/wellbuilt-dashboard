@@ -79,11 +79,7 @@ export function AdministrationLinks() {
             </Link>
           )}
           {!user?.companyId && (hasCapability(user, 'viewTruthDebug', userCompany) || hasCapability(user, 'viewDiagnostics', userCompany)) && (
-            <details className="relative group">
-              <summary className="cursor-pointer list-none rounded px-2.5 py-1.5 text-xs text-gray-200 bg-gray-700 hover:bg-gray-600 select-none">
-                Admin Tools <span aria-hidden="true">▾</span>
-              </summary>
-              <div aria-label="Admin tools" className="mt-2 flex min-w-40 flex-col gap-1 rounded-lg border border-gray-600 bg-gray-800 p-2 shadow-xl">
+            <>
                 {!user?.companyId && hasCapability(user, 'viewTruthDebug', userCompany) && (
                   <>
                     {/* Plain <a> (full document load) — bypasses App Router prefetch
@@ -124,8 +120,7 @@ export function AdministrationLinks() {
                     WB Diagnostics
                   </a>
                 )}
-              </div>
-            </details>
+            </>
           )}
           {canReviewLocations && (
             <Link href="/location-review" className="rounded-lg bg-gray-700 px-2.5 py-1.5 text-xs text-yellow-400 hover:bg-gray-600">Location Review{pendingLocations > 0 ? ' (' + pendingLocations + ')' : ''}</Link>

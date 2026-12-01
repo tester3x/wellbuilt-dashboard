@@ -118,6 +118,7 @@ if (process.env.NEXT_PUBLIC_WATCHDOG_REMOTE_REVIEW !== 'disabled') {
 execSync('node tools/test-header-badge-stacking.mjs', { stdio: 'inherit' });
 execSync('node tools/test-company-settings-navigation.cjs', { stdio: 'inherit' });
 execSync('node tools/test-administration-settings.cjs', { stdio: 'inherit' });
+execSync('node tools/test-administration-layout.cjs', { stdio: 'inherit' });
 execSync('node tools/test-job-exception-review.cjs', { stdio: 'inherit' });
 execSync('node tools/test-dispatch-announcements.cjs', { stdio: 'inherit' });
 execSync('node tools/test-announcements-ui.mjs', { stdio: 'inherit' });

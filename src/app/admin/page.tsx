@@ -1058,11 +1058,11 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="dashboard-viewport-shell bg-gray-900">
+    <div className="dashboard-viewport-shell admin-page bg-gray-900">
       <AppHeader />
-      <SubHeader backHref="/" title="Admin Panel" />
+      <SubHeader backHref="/settings/" title="Administration" />
 
-      <main data-dashboard-scroll="primary" className="dashboard-viewport-main p-6 flex flex-col">
+      <main data-dashboard-scroll="primary" className="dashboard-viewport-main admin-page-main p-4 lg:p-6 flex flex-col">
         {message && (
           <div className="mb-4 p-3 bg-blue-900 text-blue-200 rounded">{message}</div>
         )}
@@ -1072,21 +1072,10 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* Section Title */}
-        <h2 className="text-xl font-bold text-white mb-3">
-          {activeTab === 'imports' ? 'Historical Pull Import' : activeTab === 'wells' ? 'Well Configuration' :
-           activeTab === 'routes' ? 'Route Groups' :
-           activeTab === 'gpsroutes' ? 'GPS Route Recording' :
-           activeTab === 'drivers' ? 'Employee Management' :
-           activeTab === 'equipment' ? 'Equipment Documents' :
-           activeTab === 'plans' ? 'Plan Catalog' :
-           activeTab === 'adminaudit' ? 'Platform Admin Audit' :
-           'Company Management'}
-        </h2>
-
         {/* Tabs — global well-config tabs render only for users who may
             manage the global pool (tenant containment, see gate above). */}
-        <div className="flex gap-2 mb-6 flex-wrap">
+        <div className="admin-workspace">
+        <nav aria-label="Administration sections" className="admin-sections">
           {canManageGlobalWellConfig && (
             <>
               <button
@@ -1108,7 +1097,7 @@ export default function AdminPage() {
                 GPS Routes
               </button>
               {canManageWells && <button onClick={() => setActiveTab('imports')} className={`px-4 py-2 rounded ${activeTab === 'imports' ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-300'}`}>Import Pulls</button>}
-              <div className="w-px bg-gray-600 mx-1 self-stretch" />
+              <div className="admin-section-divider" />
             </>
           )}
           <button
@@ -1134,7 +1123,7 @@ export default function AdminPage() {
               server re-authorizes every call regardless. */}
           {adminSession.status === 'verified' && (
             <>
-              <div className="w-px bg-gray-600 mx-1 self-stretch" />
+              <div className="admin-section-divider" />
               <button
                 onClick={() => setActiveTab('plans')}
                 className={`px-4 py-2 rounded ${activeTab === 'plans' ? 'bg-purple-600 text-white' : 'bg-gray-700 text-gray-300'}`}
@@ -1149,7 +1138,19 @@ export default function AdminPage() {
               </button>
             </>
           )}
-        </div>
+        </nav>
+        <section className="admin-content" aria-label="Administration content">
+        {/* Section Title */}
+        <h2 className="text-xl font-bold text-white mb-3">
+          {activeTab === 'imports' ? 'Historical Pull Import' : activeTab === 'wells' ? 'Well Configuration' :
+           activeTab === 'routes' ? 'Route Groups' :
+           activeTab === 'gpsroutes' ? 'GPS Route Recording' :
+           activeTab === 'drivers' ? 'Employee Management' :
+           activeTab === 'equipment' ? 'Equipment Documents' :
+           activeTab === 'plans' ? 'Plan Catalog' :
+           activeTab === 'adminaudit' ? 'Platform Admin Audit' :
+           'Company Management'}
+        </h2>
 
         {/* Gated well-config fallback (tenant containment) — normally
             unreachable thanks to the redirect effect; covers direct ?tab=
@@ -1163,7 +1164,7 @@ export default function AdminPage() {
 
         {/* Routes Tab */}
         {activeTab === 'routes' && canManageGlobalWellConfig && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="admin-record-workspace grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Route List */}
             <div className="bg-gray-800 rounded-lg p-4">
               <div className="flex items-center justify-between mb-4">
@@ -1198,8 +1199,8 @@ export default function AdminPage() {
             {/* Route Actions */}
             <div className="space-y-4">
               {/* Add Route */}
-              <div className="bg-gray-800 rounded-lg p-4">
-                <h3 className="text-white font-medium mb-3">Add New Route</h3>
+              <details className="admin-create-panel bg-gray-800 rounded-lg p-4" open={!selectedRoute}>
+                <summary className="text-white font-medium cursor-pointer mb-3">Add New Route</summary>
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -1215,7 +1216,7 @@ export default function AdminPage() {
                     Add
                   </button>
                 </div>
-              </div>
+              </details>
 
               {/* Selected Route Info */}
               {selectedRoute && (
@@ -1282,7 +1283,7 @@ export default function AdminPage() {
 
         {/* Wells Tab */}
         {activeTab === 'wells' && canManageGlobalWellConfig && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="admin-record-workspace grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Well List */}
             <div className="bg-gray-800 rounded-lg p-4 flex flex-col">
               <div className="flex items-center justify-between mb-4 flex-shrink-0">
@@ -1312,7 +1313,7 @@ export default function AdminPage() {
                       )}
                     </div>
                     <div className="text-gray-400 text-sm">Route: {configs[wellName].route || 'Unrouted'}</div>
-                    <div className="flex gap-3 text-xs text-gray-500 mt-0.5">
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-400 mt-0.5">
                       <span>Tanks: {configs[wellName].tanks || configs[wellName].numTanks || 1}</span>
                       <span>Bottom: {configs[wellName].bottomLevel || 3}&apos;</span>
                       <span>Pull: {configs[wellName].pullBbls || 140} BBL</span>
@@ -1332,8 +1333,8 @@ export default function AdminPage() {
             {/* Well Actions — flows with the page scroller so Fold can reach Add Well */}
             <div className="space-y-4">
               {/* Add Well */}
-              <div className="bg-gray-800 rounded-lg p-4">
-                <h3 className="text-white font-medium mb-3">Add New Well</h3>
+              <details className="admin-create-panel bg-gray-800 rounded-lg p-4" open={!selectedWell}>
+                <summary className="text-white font-medium cursor-pointer mb-3">Add New Well</summary>
                 <div className="space-y-3">
                   {/* State + Database search row — finds the legal NDIC/MBOGC record */}
                   <div id="add-well-ndic" ref={addWellNdicRef} className="flex gap-2 scroll-mt-24">
@@ -1614,7 +1615,7 @@ export default function AdminPage() {
                     );
                   })()}
                 </div>
-              </div>
+              </details>
 
               {/* Edit Well */}
               {selectedWell && (
@@ -2232,6 +2233,8 @@ export default function AdminPage() {
             <AdminAuditTab />
           </VerifiedAdminGate>
         )}
+        </section>
+        </div>
       </main>
     </div>
   );

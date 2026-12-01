@@ -27,3 +27,11 @@ Users who already had a moved link but lack viewSettings get an Administration-o
 Validation: actual capability matrix rendering passed for platform IT, company admin, dispatcher, manager, viewer, company-bound IT, Independent Dispatch and free workspaces. Actual Settings page tests preserve 22 existing card instances/permission props, draft retention and the rate shortcut, now covering seven groups and no sidebar scrollbar at laptop dimensions. Header guardrails verify removed tools stay out of the header, all ten responsive widths, and restricted workspaces. TypeScript and diff checks passed. New administration regression is a required Hosting gate.
 
 Administration release deployed from 5d96e5d07e003bc08c1c0d9204eaba7887b7513f. Full preflight and all 430 live artifact byte checks passed; approved checkpoint advanced. An earlier lock-acquisition attempt failed without a surviving remote lock; a second run stopped before upload on a transient DNS failure in the mocked Independent Dispatch WhatsApp-share test. That test passed standalone, and the subsequent full normal runner completed without bypassing checks or clearing a lock. No jobs, company settings, signed records, rules or backend functions changed. Private successful log: release-artifacts/settings-administration-release-final-20261201.log.
+
+## Administration layout follow-up — December 1
+
+Removed the Admin Tools disclosure: Truth Debug, Truth RAG and WB Diagnostics appear directly in Administration under their existing capability and platform-only gates. Admin and Location Review retain their existing gates and badges.
+
+Reworked /admin into a stable section sidebar and separate scrolling content area. Wells and routes retain list/editor panes, with collapsible creation forms that remain mounted. Phone widths use normal vertical scrolling. Existing state, effects, mutation handlers, query-tab routing and protected tab gates are unchanged.
+
+Validation before release: TypeScript passed; actual navigation capability matrix passed; retained handler check passed; responsive shell, fixed sidebar and mounted draft checks passed at 344/768/1280/1536 widths; Settings' 22 existing card contracts and drafts passed. Tests use fixtures without live writes. Hosting verification is recorded after release. No jobs, shift history or signed inspections changed.
