@@ -11,3 +11,5 @@ Settings deployment completed from faf8961e819fa8f8c4d1161331740bee64579fab thro
 ## Fixed Settings desktop frame
 
 The prior sticky category nav allowed the whole page/title to scroll before sticking. Desktop Settings now occupies the available viewport with the app header, page title and category column anchored. The card column owns vertical scrolling. Phone and short-height layouts retain normal page scrolling. Existing mounted panels, permission props, draft retention and save handlers are unchanged. The required navigation test scrolls a tall card column and asserts unchanged sidebar/title positions and zero window scroll; TypeScript and diff checks passed.
+
+Fixed-frame release verified from 3d2973138c47dd1452596edf71632c6a4081810c: full Hosting preflight passed and all 430 live artifacts byte-matched. Approved checkpoint advanced normally. No company settings or jobs were changed. Private release log: release-artifacts/settings-fixed-frame-release-20261201.log.
