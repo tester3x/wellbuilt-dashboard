@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { hasCapability } from '@/lib/auth';
 import { SettingsNavigation, SettingsSection, type SettingsSectionId } from '@/components/settings/SettingsNavigation';
+import { AdministrationLinks } from '@/components/settings/AdministrationLinks';
 import { AppHeader } from '@/components/AppHeader';
 import {
   type CompanyConfig,
@@ -33,12 +34,20 @@ import { WorkPeriodCard } from '@/components/settings/WorkPeriodCard';
 import { LevelReportsCard } from '@/components/settings/LevelReportsCard';
 import { JobTypeRnDCard } from '@/components/settings/JobTypeRnDCard';
 import { RolesCard } from '@/components/settings/RolesCard';
-import { hasOnlyIndependentDispatchPackage } from '@/lib/independentDispatchPackage';
+import { hasFreeOwnerWorkspace, hasOnlyIndependentDispatchPackage } from '@/lib/independentDispatchPackage';
 
 export default function SettingsPage() {
   const { user, userCompany, authResolved } = useAuth();
   if (authResolved && user?.companyId && hasOnlyIndependentDispatchPackage(userCompany?.activePackages))
     return <IndependentSettingsPage />;
+  if (authResolved && user && !hasCapability(user, 'viewSettings', userCompany)
+    && (hasCapability(user, 'viewAdmin', userCompany) || hasCapability(user, 'createDispatch', userCompany) || hasCapability(user, 'manageCompany', userCompany) || (!user.companyId && (hasCapability(user, 'viewTruthDebug', userCompany) || hasCapability(user, 'viewDiagnostics', userCompany))))) {
+    return <div className="settings-page min-h-screen bg-gray-900"><AppHeader /><main className="settings-page-main max-w-7xl mx-auto w-full px-4 py-4">
+      <SettingsNavigation active="administration" onChange={() => {}} administrationOnly>
+        <SettingsSection id="administration" title="Administration" active><AdministrationLinks /></SettingsSection>
+      </SettingsNavigation>
+    </main></div>;
+  }
   return <StandardSettingsPage />;
 }
 
@@ -177,9 +186,14 @@ function StandardSettingsPage() {
         ) : error ? (
           <div className="text-red-400 text-center py-12">{error}</div>
         ) : !company ? (
-          <div className="text-gray-500 text-center py-12">No company found</div>
+          <div className="min-h-0 flex flex-1 flex-col gap-4">
+            <p className="text-sm text-gray-400">Select a company in the header to manage its settings.</p>
+            <SettingsNavigation active="administration" onChange={() => {}} administrationOnly>
+              <SettingsSection id="administration" title="Administration" active><AdministrationLinks /></SettingsSection>
+            </SettingsNavigation>
+          </div>
         ) : (
-          <SettingsNavigation active={activeSection} onChange={setActiveSection}>
+          <SettingsNavigation active={activeSection} onChange={setActiveSection} showAdministration={!hasFreeOwnerWorkspace(userCompany, user?.uid) && (hasCapability(user, 'viewAdmin', userCompany) || hasCapability(user, 'createDispatch', userCompany) || hasCapability(user, 'manageCompany', userCompany) || (!user.companyId && (hasCapability(user, 'viewTruthDebug', userCompany) || hasCapability(user, 'viewDiagnostics', userCompany))))}>
             <SettingsSection id="company" active={activeSection === 'company'} title="Company">
               <CompanyProfileCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
               {user.role !== 'demo_viewer' && <CompanyJoinCodeCard companyId={company.id} />}
@@ -220,6 +234,7 @@ function StandardSettingsPage() {
               <PayrollTemplateCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
               <PayConfigCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
             </SettingsSection>
+            <SettingsSection id="administration" active={activeSection === 'administration'} title="Administration"><AdministrationLinks /></SettingsSection>
             <SettingsSection id="access" active={activeSection === 'access'} title="Access & advanced">
               <RolesCard
               company={company}

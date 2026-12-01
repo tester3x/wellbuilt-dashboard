@@ -313,23 +313,7 @@ export async function runHeaderNavigationGuardrails() {
       if (metrics.navOffset > 1.5) {
         throw new Error(`FAIL at ${width}px: Header nav is off-center by ${metrics.navOffset.toFixed(1)}px.`);
       }
-      if (width === 344 || width === 1280) {
-        const summary = page.locator('details summary');
-        await summary.focus();
-        await page.keyboard.press('Enter');
-        const tools = page.getByLabel('Admin tools', { exact: true });
-        if (!await tools.isVisible()) throw new Error('Admin tools did not open using the keyboard.');
-        const bounds = await tools.boundingBox();
-        if (!bounds || bounds.x < -1 || bounds.x + bounds.width > width + 1) {
-          throw new Error(`Admin tools dropdown clipped at ${width}px.`);
-        }
-        if (process.env.HEADER_SCREENSHOT_DIR) {
-          await page.screenshot({ path: path.join(process.env.HEADER_SCREENSHOT_DIR, `dashboard-header-${width}-tools.png`) });
-        }
-        await summary.focus();
-        await page.keyboard.press('Enter');
-        if (await tools.isVisible()) throw new Error('Admin tools did not collapse.');
-      }
+      if (await page.getByRole('link', { name: 'Admin', exact: true }).count() || await page.locator('details summary').count() || await page.getByRole('link', { name: 'Location Review' }).count()) throw new Error('Administration controls must live in Settings, not the header.');
       console.log(`✓ Viewport ${width}px passed (height: ${metrics.headerHeight.toFixed(0)}px, titleLeft: ${metrics.titleLeft.toFixed(1)}px, overflow: false).`);
     }
 
