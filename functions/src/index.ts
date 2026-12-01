@@ -1,3 +1,4 @@
+import {sharedPullPolicy,sharedPullApplies} from './sharedPullAccounting';
 import {runningPipeline} from './pipelineOperation';
 export {recordOutsideHaulerWithdrawal} from './watchdog/outsideWithdrawalTrigger';
 export { driverWellOperatingStatus, reviewWellOperatingStatus } from './security/operational/wellOperatingStatus';
@@ -756,6 +757,8 @@ async function calculateAFR(wellName: string, newFlowRateDays: number, current?:
     .once('value');
 
   const flowConfig=(await db.ref('well_config/'+wellName).once('value')).val()||{};
+  const sharedPolicy=sharedPullPolicy(wellName,flowConfig);
+  if(sharedPolicy)return sharedPolicy.rateMinutesPerFoot/1440;
   if(flowConfig.productionRateMode==='inventory_balance') {
     const records={...(snapshot.val()||{}),...(current?{[current.packetId]:current}:{})};
     const at=current?Date.parse(current.dateTimeUTC):Math.max(...Object.values(records).map((p:any)=>Date.parse(p.dateTimeUTC||'')).filter(t=>Number.isFinite(t)&&t<=Date.now()));
@@ -824,6 +827,7 @@ export const processIncomingPull = functionsV1.database
       configSnap = await db.ref(`well_config/${cleanName}`).once('value');
     }
     const config = configSnap.val() || {};
+    const sharedCurrent=sharedPullApplies(wellName,config,data.dateTimeUTC);
     const demoClock = demoWellClock(config);
     const bottomInches = (config.bottomLevel || config.allowedBottom || DEFAULTS.bottomLevel) * 12;
     const tanks = config.tanks || config.numTanks || DEFAULTS.tanks;
@@ -954,7 +958,9 @@ export const processIncomingPull = functionsV1.database
       watermarkDateTimeUTC: prevResponse ? prevResponse.lastPullDateTimeUTC : undefined,
       nowMs: Date.now(),
     });
-    if (guardVerdict.action === 'quarantine') {
+    const sharedLateArrival=sharedCurrent&&guardVerdict.action==='quarantine'&&guardVerdict.reason==='STALE_PULL_TIME'&&!prevResponse?.isEdit&&
+      Date.parse(data.dateTimeUTC)<=Date.parse(prevTimestamp)&&Date.parse(prevTimestamp)-Date.parse(data.dateTimeUTC)<=45*60000;
+    if (guardVerdict.action === 'quarantine'&&!sharedLateArrival) {
       console.log(`[QUARANTINE] ${wellName}: ${guardVerdict.reason} — ${guardVerdict.readableReason}`);
       if (guardVerdict.reason === 'STALE_PULL_TIME' && prevResponse.isEdit) {
         console.log(`[QUARANTINE] ${wellName}: outgoing has isEdit=true — processing would have overwritten the edit`);
@@ -1106,8 +1112,9 @@ export const processIncomingPull = functionsV1.database
       }
     }
 
-    if(isProvisionalPull(data)||previousIsProvisional){flowRateDays=0;flowRate='';}
-    const flowHistorySnap=Number(config.flowWindowMinimumRecoveryInches)>=3
+    if(sharedCurrent){(data as any).flowIntervalBarrier=true;(data as any).flowLearningStatus='uncertain_shared_bank_gauges';}
+    if(sharedCurrent||isProvisionalPull(data)||previousIsProvisional){flowRateDays=0;flowRate='';}
+    const flowHistorySnap=!sharedCurrent&&Number(config.flowWindowMinimumRecoveryInches)>=3
       ? await db.ref('packets/processed').orderByChild('wellName').equalTo(wellName).once('value') : null;
     const windowed=flowHistorySnap&&!isProvisionalPull(data)?effectiveFlow({...flowHistorySnap.val(),[packetId]:{...data,packetId,tankTopInches,tankAfterInches,wellDown:nextIsDown}},config):null;
     if(windowed){const sample=windowed.results.find(r=>r.packetId===packetId);flowRateDays=sample?.flowRateDays||0;flowRate=flowRateDays>0?daysToHMMSS(flowRateDays):'';recoveryInches=sample?.recoveryInches||0;timeDifDays=sample?.timeDifDays||0;timeDif=timeDifDays>0?daysToHMM(timeDifDays):'';}
@@ -1115,7 +1122,7 @@ export const processIncomingPull = functionsV1.database
     // must never train a physical production rate. Keep the configured real
     // rate in the normal AFR fields and scale only the demo recovery clock.
     if ((data as any).flowIntervalBarrier === true) { flowRateDays=0; flowRate=''; }
-    const afr = pipeline ? pipeline.minutesPerFoot / 1440 : demoClock
+    const afr = sharedCurrent ? sharedPullPolicy(wellName,config)!.rateMinutesPerFoot/1440 : pipeline ? pipeline.minutesPerFoot / 1440 : demoClock
       ? demoClock.realMinutesPerFoot / 1440
       : isProvisionalPull(data)?(Number(config.avgFlowRateMinutes)/1440||await calculateAFR(wellName,0)):(windowed&&config.productionRateMode!=='inventory_balance'?windowed.averageDays:await calculateAFR(wellName, flowRateDays, {...data,packetId,tankAfterInches,wellDown:nextIsDown}));
     if (demoClock) {
@@ -1143,9 +1150,9 @@ export const processIncomingPull = functionsV1.database
     });
     historicalPulls.sort((a, b) => a.timestamp - b.timestamp);
 
-    const windowBblsDay = (windowed || demoClock) ? 0 : calculateWindowBblsPerDay(historicalPulls, bblPerFoot, pullTimeMs);
+    const windowBblsDay = (sharedCurrent || windowed || demoClock) ? 0 : calculateWindowBblsPerDay(historicalPulls, bblPerFoot, pullTimeMs);
     const overnightSample = calculateOvernightProductionSample(historicalPulls, bblPerFoot, pullTimeMs, config.overnightProductionMode === 'afr' ? 'afr' : 'overnight');
-    const overnightBblsDay = demoClock ? 0 : overnightSample.bblsDay;
+    const overnightBblsDay = (sharedCurrent || demoClock) ? 0 : overnightSample.bblsDay;
     console.log(`[BblsDay] ${wellName}: window=${windowBblsDay} overnight=${overnightBblsDay}`);
 
     // Recovery Needed
@@ -1218,7 +1225,7 @@ export const processIncomingPull = functionsV1.database
       wellName,
       currentLevel: inchesToFeetInches(currentLevelInches),
       flowRate: initialFlowRate,
-      ...({provisionalBarrels:isProvisionalPull(data),flowRateMeasuredAtUTC:isProvisionalPull(data)||previousIsProvisional?(prevResponse?.flowRateMeasuredAtUTC||prevResponse?.lastPullDateTimeUTC||''):data.dateTimeUTC} as any),
+      ...({provisionalBarrels:isProvisionalPull(data),flowRateMeasuredAtUTC:sharedCurrent||isProvisionalPull(data)||previousIsProvisional?(prevResponse?.flowRateMeasuredAtUTC||prevResponse?.lastPullDateTimeUTC||''):data.dateTimeUTC} as any),
       bbls24hrs,
       timeTillPull: nextIsDown ? 'Down' : (estTimeToPull || 'Calculating...'),
       nextPullTime: estDateTimePull ? formatLocalDateTime(new Date(estDateTimePull)) : 'Unknown',
@@ -1250,19 +1257,24 @@ export const processIncomingPull = functionsV1.database
       .equalTo(wellName)
       .once('value');
 
-    const deletePromises: Promise<void>[] = [];
-    oldResponses.forEach((child) => {
-      deletePromises.push(child.ref.remove());
-    });
-    await Promise.all(deletePromises);
-
-    // Write new response
-    const responseId = `response_${timestamp.toISOString().replace(/[-:]/g, '').replace('T', '_').split('.')[0]}_${cleanName}`;
-    await db.ref(`packets/outgoing/${responseId}`).set(outgoingResponse);
+    const responseId = sharedCurrent ? `shared_${cleanName}` : `response_${timestamp.toISOString().replace(/[-:]/g, '').replace('T', '_').split('.')[0]}_${cleanName}`;
+    if(sharedCurrent) {
+      const target=db.ref(`packets/outgoing/${responseId}`),listener=()=>{};target.on('value',listener);
+      try{await target.once('value');await target.transaction(p=>p&&(Date.parse(p.lastPullDateTimeUTC)>Date.parse(data.dateTimeUTC)||(p.lastPullDateTimeUTC===data.dateTimeUTC&&String(p.lastPullPacketId)>packetId))?undefined:outgoingResponse);}finally{target.off('value',listener);}
+      // Retire only older derived responses, never a concurrent newer result.
+      for(const [key,p]of Object.entries(oldResponses.val()||{}) as [string,any][])
+        if(key!==responseId&&Date.parse(p.lastPullDateTimeUTC)<=Date.parse(data.dateTimeUTC))await db.ref('packets/outgoing/'+key).remove();
+    } else {
+      const deletePromises: Promise<void>[] = [];
+      oldResponses.forEach((child) => {deletePromises.push(child.ref.remove());});
+      await Promise.all(deletePromises);
+      await db.ref(`packets/outgoing/${responseId}`).set(outgoingResponse);
+    }
 
     // Write performance data for Performance screen
     // Format: performance/{wellKey}/rows/{timestamp} = { d, a, p }
     try {
+      if(!sharedCurrent) {
       const pullTime = new Date(data.dateTimeUTC);
       const perfTimestamp = `${pullTime.getFullYear()}${String(pullTime.getMonth() + 1).padStart(2, '0')}${String(pullTime.getDate()).padStart(2, '0')}_${String(pullTime.getHours()).padStart(2, '0')}${String(pullTime.getMinutes()).padStart(2, '0')}${String(pullTime.getSeconds()).padStart(2, '0')}`;
       const perfDateStr = `${pullTime.getFullYear()}-${String(pullTime.getMonth() + 1).padStart(2, '0')}-${String(pullTime.getDate()).padStart(2, '0')}`;
@@ -1301,13 +1313,14 @@ export const processIncomingPull = functionsV1.database
       await db.ref(`performance/${wellKey}/wellName`).set(wellName);
       await db.ref(`performance/${wellKey}/updated`).set(new Date().toISOString());
       console.log(`[Performance] ${wellName}: a=${actualInches} p=${predictedInches}`);
+      }
     } catch (perfError) {
       console.error(`[Performance] Error writing data for ${wellName}:`, perfError);
     }
 
     // Update well_config with calculated AFR so app stays in sync
     // This is the SINGLE SOURCE OF TRUTH for flow rate
-    if (afr > 0) {
+    if (afr > 0 && !sharedCurrent) {
       const afrMinutes = afr * 24 * 60; // Convert days to minutes
       await db.ref(`well_config/${wellName}`).update({
         avgFlowRate: daysToHMMSS(afr),
@@ -1349,7 +1362,7 @@ export const processIncomingPull = functionsV1.database
       calculated: {
         flowRate: afr > 0 ? daysToHMMSS(afr) : 'Unknown',
         flowRateMinutes: Math.round(afrMinutes * 100) / 100,
-        ...({provisionalBarrels:isProvisionalPull(data),flowRateMeasuredAtUTC:isProvisionalPull(data)||previousIsProvisional?(prevResponse?.flowRateMeasuredAtUTC||prevResponse?.lastPullDateTimeUTC||''):data.dateTimeUTC} as any),
+        ...({provisionalBarrels:isProvisionalPull(data),flowRateMeasuredAtUTC:sharedCurrent||isProvisionalPull(data)||previousIsProvisional?(prevResponse?.flowRateMeasuredAtUTC||prevResponse?.lastPullDateTimeUTC||''):data.dateTimeUTC} as any),
         bbls24hrs: parseInt(bbls24hrs) || 0,
         nextPullTime: estDateTimePull ? formatLocalDateTime(new Date(estDateTimePull)) : 'Unknown',
         nextPullTimeUTC: estDateTimePull || '',
@@ -1360,7 +1373,9 @@ export const processIncomingPull = functionsV1.database
     };
 
     // Write to wells/{wellName}/status (THE source of truth)
-    await db.ref(`wells/${wellName}/status`).set(wellStatus);
+    if(sharedCurrent){const target=db.ref(`wells/${wellName}/status`),listener=()=>{};target.on('value',listener);
+      try{await target.once('value');await target.transaction(p=>p&&(Date.parse(p.lastPull?.dateTimeUTC)>Date.parse(data.dateTimeUTC)||(p.lastPull?.dateTimeUTC===data.dateTimeUTC&&String(p.lastPull?.packetId)>packetId))?undefined:wellStatus);}finally{target.off('value',listener);}
+    }else await db.ref(`wells/${wellName}/status`).set(wellStatus);
 
     console.log(`[NEW] Wrote wells/${wellName}/status`);
     await refreshFlowWindow(db,wellName);

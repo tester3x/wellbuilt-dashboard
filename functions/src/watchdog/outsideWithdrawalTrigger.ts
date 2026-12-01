@@ -1,3 +1,4 @@
+import {sharedPullApplies} from '../sharedPullAccounting';
 import * as functions from 'firebase-functions/v1';
 import * as admin from 'firebase-admin';
 import {inferOutsideWithdrawal, OUTSIDE_WITHDRAWAL_WELLS} from './outsideWithdrawals';
@@ -11,6 +12,8 @@ export const recordOutsideHaulerWithdrawal = functions.runWith({failurePolicy: t
     const db = admin.database();
     const policy = (await db.ref(`outside_withdrawal_policies/${well}`).once('value')).val();
     if (policy?.enabled !== true || Date.parse(current.dateTimeUTC) < Date.parse(policy.enabledAt)) return;
+    const config=(await db.ref(`well_config/${well}`).once('value')).val()||{};
+    if(sharedPullApplies(well,config,current.dateTimeUTC))return;
     const history = (await db.ref('packets/processed').orderByChild('wellName').equalTo(well).once('value')).val() || {};
     // Exclude future packets if deliveries overlap; deterministic exact ID.
     const candidate = inferOutsideWithdrawal({...history, [context.params.packetId]: current}, context.params.packetId, policy);

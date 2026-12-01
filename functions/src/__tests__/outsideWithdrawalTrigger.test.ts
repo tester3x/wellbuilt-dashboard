@@ -20,7 +20,7 @@ test('writes only separate ledger; deterministic transaction preserves first res
   expect(writes).toHaveLength(2);expect(writes[0]).toBe(writes[1]);
   expect(transaction.mock.calls[0][0](null)).toMatchObject({createsLoad: false, trainsFlowRate: false});
   const existing = {identity: 'existing'};expect(transaction.mock.calls[1][0](existing)).toBe(existing);
-  expect(ref.mock.calls.map(c => c[0]).every(p => p.startsWith('outside_') || p === 'packets/processed')).toBe(true);
+  expect(ref.mock.calls.map(c => c[0]).every(p => p.startsWith('outside_') || p.startsWith('well_config/') || p === 'packets/processed')).toBe(true);
 });
 test('disabled or unrelated well cannot read history or write anything', async () => {
   await handler({val: () => ({wellName: 'Gabriel 1'})}, {params: {packetId: 'b'}});
@@ -36,4 +36,10 @@ test('pre-activation reports do not backfill', async () => {
 test('write failure is surfaced for platform retry', async () => {
   transaction.mockRejectedValueOnce(Error('temporarily offline'));
   await expect(handler({val: () => row('2026-11-30T03:00:00Z', 10)}, {params: {packetId: 'b'}})).rejects.toThrow('temporarily offline');
+});
+
+test('shared bank opt-in suppresses outside-withdrawal inference before reading history',async()=>{
+ read.mockImplementation(async(path:string)=>({val:()=>path.startsWith('well_config/')?{sharedPullAccounting:{enabled:true,version:1,enabledAt:policy.enabledAt,rateMinutesPerFoot:33}}:policy}));
+ await handler({val:()=>row('2026-11-30T03:00:00Z',10)},{params:{packetId:'b'}});
+ expect(transaction).not.toHaveBeenCalled();expect(ref.mock.calls.some(c=>c[0]==='packets/processed')).toBe(false);
 });
