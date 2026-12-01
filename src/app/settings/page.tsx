@@ -170,21 +170,7 @@ function StandardSettingsPage() {
     <div className="settings-page min-h-screen bg-gray-900">
       <AppHeader />
 
-      <main className="settings-page-main max-w-7xl mx-auto px-4 py-6">
-        {/* Page Header */}
-        <div className="settings-page-heading mb-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-2xl font-bold text-white">Company Settings</h2>
-              {company && (
-                <p className="text-gray-400 text-sm mt-1">{company.name}</p>
-              )}
-            </div>
-          </div>
-
-
-        </div>
-
+      <main className="settings-page-main max-w-7xl mx-auto px-4 py-4">
         {/* Loading / Error / Content */}
         {dataLoading ? (
           <div className="text-gray-400 text-center py-12">Loading company data...</div>

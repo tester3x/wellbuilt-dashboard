@@ -391,7 +391,6 @@ body {
   .settings-page {height:100vh;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden;}
   .settings-page > header {flex-shrink:0;}
   .settings-page-main {width:100%;flex:1 1 0%;min-height:0;display:flex;flex-direction:column;overflow:hidden;}
-  .settings-page-heading {flex-shrink:0;}
   .settings-workspace {flex:1 1 0%;min-height:0;overflow:hidden;align-items:stretch;}
   .settings-categories {position:static;align-self:start;max-height:100%;overflow-y:auto;overscroll-behavior:contain;}
   .settings-content {min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-right:.5rem;padding-bottom:1.5rem;}

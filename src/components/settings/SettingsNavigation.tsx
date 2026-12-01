@@ -20,11 +20,10 @@ export function SettingsNavigation({ active, onChange, children }: {
       {SETTINGS_SECTIONS.map(section => <button key={section.id} type="button"
         aria-current={active === section.id ? 'page' : undefined}
         aria-controls={`settings-${section.id}`} onClick={() => onChange(section.id)}
-        className={`rounded-lg border px-3 py-3 text-left transition-colors ${active === section.id ? 'border-blue-500/70 bg-blue-600/20 text-white' : 'border-transparent text-gray-300 hover:bg-gray-700'}`}>
+        className={`rounded-lg border px-3 py-2 text-left transition-colors ${active === section.id ? 'border-blue-500/70 bg-blue-600/20 text-white' : 'border-transparent text-gray-300 hover:bg-gray-700'}`}>
         <span className="block text-sm font-semibold">{section.title}</span>
-        <span className="mt-1 block text-xs leading-5 text-gray-400">{section.description}</span>
+        <span className="mt-1 block text-xs leading-4 text-gray-400">{section.description}</span>
       </button>)}
-      <p className="col-span-full px-3 py-2 text-xs leading-5 text-gray-400">Each card keeps its own save controls. Changing categories does not save or discard your edits.</p>
     </nav>
     <div className="settings-content min-w-0">{children}</div>
   </div>;
