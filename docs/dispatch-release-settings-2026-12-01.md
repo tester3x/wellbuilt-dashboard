@@ -7,3 +7,7 @@ Settings now groups the existing 22 card instances under Company, Field work, Sa
 Validation: TypeScript passed. Actual Settings page navigation with isolated card stubs passed six categories, retained draft, the rate-sheet shortcut, widths 344/768/1280/1536, and zero external requests. Card props and card count were compared against the preceding source. No company settings were saved. This regression is required by the Hosting preflight.
 
 Settings deployment completed from faf8961e819fa8f8c4d1161331740bee64579fab through the certified runner. All preflight gates passed; 430 live files byte-matched and the approved checkpoint advanced. Read-only browser verification under the Liquid Gold owner account confirmed Company and Field work category navigation and retained live card content. No setting was saved. Full local logs are retained outside Git in release-artifacts/dispatch-layout-release-20261201.log and settings-layout-release-20261201.log.
+
+## Fixed Settings desktop frame
+
+The prior sticky category nav allowed the whole page/title to scroll before sticking. Desktop Settings now occupies the available viewport with the app header, page title and category column anchored. The card column owns vertical scrolling. Phone and short-height layouts retain normal page scrolling. Existing mounted panels, permission props, draft retention and save handlers are unchanged. The required navigation test scrolls a tall card column and asserts unchanged sidebar/title positions and zero window scroll; TypeScript and diff checks passed.

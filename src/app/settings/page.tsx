@@ -167,12 +167,12 @@ function StandardSettingsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-900">
+    <div className="settings-page min-h-screen bg-gray-900">
       <AppHeader />
 
-      <main className="max-w-7xl mx-auto px-4 py-6">
+      <main className="settings-page-main max-w-7xl mx-auto px-4 py-6">
         {/* Page Header */}
-        <div className="mb-6">
+        <div className="settings-page-heading mb-6">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-2xl font-bold text-white">Company Settings</h2>

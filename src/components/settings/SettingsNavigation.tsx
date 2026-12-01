@@ -15,8 +15,8 @@ export type SettingsSectionId = typeof SETTINGS_SECTIONS[number]['id'];
 export function SettingsNavigation({ active, onChange, children }: {
   active: SettingsSectionId; onChange: (id: SettingsSectionId) => void; children: ReactNode;
 }) {
-  return <div className="grid items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-    <nav aria-label="Settings categories" className="grid grid-cols-2 gap-2 rounded-xl border border-gray-700 bg-gray-800/60 p-2 lg:sticky lg:top-4 lg:grid-cols-1">
+  return <div className="settings-workspace grid items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+    <nav aria-label="Settings categories" className="settings-categories grid grid-cols-2 gap-2 rounded-xl border border-gray-700 bg-gray-800/60 p-2 lg:sticky lg:top-4 lg:grid-cols-1">
       {SETTINGS_SECTIONS.map(section => <button key={section.id} type="button"
         aria-current={active === section.id ? 'page' : undefined}
         aria-controls={`settings-${section.id}`} onClick={() => onChange(section.id)}
@@ -26,7 +26,7 @@ export function SettingsNavigation({ active, onChange, children }: {
       </button>)}
       <p className="col-span-full px-3 py-2 text-xs leading-5 text-gray-400">Each card keeps its own save controls. Changing categories does not save or discard your edits.</p>
     </nav>
-    <div className="min-w-0">{children}</div>
+    <div className="settings-content min-w-0">{children}</div>
   </div>;
 }
 
