@@ -23,3 +23,7 @@ Passing: TypeScript; Administration navigation capability matrix and exact pre-r
 Older tools/test-addWellSubmit.mjs reports50 pass/2 failures; test-updateWellConfig.mjs35 pass/3 failures. All five identical failures reproduced on untouched5ddf3758 page source using read-only in-memory fs interception, no alternate checkout/file restore. Assertions expect old inflight/disabled strings, client rename writes and old callable authorization/create implementation. Not labeled passing and not weakened here.
 
 Full Next build status recorded separately after the scoped commit. No Hosting/backend/rules release or real-data mutation in this task.
+
+## Build and final preview status
+
+Exact code/build source96bc10ed, committed and pushed. npm run build completed successfully (Next16 webpack, TypeScript, static export). Fresh built CSS copied into isolated preview; actual-page Playwright and retained-navigation/capability/layout tests passed again. Settings Administration permission test also passes. No uncommitted runtime source or unrelated backend changes. Preview continues locally at4178, no production writes/network. Source is built locally and pushed; NOT deployed. Customer/account-owned well/route isolation remains outstanding functional work, not implemented or enabled by this presentation pass.
