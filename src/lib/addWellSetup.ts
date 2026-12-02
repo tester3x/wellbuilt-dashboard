@@ -1,4 +1,25 @@
-import type { NdicWell } from './firestoreWells';
+import type { NdicWell, NdicOperator } from './firestoreWells';
+
+export const ALL_WELL_OPERATORS = '__search_all_operators__';
+
+export function wellSetupOperatorGroups(configured: readonly string[], catalog: readonly NdicOperator[]) {
+  const normalize = (name: string) => name.trim().toLowerCase();
+  const all = new Map<string, string>();
+  for (const row of catalog) if (row.name?.trim()) all.set(normalize(row.name), row.name.trim());
+  const favorites = new Map<string, string>();
+  for (const name of configured) if (typeof name === 'string' && name.trim()) {
+    const key = normalize(name);
+    favorites.set(key, all.get(key) || name.trim());
+  }
+  const sort = (values: Iterable<string>) => [...values].sort((a, b) => a.localeCompare(b));
+  return { configured: sort(favorites.values()), other: sort([...all].filter(([key]) => !favorites.has(key)).map(([, name]) => name)) };
+}
+
+export function operatorWellMatches(rows: readonly NdicWell[], text: string, state: string): NdicWell[] {
+  const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return rows.filter(row => (state === 'all' || row.state === state)
+    && words.every(word => `${row.well_name} ${row.api_no}`.toLowerCase().includes(word)));
+}
 
 export function displayNameForSelection(well: NdicWell, current: string, customized: boolean): string {
   if (customized) return current;

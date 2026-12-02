@@ -16,6 +16,7 @@ import {
   searchOperators,
   loadInactiveWellsForOperator,
   searchOfficialWells,
+  loadWellSetupOperator,
   findWellByName,
   type NdicWell,
   type NdicOperator,
@@ -28,7 +29,8 @@ import GpsRoutesTab from '@/components/admin/GpsRoutesTab';
 import { HistoricalPullImportTab } from '@/components/admin/HistoricalPullImportTab';
 import { EquipmentTab } from '@/components/admin/EquipmentTab';
 import dynamic from 'next/dynamic';
-import { capacityFromDiameter, displayNameForSelection, newWellTankSummary } from '@/lib/addWellSetup';
+import { ALL_WELL_OPERATORS, capacityFromDiameter, displayNameForSelection, newWellTankSummary, operatorWellMatches, wellSetupOperatorGroups } from '@/lib/addWellSetup';
+import { loadCompanyById } from '@/lib/companySettings';
 import { useVerifiedAdmin } from '@/lib/useVerifiedAdmin';
 import { VerifiedAdminGate } from '@/components/admin/VerifiedAdminGate';
 import {
@@ -127,6 +129,14 @@ export default function AdminPage() {
   // however they want for drivers (e.g. "Sparrow SOG") while finding the legal
   // record by typing the canonical name (e.g. "Sparrow 1-10H") in the search box.
   const [newWellSearchTerm, setNewWellSearchTerm] = useState('');
+  const [newWellOperator, setNewWellOperator] = useState('');
+  const [setupCompany, setSetupCompany] = useState<{ id: string; operators: string[] } | null>(null);
+  const [operatorListError, setOperatorListError] = useState('');
+  const [operatorPool, setOperatorPool] = useState<{ name: string; wells: NdicWell[]; loading: boolean; error: string; inactiveUnavailable: boolean } | null>(null);
+  const setupCompanyId = user?.companyId || operatingCompanyId || '';
+  const configuredOperators = userCompany?.id === setupCompanyId ? userCompany.assignedOperators || []
+    : setupCompany?.id === setupCompanyId ? setupCompany.operators : [];
+
   const [newWellSearchState, setNewWellSearchState] = useState<'all' | 'ND' | 'MT'>('all');
   const [newWellRoute, setNewWellRoute] = useState('');
   const [newWellBottom, setNewWellBottom] = useState('3');
@@ -430,29 +440,75 @@ export default function AdminPage() {
     }).catch(() => setWellRouteInfo(null));
   }, [selectedWell, configs]);
 
-  // The operator browser loads its reference list once, without loading every well.
+  // Configuration belongs to the currently viewed company, not the last one.
   useEffect(() => {
-    loadOperators().then(setNdicOperators).catch(err => console.error('[admin] Failed to load operators:', err));
-  }, []);
+    let cancelled = false;
+    setSetupCompany(null);
+    if (setupCompanyId && userCompany?.id !== setupCompanyId) {
+      loadCompanyById(setupCompanyId).then(company => {
+        if (!cancelled) setSetupCompany({ id: setupCompanyId, operators: company?.assignedOperators || [] });
+      }).catch(() => {});
+    }
+    return () => { cancelled = true; };
+  }, [setupCompanyId, userCompany?.id]);
 
-  // Search is a suggestion list, never an automatic selection. Guard late results.
+  useEffect(() => {
+    setNewWellOperator(''); setNdicSelectedWell(null); setNewWellCandidates([]);
+  }, [setupCompanyId]);
+
+  // Load operator names once, never every operator's wells.
+  useEffect(() => {
+    let cancelled = false;
+    loadOperators().then(rows => { if (!cancelled) setNdicOperators(rows); })
+      .catch(() => { if (!cancelled) setOperatorListError('The full operator list could not load. Your configured companies and Search all operators are still available.'); });
+    return () => { cancelled = true; };
+  }, []);
+  const operatorGroups = wellSetupOperatorGroups(configuredOperators, ndicOperators);
+  const changeNewWellOperator = (operator: string) => {
+    setNewWellOperator(operator); setNdicSelectedWell(null); setNewWellCandidates([]);
+    setNewWellSearchTerm(''); setNewWellLookupError('');
+    if (!newWellNameCustomized.current) setNewWellName('');
+  };
+
+  // One cached/coalesced operator load; search typing never reloads this pool.
+  useEffect(() => {
+    let cancelled = false;
+    setOperatorPool(null);
+    if (!newWellOperator || newWellOperator === ALL_WELL_OPERATORS) return;
+    setOperatorPool({ name: newWellOperator, wells: [], loading: true, error: '', inactiveUnavailable: false });
+    loadWellSetupOperator(newWellOperator).then(result => {
+      if (!cancelled) setOperatorPool({ name: newWellOperator, wells: result.wells, loading: false, error: '', inactiveUnavailable: result.inactiveUnavailable });
+    }).catch(() => {
+      if (!cancelled) setOperatorPool({ name: newWellOperator, wells: [], loading: false, error: 'This operator’s wells could not load. Try another operator or Search all operators.', inactiveUnavailable: false });
+    });
+    return () => { cancelled = true; };
+  }, [newWellOperator]);
+
+  // Explicit suggestions only. Late responses cannot replace a new operator's list.
   useEffect(() => {
     const term = newWellSearchTerm.trim();
     let cancelled = false;
     setNewWellCandidates([]); setNewWellLookupError('');
-    if (term.length < 2 || ndicSelectedWell) { setAutoLinkStatus('idle'); return; }
+    if (!newWellOperator || ndicSelectedWell) { setAutoLinkStatus('idle'); return; }
+    if (newWellOperator !== ALL_WELL_OPERATORS) {
+      if (!operatorPool || operatorPool.name !== newWellOperator || operatorPool.loading) { setAutoLinkStatus('loading'); return; }
+      if (operatorPool.error) { setAutoLinkStatus('idle'); setNewWellLookupError(operatorPool.error); return; }
+      const matches = operatorWellMatches(operatorPool.wells, term, newWellSearchState).slice(0, 20);
+      setNewWellCandidates(matches); setAutoLinkStatus(matches.length ? 'idle' : 'no_match'); return;
+    }
+    if (term.length < 2) { setAutoLinkStatus('idle'); return; }
     setAutoLinkStatus('loading');
     const timer = setTimeout(() => {
       searchOfficialWells(term).then(rows => {
         if (cancelled) return;
-        const matches = newWellSearchState === 'all' ? rows : rows.filter(row => row.state === newWellSearchState);
+        const matches = operatorWellMatches(rows, term, newWellSearchState);
         setNewWellCandidates(matches); setAutoLinkStatus(matches.length ? 'idle' : 'no_match');
       }).catch(() => {
         if (!cancelled) { setAutoLinkStatus('idle'); setNewWellLookupError('The well search could not load. Try again or browse by operator.'); }
       });
     }, 350);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [newWellSearchTerm, newWellSearchState, ndicSelectedWell]);
+  }, [newWellOperator, operatorPool, newWellSearchTerm, newWellSearchState, ndicSelectedWell]);
 
   // Diameter mode derives the same saved per-tank capacity; no guessed dimensions.
   useEffect(() => {
@@ -460,6 +516,7 @@ export default function AdminPage() {
   }, [showTankCalc, calcDiameter, newWellTankHeight]);
   const newTankSummary = newWellTankSummary(newWellTanks, newWellTankCapacity, newWellTankHeight);
   const chooseNewWell = (well: NdicWell) => {
+    if (newWellOperator !== ALL_WELL_OPERATORS) setNewWellOperator(well.operator);
     setNdicSelectedWell(well); setNewWellCandidates([]); setAutoLinkStatus('matched');
     setNewWellName(previous => displayNameForSelection(well, previous, newWellNameCustomized.current));
   };
@@ -1300,15 +1357,27 @@ export default function AdminPage() {
                 <summary className="text-white font-medium cursor-pointer mb-3">Add New Well</summary>
                 <p className="admin-field-help">Find the official record, choose how it appears in WB, then enter the tank setup. Nothing is created until you save.</p>
                 <div className="admin-well-form space-y-3">
-                  <fieldset className="admin-form-section"><legend>01 · Find the official well</legend>
-                    <p className="admin-field-help">Start with the beginning of its official well name. Choose a result after checking its operator and API number.</p>
+                  <fieldset className="admin-form-section"><legend>01 · Oil company, then well</legend>
+                    <label htmlFor="new-well-operator">Oil company / registered operator</label>
+                    <select id="new-well-operator" value={newWellOperator} onChange={e => changeNewWellOperator(e.target.value)} className="w-full px-3 py-2 text-white">
+                      <option value="" disabled>Choose an oil company…</option>
+                      {operatorGroups.configured.length > 0 && <optgroup label="From your company settings">{operatorGroups.configured.map(name => <option key={name} value={name}>{name}</option>)}</optgroup>}
+                      <option value="__operator_separator__" disabled>──────── All other oil companies ────────</option>
+                      <optgroup label="All other oil companies">{operatorGroups.other.map(name => <option key={name} value={name}>{name}</option>)}</optgroup>
+                      <option value={ALL_WELL_OPERATORS}>Search all operators</option>
+                    </select>
+                    <p className="admin-field-help">Your configured oil companies come first. Other companies are available for one-off work; selecting one does not change your company settings.</p>
+                    {operatorListError && <p className="text-sm text-amber-300">{operatorListError}</p>}
+                    {newWellOperator !== ALL_WELL_OPERATORS && <button type="button" onClick={() => changeNewWellOperator(ALL_WELL_OPERATORS)} className="text-sm text-cyan-300">Search all operators</button>}
+                    <p className="admin-field-help">{newWellOperator === ALL_WELL_OPERATORS ? 'Type the beginning of the official well name, then check its operator and API number.' : newWellOperator ? 'Choose one of this operator’s wells below, or search its name or API number.' : 'Choose an oil company above to see its wells, or use Search all operators.'}</p>
                     <div id="add-well-ndic" ref={addWellNdicRef} className="flex gap-2 scroll-mt-24">
                       <select aria-label="Well search state" value={newWellSearchState} onChange={e => { setNewWellSearchState(e.target.value as 'all' | 'ND' | 'MT'); setNdicSelectedWell(null); }} className="px-2 py-2 text-white text-sm">
                         <option value="all">All states</option><option value="ND">North Dakota</option><option value="MT">Montana</option>
                       </select>
-                      <input aria-label="Official well name" value={newWellSearchTerm} onChange={e => { setNewWellSearchTerm(e.target.value); setNdicSelectedWell(null); }} placeholder="e.g. Gabriel 1 or Sparrow" className="flex-1 px-3 py-2 text-white" />
+                      <input aria-label="Official well name" value={newWellSearchTerm} onChange={e => { setNewWellSearchTerm(e.target.value); setNdicSelectedWell(null); }} disabled={!newWellOperator} placeholder={!newWellOperator ? 'Choose an oil company first' : newWellOperator === ALL_WELL_OPERATORS ? 'e.g. Gabriel 1 or Sparrow' : 'Search this operator’s wells or API'} className="flex-1 px-3 py-2 text-white disabled:opacity-50" />
                     </div>
                     <button type="button" onClick={() => openNdicPicker('add')} className="text-sm text-cyan-300 hover:text-cyan-100">Browse by operator instead</button>
+                    {operatorPool?.name === newWellOperator && operatorPool.inactiveUnavailable && <p className="text-sm text-amber-300">Active wells loaded; some inactive records could not be loaded. The operator browser can retry them.</p>}
                     <div aria-live="polite">
                       {autoLinkStatus === 'loading' && <p className="admin-field-help">Searching official wells…</p>}
                       {newWellLookupError && <p className="text-sm text-red-300">{newWellLookupError}</p>}
@@ -1316,7 +1385,7 @@ export default function AdminPage() {
                         {newWellCandidates.map(well => <button type="button" key={well.api_no} onClick={() => chooseNewWell(well)} className="admin-official-result">
                           <strong>{well.well_name}</strong><span>{well.operator} · {well.state || 'State not listed'}{well.county ? ` · ${well.county} County` : ''}</span><span>API {well.api_no}</span>
                         </button>)}
-                        {newWellCandidates.length === 20 && <p className="admin-field-help">Showing the first 20 matches. Add more of the name to narrow the list.</p>}
+                        {newWellCandidates.length === 20 && <p className="admin-field-help">Showing the first 20 matches. Search a name or narrow the state to find the right well.</p>}
                       </div>}
                       {!ndicSelectedWell && autoLinkStatus === 'no_match' && <p className="admin-field-help">No matching wells in these results. Try more of the official name or browse by operator, including inactive wells.</p>}
                     </div>

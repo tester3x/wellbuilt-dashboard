@@ -254,3 +254,27 @@ export function searchOfficialWells(text: string): Promise<NdicWell[]> {
   if (officialSearches.size > 100) officialSearches.delete(officialSearches.keys().next().value!);
   return pending;
 }
+
+// Load only the deliberately selected operator; keystrokes filter this in memory.
+const setupOperatorLoads = new Map<string, Promise<{ wells: NdicWell[]; inactiveUnavailable: boolean }>>();
+export function loadWellSetupOperator(operator: string): Promise<{ wells: NdicWell[]; inactiveUnavailable: boolean }> {
+  const name = operator.trim();
+  if (!name) return Promise.resolve({ wells: [], inactiveUnavailable: false });
+  const cached = setupOperatorLoads.get(name);
+  if (cached) return cached;
+  const pending = Promise.all([
+    loadWellsForOperator(name),
+    loadInactiveWellsForOperator(name).then(wells => ({ wells, failed: false }), () => ({ wells: [] as NdicWell[], failed: true })),
+  ]).then(([active, inactive]) => {
+    const unique = new Map<string, NdicWell>();
+    for (const row of [...active, ...inactive.wells]) {
+      // The selected operator is an explicit filter, including during cached reads.
+      if (row.operator === name && !unique.has(row.api_no)) unique.set(row.api_no, row);
+    }
+    if (inactive.failed) setupOperatorLoads.delete(name);
+    return { wells: [...unique.values()].sort((a, b) => a.well_name.localeCompare(b.well_name)), inactiveUnavailable: inactive.failed };
+  });
+  setupOperatorLoads.set(name, pending);
+  pending.catch(() => { if (setupOperatorLoads.get(name) === pending) setupOperatorLoads.delete(name); });
+  return pending;
+}
