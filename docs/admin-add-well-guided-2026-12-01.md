@@ -22,4 +22,4 @@ Read-only local preview: http://127.0.0.1:4178. Uses saved catalog plus clearly 
 
 Legacy test-addWellSubmit reports49pass/3fail. Two assertions already failed before this work (freshwater inflight branch and obsolete disabled-expression string). Third expects inline sticky classes; shared admin-save-bar CSS and actual browser computed-style check now cover sticky placement. Assertions were not weakened to hide failures. Earlier unrelated legacy update-suite failures remain documented separately.
 
-Exact local build and pushed source will be recorded after validation. No Hosting/backend release.
+Exact code/build source fc47bb59, committed/pushed. Local npm run build passed (Next webpack compilation, TypeScript and static export); tree stayed clean. Rebuilt the isolated preview with fresh exported CSS and reran actual-page browser acceptance successfully. No Hosting/backend release, real well creation or operational record changes. Preview remains available at4178; production remains unchanged.
