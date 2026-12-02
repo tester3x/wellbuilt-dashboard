@@ -1,6 +1,7 @@
 const fs=require('fs'),cp=require('child_process'),assert=require('assert/strict'),ts=require('typescript'),esbuild=require('esbuild'),{chromium}=require('playwright');
 const path='src/app/admin/page.tsx',source=fs.readFileSync(path,'utf8').replace(/\r\n/g,'\n'),baseline=cp.execFileSync('git',['show','f51a029e:'+path],{encoding:'utf8'});
-assert.equal(source.slice(0,source.indexOf('    <div className="dashboard-viewport-shell')),baseline.slice(0,baseline.indexOf('    <div className="dashboard-viewport-shell')),'All state, effects, authorization and mutation handlers retained');
+function declaration(text,name){const ast=ts.createSourceFile('admin.tsx',text,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);let found;function visit(n){if(ts.isVariableDeclaration(n)&&n.name.getText(ast)===name)found=n.getText(ast);ts.forEachChild(n,visit)}visit(ast);assert(found,'Missing '+name);return found.replace(/newWellNameCustomized\.current = false;/g,'').replace(/\s+/g,' ');}
+for(const name of ['canManageWells','canManageRoutes','canManageGlobalWellConfig','handleAddRoute','handleDeleteRoute','executeDeleteRouteWithAction','handleRenameRoute','handleAddWell','handleUpdateWell','handleDeleteWell','executeDeleteWellWithAction'])assert.equal(declaration(source,name),declaration(baseline,name),'Authority and operational handler retained: '+name);
 function tabCalls(s){return [...s.matchAll(/setActiveTab\('[^']+'\)/g)].map(m=>m[0]).sort()}
 assert.deepEqual(tabCalls(source),tabCalls(baseline));
 const nav=source.slice(source.indexOf('<nav aria-label="Administration sections"'),source.indexOf('</nav>')+6);

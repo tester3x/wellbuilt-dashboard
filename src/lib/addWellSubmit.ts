@@ -90,9 +90,9 @@ export function buildAddWellConfig(
     return { ok: false, reason: 'ndic_required', message: 'Link a well from the database before adding.' };
   }
 
-  const tankCap = parseInt(input.tankCapacity, 10);
-  const tankHt = parseInt(input.tankHeight, 10);
-  const numTanks = parseInt(input.tanks, 10);
+  const tankCap = Number(input.tankCapacity);
+  const tankHt = Number(input.tankHeight);
+  const numTanks = Number(input.tanks);
   const pullBbls = parseInt(input.pullBbls, 10);
   if (!Number.isFinite(tankCap) || tankCap <= 0) {
     return { ok: false, reason: 'invalid_tank_capacity', message: 'Tank capacity must be a positive number.' };
@@ -100,7 +100,7 @@ export function buildAddWellConfig(
   if (!Number.isFinite(tankHt) || tankHt <= 0) {
     return { ok: false, reason: 'invalid_tank_height', message: 'Tank height must be a positive number.' };
   }
-  if (!Number.isFinite(numTanks) || numTanks <= 0) {
+  if (!Number.isInteger(numTanks) || numTanks <= 0) {
     return { ok: false, reason: 'invalid_tanks', message: 'Tank count must be a positive number.' };
   }
   if (!Number.isFinite(pullBbls) || pullBbls <= 0) {

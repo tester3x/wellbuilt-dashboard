@@ -15,6 +15,8 @@ import {
   searchWellsByName,
   searchOperators,
   loadInactiveWellsForOperator,
+  searchOfficialWells,
+  findWellByName,
   type NdicWell,
   type NdicOperator,
 } from '@/lib/firestoreWells';
@@ -26,6 +28,7 @@ import GpsRoutesTab from '@/components/admin/GpsRoutesTab';
 import { HistoricalPullImportTab } from '@/components/admin/HistoricalPullImportTab';
 import { EquipmentTab } from '@/components/admin/EquipmentTab';
 import dynamic from 'next/dynamic';
+import { capacityFromDiameter, displayNameForSelection, newWellTankSummary } from '@/lib/addWellSetup';
 import { useVerifiedAdmin } from '@/lib/useVerifiedAdmin';
 import { VerifiedAdminGate } from '@/components/admin/VerifiedAdminGate';
 import {
@@ -129,8 +132,8 @@ export default function AdminPage() {
   const [newWellBottom, setNewWellBottom] = useState('3');
   const [newWellTanks, setNewWellTanks] = useState('1');
   const [newWellPullBbls, setNewWellPullBbls] = useState('140');
-  const [newWellTankCapacity, setNewWellTankCapacity] = useState('400');
-  const [newWellTankHeight, setNewWellTankHeight] = useState('20');
+  const [newWellTankCapacity, setNewWellTankCapacity] = useState('');
+  const [newWellTankHeight, setNewWellTankHeight] = useState('');
   const [newWellWaterWeight, setNewWellWaterWeight] = useState('');
   const [newWellH2s, setNewWellH2s] = useState<'none' | 'low' | 'high' | 'unknown'>('unknown');
   // Tank calculator (optional — for when there's no nameplate)
@@ -162,13 +165,17 @@ export default function AdminPage() {
   const [ndicWellSearch, setNdicWellSearch] = useState('');
   const [ndicWellResults, setNdicWellResults] = useState<NdicWell[]>([]);
   const [ndicSelectedWell, setNdicSelectedWell] = useState<NdicWell | null>(null);
+  const [ndicPendingWell, setNdicPendingWell] = useState<NdicWell | null>(null);
   const [ndicLoadingWells, setNdicLoadingWells] = useState(false);
   const [showNdicPicker, setShowNdicPicker] = useState(false);
   // Which form is using the NDIC picker: 'add' or 'edit'
   const [ndicPickerTarget, setNdicPickerTarget] = useState<'add' | 'edit'>('add');
 
   // Auto-link: pre-loaded operator wells for instant matching
-  const [autoLinkWells, setAutoLinkWells] = useState<NdicWell[]>([]);
+  const [newWellCandidates, setNewWellCandidates] = useState<NdicWell[]>([]);
+  const [newWellLookupError, setNewWellLookupError] = useState('');
+  const newWellNameCustomized = useRef(false);
+  const nameplateCapacityDraft = useRef('');
   const [autoLinkStatus, setAutoLinkStatus] = useState<'idle' | 'loading' | 'matched' | 'no_match'>('idle');
 
   // NDIC picker for edit form — stored NDIC link
@@ -366,27 +373,15 @@ export default function AdminPage() {
     }
   }, [selectedWell, configs]);
 
-  // Auto-link NDIC for Edit Well — if selected well has no ndicName, try to find a match
+  // Restore missing edit linkage with a bounded exact lookup, never a global scan.
   useEffect(() => {
-    if (!selectedWell || autoLinkWells.length === 0) return;
-    const config = configs[selectedWell];
-    if (config?.ndicName) return; // Already linked
-
-    const matches = searchWellsByName(selectedWell, autoLinkWells, 10);
-    if (matches.length === 1) {
-      setEditNdicName(matches[0].well_name);
-      setEditNdicApiNo(matches[0].api_no);
-    } else if (matches.length > 1) {
-      const exactish = matches.find(m =>
-        m.well_name.toLowerCase().startsWith(selectedWell.toLowerCase() + ' ') ||
-        m.well_name.toLowerCase().startsWith(selectedWell.toLowerCase() + '-')
-      );
-      if (exactish) {
-        setEditNdicName(exactish.well_name);
-        setEditNdicApiNo(exactish.api_no);
-      }
-    }
-  }, [selectedWell, autoLinkWells, configs]);
+    if (!selectedWell || configs[selectedWell]?.ndicName) return;
+    let cancelled = false;
+    findWellByName(selectedWell).then(well => {
+      if (!cancelled && well) { setEditNdicName(well.well_name); setEditNdicApiNo(well.api_no); }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [selectedWell, configs]);
 
   // Load route info + pad group for selected well (read-only display)
   useEffect(() => {
@@ -435,69 +430,39 @@ export default function AdminPage() {
     }).catch(() => setWellRouteInfo(null));
   }, [selectedWell, configs]);
 
-  // Load NDIC operators on mount (once), then pre-load all operator wells for auto-linking
+  // The operator browser loads its reference list once, without loading every well.
   useEffect(() => {
-    loadOperators().then(ops => {
-      setNdicOperators(ops);
-      // Pre-load wells from all operators for auto-link (cached after first load)
-      Promise.all(ops.map(op => loadWellsForOperator(op.name).catch(() => [] as NdicWell[])))
-        .then(results => {
-          const all = results.flat();
-          setAutoLinkWells(all);
-          console.log(`[admin] Pre-loaded ${all.length} operator wells for auto-link`);
-        });
-    }).catch(err => {
-      console.error('[admin] Failed to load NDIC operators:', err);
-    });
+    loadOperators().then(setNdicOperators).catch(err => console.error('[admin] Failed to load operators:', err));
   }, []);
 
-  // Auto-link: when search term changes and we have operator wells, search for a match.
-  // The search input is decoupled from the well name so the user can search by legal
-  // name (e.g. "Sparrow 1-10H") without that becoming the saved/displayed well name.
-  // State filter scopes the search so generic names (e.g. "Sparrow") don't get
-  // trapped on the wrong state's match.
+  // Search is a suggestion list, never an automatic selection. Guard late results.
   useEffect(() => {
     const term = newWellSearchTerm.trim();
-    if (term.length < 2 || autoLinkWells.length === 0) {
-      if (!ndicSelectedWell) setAutoLinkStatus('idle');
-      return;
-    }
-    if (ndicSelectedWell) return;
-
+    let cancelled = false;
+    setNewWellCandidates([]); setNewWellLookupError('');
+    if (term.length < 2 || ndicSelectedWell) { setAutoLinkStatus('idle'); return; }
+    setAutoLinkStatus('loading');
     const timer = setTimeout(() => {
-      setAutoLinkStatus('loading');
-      const pool = newWellSearchState === 'all'
-        ? autoLinkWells
-        : autoLinkWells.filter(w => w.state === newWellSearchState);
-      const matches = searchWellsByName(term, pool, 10);
+      searchOfficialWells(term).then(rows => {
+        if (cancelled) return;
+        const matches = newWellSearchState === 'all' ? rows : rows.filter(row => row.state === newWellSearchState);
+        setNewWellCandidates(matches); setAutoLinkStatus(matches.length ? 'idle' : 'no_match');
+      }).catch(() => {
+        if (!cancelled) { setAutoLinkStatus('idle'); setNewWellLookupError('The well search could not load. Try again or browse by operator.'); }
+      });
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [newWellSearchTerm, newWellSearchState, ndicSelectedWell]);
 
-      const acceptMatch = (m: NdicWell) => {
-        setNdicSelectedWell(m);
-        setAutoLinkStatus('matched');
-        // Suggest a driver-friendly display name only if the user hasn't typed one yet.
-        // Functional setState reads the latest value without needing it in deps.
-        setNewWellName(prev => prev.trim() === '' ? extractDisplayName(m.well_name) : prev);
-      };
-
-      if (matches.length === 1) {
-        acceptMatch(matches[0]);
-      } else if (matches.length > 1) {
-        const exactish = matches.find(m =>
-          m.well_name.toLowerCase().startsWith(term.toLowerCase() + ' ') ||
-          m.well_name.toLowerCase().startsWith(term.toLowerCase() + '-')
-        );
-        if (exactish) {
-          acceptMatch(exactish);
-        } else {
-          setAutoLinkStatus('no_match');
-        }
-      } else {
-        setAutoLinkStatus('no_match');
-      }
-    }, 600);
-
-    return () => clearTimeout(timer);
-  }, [newWellSearchTerm, newWellSearchState, autoLinkWells, ndicSelectedWell]);
+  // Diameter mode derives the same saved per-tank capacity; no guessed dimensions.
+  useEffect(() => {
+    if (showTankCalc) setNewWellTankCapacity(capacityFromDiameter(calcDiameter, newWellTankHeight));
+  }, [showTankCalc, calcDiameter, newWellTankHeight]);
+  const newTankSummary = newWellTankSummary(newWellTanks, newWellTankCapacity, newWellTankHeight);
+  const chooseNewWell = (well: NdicWell) => {
+    setNdicSelectedWell(well); setNewWellCandidates([]); setAutoLinkStatus('matched');
+    setNewWellName(previous => displayNameForSelection(well, previous, newWellNameCustomized.current));
+  };
 
   // When NDIC operator search changes, filter results
   useEffect(() => {
@@ -565,21 +530,8 @@ export default function AdminPage() {
     return `${titleCase} ${number}`;
   };
 
-  // Handle NDIC well selection — fills in the appropriate form
-  const handleNdicWellSelect = (well: NdicWell) => {
-    const displayName = extractDisplayName(well.well_name);
-
-    if (ndicPickerTarget === 'add') {
-      setNewWellName(displayName);
-    } else {
-      setEditWellName(displayName);
-      setEditNdicName(well.well_name);
-      setEditNdicApiNo(well.api_no);
-    }
-
-    setNdicSelectedWell(well);
-    // Don't close picker yet — user can see the selection and confirm
-  };
+  // Browse is a draft selection: Cancel does not change the linked well or name.
+  const handleNdicWellSelect = (well: NdicWell) => { setNdicPendingWell(well); };
 
   // Open the NDIC picker for a specific form
   const openNdicPicker = (target: 'add' | 'edit') => {
@@ -587,7 +539,7 @@ export default function AdminPage() {
     setShowNdicPicker(true);
     setNdicOperatorSearch('');
     setNdicCheckedOperators([]);
-    setNdicSelectedWell(null);
+    setNdicPendingWell(null);
     setNdicWellResults([]);
     setNdicOperatorResults([]);
     // Pre-fill well search with the name being edited/added
@@ -604,15 +556,12 @@ export default function AdminPage() {
 
   // Confirm NDIC selection and close picker
   const confirmNdicSelection = () => {
-    if (!ndicSelectedWell) return;
-
-    if (ndicPickerTarget === 'add') {
-      // ndicName/ndicApiNo will be read from ndicSelectedWell in handleAddWell
-    } else {
-      setEditNdicName(ndicSelectedWell.well_name);
-      setEditNdicApiNo(ndicSelectedWell.api_no);
+    if (!ndicPendingWell) return;
+    if (ndicPickerTarget === 'add') chooseNewWell(ndicPendingWell);
+    else {
+      setEditNdicName(ndicPendingWell.well_name);
+      setEditNdicApiNo(ndicPendingWell.api_no);
     }
-
     setShowNdicPicker(false);
   };
 
@@ -842,6 +791,7 @@ export default function AdminPage() {
           : `Well "${result.wellName}" created (linked: ${written.ndicApiNo})`,
       );
       setNewWellName('');
+      newWellNameCustomized.current = false;
       setNewWellSearchTerm('');
       setNewWellRoute('');
       setNdicSelectedWell(null);
@@ -1154,6 +1104,7 @@ export default function AdminPage() {
            'Company Management'}
         </h2>
         <p className="admin-section-description">{activeTab === 'wells' ? 'Set up well identities, tank measurements and operating details in one place.' : activeTab === 'routes' ? 'Organize wells into routes and keep each group easy to manage.' : 'Manage the people, records and tools behind your operation.'}</p></div>
+        {activeTab === 'wells' && canManageGlobalWellConfig && canManageWells && <button type="button" aria-controls="new-well-form" onClick={() => { const form = document.getElementById('new-well-form') as HTMLDetailsElement | null; if (form) { form.open = true; form.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }} className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm">Add well</button>}
         {(activeTab === 'wells' || activeTab === 'routes') && canManageGlobalWellConfig && <span className="admin-access-badge">{(activeTab === 'wells' ? canManageWells : canManageRoutes) ? 'Editing enabled' : 'View only'}</span>}
         </div>
         {(activeTab === 'wells' || activeTab === 'routes') && canManageGlobalWellConfig && (
@@ -1344,295 +1295,85 @@ export default function AdminPage() {
 
             {/* Well Actions — flows with the page scroller so Fold can reach Add Well */}
             <div className="space-y-4">
-              {/* Add Well */}
-              <details className="admin-create-panel bg-gray-800 rounded-lg p-4" open={!selectedWell}>
+              {/* Add Well: one page, explicit official selection before personalization. */}
+              <details id="new-well-form" className="admin-create-panel bg-gray-800 rounded-lg p-4" open={!selectedWell}>
                 <summary className="text-white font-medium cursor-pointer mb-3">Add New Well</summary>
+                <p className="admin-field-help">Find the official record, choose how it appears in WB, then enter the tank setup. Nothing is created until you save.</p>
                 <div className="admin-well-form space-y-3">
-                  <fieldset className="admin-form-section"><legend>01 · Identity &amp; route</legend>
-                  <p className="admin-field-help">Link the official well, then choose the name drivers will see.</p>
-                  {/* State + Database search row — finds the legal NDIC/MBOGC record */}
-                  <div id="add-well-ndic" ref={addWellNdicRef} className="flex gap-2 scroll-mt-24">
-                    <select
-                      value={newWellSearchState}
-                      onChange={(e) => setNewWellSearchState(e.target.value as 'all' | 'ND' | 'MT')}
-                      className="px-2 py-2 bg-gray-700 text-white rounded text-sm"
-                      title="Limit search to one state — typing a generic name like 'Sparrow' otherwise matches across states"
-                    >
-                      <option value="all">All states</option>
-                      <option value="ND">North Dakota</option>
-                      <option value="MT">Montana</option>
+                  <fieldset className="admin-form-section"><legend>01 · Find the official well</legend>
+                    <p className="admin-field-help">Start with the beginning of its official well name. Choose a result after checking its operator and API number.</p>
+                    <div id="add-well-ndic" ref={addWellNdicRef} className="flex gap-2 scroll-mt-24">
+                      <select aria-label="Well search state" value={newWellSearchState} onChange={e => { setNewWellSearchState(e.target.value as 'all' | 'ND' | 'MT'); setNdicSelectedWell(null); }} className="px-2 py-2 text-white text-sm">
+                        <option value="all">All states</option><option value="ND">North Dakota</option><option value="MT">Montana</option>
+                      </select>
+                      <input aria-label="Official well name" value={newWellSearchTerm} onChange={e => { setNewWellSearchTerm(e.target.value); setNdicSelectedWell(null); }} placeholder="e.g. Gabriel 1 or Sparrow" className="flex-1 px-3 py-2 text-white" />
+                    </div>
+                    <button type="button" onClick={() => openNdicPicker('add')} className="text-sm text-cyan-300 hover:text-cyan-100">Browse by operator instead</button>
+                    <div aria-live="polite">
+                      {autoLinkStatus === 'loading' && <p className="admin-field-help">Searching official wells…</p>}
+                      {newWellLookupError && <p className="text-sm text-red-300">{newWellLookupError}</p>}
+                      {!ndicSelectedWell && newWellCandidates.length > 0 && <div className="admin-official-results" aria-label="Official well matches">
+                        {newWellCandidates.map(well => <button type="button" key={well.api_no} onClick={() => chooseNewWell(well)} className="admin-official-result">
+                          <strong>{well.well_name}</strong><span>{well.operator} · {well.state || 'State not listed'}{well.county ? ` · ${well.county} County` : ''}</span><span>API {well.api_no}</span>
+                        </button>)}
+                        {newWellCandidates.length === 20 && <p className="admin-field-help">Showing the first 20 matches. Add more of the name to narrow the list.</p>}
+                      </div>}
+                      {!ndicSelectedWell && autoLinkStatus === 'no_match' && <p className="admin-field-help">No matching wells in these results. Try more of the official name or browse by operator, including inactive wells.</p>}
+                    </div>
+                    {ndicSelectedWell && <div className="admin-linked-well">
+                      <p className="admin-eyebrow">Selected official record</p><strong>{ndicSelectedWell.well_name}</strong>
+                      <p>{ndicSelectedWell.operator}</p><p>API {ndicSelectedWell.api_no} · {ndicSelectedWell.state || 'State not listed'}</p>
+                      <button type="button" onClick={() => { clearNdicLink('add'); setAutoLinkStatus('idle'); }} className="text-cyan-300 text-sm mt-2">Choose a different well</button>
+                    </div>}
+                  </fieldset>
+                  <fieldset className="admin-form-section"><legend>02 · Make it yours</legend>
+                    <label htmlFor="new-well-display-name">Display name in WB</label>
+                    <input id="new-well-display-name" value={newWellName} onChange={e => { newWellNameCustomized.current = true; filterForbiddenChars(e.target.value, setNewWellName); }} placeholder="Choose the official well above for a suggested name" className="w-full px-3 py-2 text-white" />
+                    {ndicSelectedWell && <button type="button" onClick={() => { newWellNameCustomized.current = false; setNewWellName(displayNameForSelection(ndicSelectedWell, '', false)); }} className="text-xs text-cyan-300">Use suggested display name</button>}
+                    <p className="admin-field-help">This is the name drivers see. Editing it does not change the official name or API link. It becomes the permanent WB identifier when created.</p>
+                    <label htmlFor="new-well-route">Route</label>
+                    <select id="new-well-route" value={newWellRoute} onChange={e => setNewWellRoute(e.target.value)} className="w-full px-3 py-2 text-white">
+                      <option value="">Unrouted — assign later</option>{routes.filter(route => typeForRoute(route) === routeType).map(route => <option key={route} value={route}>{route}</option>)}
                     </select>
-                    <input
-                      type="text"
-                      value={newWellSearchTerm}
-                      onChange={(e) => setNewWellSearchTerm(e.target.value)}
-                      placeholder="Search well database (e.g. Sparrow 1-10H)"
-                      className="flex-1 px-3 py-2 bg-gray-700 text-white rounded"
-                    />
-                    <button
-                      onClick={() => openNdicPicker('add')}
-                      className="px-3 py-2 bg-teal-700 hover:bg-teal-600 text-white text-sm rounded whitespace-nowrap"
-                      title="Open the operator + well picker to find a legal record manually"
-                    >
-                      Link Well
-                    </button>
-                  </div>
-                  {/* Auto-link / linked status */}
-                  {ndicSelectedWell ? (
-                    <div className="bg-gray-900 rounded p-2 text-xs">
-                      <div className="flex justify-between items-center">
-                        <span className="text-teal-400">{autoLinkStatus === 'matched' ? 'Auto-Linked' : 'Well Linked'}</span>
-                        <button
-                          onClick={() => { clearNdicLink('add'); setAutoLinkStatus('idle'); }}
-                          className="text-red-400 hover:text-red-300 text-xs"
-                        >
-                          Unlink
-                        </button>
-                      </div>
-                      <div className="text-gray-300 mt-1">{ndicSelectedWell.well_name}</div>
-                      <div className="text-gray-500">API: {ndicSelectedWell.api_no} {ndicSelectedWell.state && `(${ndicSelectedWell.state})`}</div>
-                    </div>
-                  ) : autoLinkStatus === 'no_match' && newWellSearchTerm.trim().length >= 2 ? (
-                    <div className="bg-red-900/30 border border-red-700/50 rounded p-2 text-xs text-red-300">
-                      No auto-match found{newWellSearchState !== 'all' ? ` in ${newWellSearchState === 'ND' ? 'North Dakota' : 'Montana'}` : ''} — use <strong>Link Well</strong> to search manually
-                    </div>
-                  ) : autoLinkStatus === 'loading' ? (
-                    <div className="text-gray-500 text-xs">Searching...</div>
-                  ) : null}
-                  {/* Driver-facing well name — what shows in the apps */}
-                  <div>
-                    <label className="text-gray-400 text-xs">Well Name (what drivers see in the app)</label>
-                    <input
-                      type="text"
-                      value={newWellName}
-                      onChange={(e) => filterForbiddenChars(e.target.value, setNewWellName)}
-                      placeholder="e.g. Sparrow SOG"
-                      className="w-full px-3 py-2 bg-gray-700 text-white rounded mt-1"
-                    />
-                    <p className="text-amber-400 text-xs mt-1">
-                      This name becomes the permanent well identifier. Check it before creating the well.
-                    </p>
-                  </div>
-                  <select
-                    value={newWellRoute}
-                    onChange={(e) => setNewWellRoute(e.target.value)}
-                    className="w-full px-3 py-2 bg-gray-700 text-white rounded"
-                  >
-                    <option value="">Select Route</option>
-                    {routes.filter(r=>typeForRoute(r) === routeType).map(r => <option key={r} value={r}>{r}</option>)}
-                  </select>
-                    {typeForRoute(newWellRoute) === 'freshwater' && <div className="space-y-2 mt-2">
-                      <label className="block text-gray-400 text-sm">Supplies existing wells (comma separated)</label>
-                      <input className="bg-gray-700 text-white p-2 rounded w-full" value={newMembers} onChange={e=>setNewMembers(e.target.value)} />
-                      <label className="block text-gray-400 text-sm">Tank equalization</label>
-                      <select className="bg-gray-700 text-white p-2 rounded" value={newEqualization} onChange={e=>setNewEqualization(e.target.value as typeof newEqualization)}>
-                        <option value="single-tank">Single tank</option><option value="unverified">Unverified</option><option value="verified-equalized">Verified equalized</option>
-                      </select>
+                    {typeForRoute(newWellRoute) === 'freshwater' && <div className="space-y-2">
+                      <label>Supplies existing wells (comma separated)<input className="w-full px-3 py-2 text-white" value={newMembers} onChange={e => setNewMembers(e.target.value)} /></label>
+                      <label>Tank equalization<select className="w-full px-3 py-2 text-white" value={newEqualization} onChange={e => setNewEqualization(e.target.value as typeof newEqualization)}><option value="single-tank">Single tank</option><option value="unverified">Unverified</option><option value="verified-equalized">Verified equalized</option></select></label>
                     </div>}
                   </fieldset>
-                  <fieldset className="admin-form-section"><legend>02 · Tanks &amp; loading</legend>
-                  <div className="admin-measurement-grid grid grid-cols-3 gap-2">
-                    {<div>
-                      <label className="text-gray-400 text-sm">Bottom / minimum (ft)</label>
-                      <input
-                        type="text"
-                        value={newWellBottom}
-                        onChange={(e) => setNewWellBottom(e.target.value)}
-                        placeholder="3, 1 4, 1'4&quot;"
-                        className="w-full px-3 py-2 bg-gray-700 text-white rounded"
-                      />
-                      <div className="text-xs text-gray-500 mt-0.5">= {feetToDisplay(parseLevelToFeet(newWellBottom))}</div>
-                    </div>}
-                    <div>
-                      <label className="text-gray-400 text-sm">Tanks</label>
-                      <input
-                        type="number"
-                        value={newWellTanks}
-                        onChange={(e) => setNewWellTanks(e.target.value)}
-                        className="w-full px-3 py-2 bg-gray-700 text-white rounded"
-                      />
+                  <fieldset className="admin-form-section"><legend>03 · Tank setup</legend>
+                    <p className="admin-field-help">Enter the size of one tank. Only include tanks that share the level you are measuring; do not enter the whole pad’s capacity as one tank.</p>
+                    <div className="admin-tank-method" aria-label="Tank sizing method">
+                      <button type="button" aria-pressed={!showTankCalc} onClick={() => { setShowTankCalc(false); setNewWellTankCapacity(nameplateCapacityDraft.current); }}>Use tank capacity</button>
+                      <button type="button" aria-pressed={showTankCalc} onClick={() => setShowTankCalc(true)}>Calculate from diameter</button>
                     </div>
-                    {typeForRoute(newWellRoute) !== 'freshwater' && <div>
-                      <label className="text-gray-400 text-sm">Pull BBLs</label>
-                      <input
-                        type="number"
-                        value={newWellPullBbls}
-                        onChange={(e) => setNewWellPullBbls(e.target.value)}
-                        className="w-full px-3 py-2 bg-gray-700 text-white rounded"
-                      />
-                    </div>}
-                  </div>
-                  {/* Tank dimensions */}
-                  <div className="grid grid-cols-2 gap-3 mt-2">
-                    <div>
-                      <label className="text-gray-400 text-sm">Tank Capacity (BBL)</label>
-                      <input
-                        type="number"
-                        value={newWellTankCapacity}
-                        onChange={(e) => setNewWellTankCapacity(e.target.value)}
-                        className="w-full px-3 py-2 bg-gray-700 text-white rounded"
-                      />
+                    <div className="admin-measurement-grid grid grid-cols-3 gap-3">
+                      <label htmlFor="new-well-tanks">Connected tanks<input id="new-well-tanks" type="number" min="1" step="1" value={newWellTanks} onChange={e => setNewWellTanks(e.target.value)} className="w-full px-3 py-2 text-white" /></label>
+                      {showTankCalc ? <label htmlFor="new-tank-diameter">One tank’s diameter (ft)<input id="new-tank-diameter" type="number" step="any" min="0" value={calcDiameter} onChange={e => setCalcDiameter(e.target.value)} placeholder="e.g. 15.5" className="w-full px-3 py-2 text-white" /></label>
+                        : <label htmlFor="new-tank-capacity">One tank’s capacity (bbl)<input id="new-tank-capacity" type="number" step="any" min="0" value={newWellTankCapacity} onChange={e => { nameplateCapacityDraft.current = e.target.value; setNewWellTankCapacity(e.target.value); }} placeholder="From the tank plate" className="w-full px-3 py-2 text-white" /></label>}
+                      <label htmlFor="new-tank-height">One tank’s height (ft)<input id="new-tank-height" type="number" min="0" step="any" value={newWellTankHeight} onChange={e => setNewWellTankHeight(e.target.value)} placeholder="e.g. 30" className="w-full px-3 py-2 text-white" /></label>
                     </div>
-                    <div>
-                      <label className="text-gray-400 text-sm">Tank Height (ft)</label>
-                      <input
-                        type="number"
-                        value={newWellTankHeight}
-                        onChange={(e) => setNewWellTankHeight(e.target.value)}
-                        className="w-full px-3 py-2 bg-gray-700 text-white rounded"
-                      />
+                    {showTankCalc && <p className="admin-field-help">Use decimal feet: 15′6″ = 15.5 ft. Calculated capacity per tank: {newWellTankCapacity ? `${newWellTankCapacity} bbl` : 'enter diameter and height'}.</p>}
+                    <div className="admin-tank-summary" aria-live="polite">{newTankSummary ? <><strong>{newTankSummary.count} × {newTankSummary.perTank.toLocaleString()} bbl = {newTankSummary.totalCapacity.toLocaleString()} bbl total</strong><span>{newTankSummary.bblPerFoot.toLocaleString(undefined, { maximumFractionDigits: 2 })} bbl per foot across the connected tanks</span></> : <span>Enter tank count, capacity and height to preview the combined setup. Unknown dimensions are not filled in for you.</span>}</div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <label htmlFor="new-well-bottom">Minimum level to leave (ft / in)<input id="new-well-bottom" value={newWellBottom} onChange={e => setNewWellBottom(e.target.value)} placeholder="e.g. 3 or 1 4" className="w-full px-3 py-2 text-white" /><span className="admin-field-help">{feetToDisplay(parseLevelToFeet(newWellBottom))}</span></label>
+                      {typeForRoute(newWellRoute) !== 'freshwater' && <label htmlFor="new-well-load">Usual load (bbl)<input id="new-well-load" type="number" value={newWellPullBbls} onChange={e => setNewWellPullBbls(e.target.value)} className="w-full px-3 py-2 text-white" /></label>}
                     </div>
-                  </div>
-                  <div className="text-xs text-gray-500 mt-1">
-                    BBL/ft: {(((parseInt(newWellTankCapacity) || 400) / (parseInt(newWellTankHeight) || 20)) * (parseInt(newWellTanks) || 1)).toFixed(1)} per foot ({parseInt(newWellTanks) || 1} tank{(parseInt(newWellTanks) || 1) > 1 ? 's' : ''})
-                  </div>
-                  {/* Tank calculator — measure diameter when no nameplate */}
-                  <button
-                    type="button"
-                    onClick={() => setShowTankCalc(!showTankCalc)}
-                    className="text-xs text-amber-500 hover:text-amber-400 mt-1"
-                  >
-                    {showTankCalc ? '▾ Hide calculator' : '▸ No nameplate? Calculate from diameter'}
-                  </button>
-                  {showTankCalc && (
-                    <div className="bg-gray-800 rounded p-3 mt-1 border border-gray-700">
-                      <div className="flex gap-3 items-end">
-                        <div className="flex-1">
-                          <label className="text-gray-400 text-xs">Diameter (ft, e.g. 13.5)</label>
-                          <input
-                            type="number"
-                            step="0.1"
-                            value={calcDiameter}
-                            onChange={(e) => {
-                              setCalcDiameter(e.target.value);
-                              const d = parseFloat(e.target.value);
-                              const h = parseInt(newWellTankHeight) || 20;
-                              if (d > 0 && h > 0) {
-                                const r = d / 2;
-                                const cubicFt = Math.PI * r * r * h;
-                                const bbl = Math.round(cubicFt / 5.6146);
-                                setNewWellTankCapacity(String(bbl));
-                              }
-                            }}
-                            placeholder="e.g. 13.5"
-                            className="w-full px-3 py-2 bg-gray-700 text-white rounded text-sm"
-                          />
-                        </div>
-                        <div className="text-gray-400 text-xs pb-2">×</div>
-                        <div className="flex-1">
-                          <label className="text-gray-400 text-xs">Height (ft)</label>
-                          <input
-                            type="number"
-                            value={newWellTankHeight}
-                            onChange={(e) => {
-                              setNewWellTankHeight(e.target.value);
-                              const d = parseFloat(calcDiameter);
-                              const h = parseInt(e.target.value) || 20;
-                              if (d > 0 && h > 0) {
-                                const r = d / 2;
-                                const cubicFt = Math.PI * r * r * h;
-                                const bbl = Math.round(cubicFt / 5.6146);
-                                setNewWellTankCapacity(String(bbl));
-                              }
-                            }}
-                            className="w-full px-3 py-2 bg-gray-700 text-white rounded text-sm"
-                          />
-                        </div>
-                        <div className="text-amber-400 text-sm font-bold pb-2">
-                          = {calcDiameter && parseFloat(calcDiameter) > 0
-                            ? `${Math.round(Math.PI * Math.pow(parseFloat(calcDiameter) / 2, 2) * (parseInt(newWellTankHeight) || 20) / 5.6146)} BBL`
-                            : '—'}
-                        </div>
-                      </div>
-                    </div>
-                  )}
                   </fieldset>
-                  <fieldset className="admin-form-section"><legend>03 · Water &amp; safety</legend>
-                  {/* Water properties */}
-                  <div className="grid grid-cols-2 gap-3 mt-3">
-                    <div>
-                      <label className="text-gray-400 text-sm">Water Weight (lbs/gal)</label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={newWellWaterWeight}
-                        onChange={(e) => setNewWellWaterWeight(e.target.value)}
-                        placeholder="e.g. 8.34"
-                        className="w-full px-3 py-2 bg-gray-700 text-white rounded"
-                      />
+                  <details className="admin-optional-fields"><summary>Water &amp; safety · optional</summary>
+                    <p className="admin-field-help">Leave these unknown until verified. H₂S starts as Unknown.</p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <label htmlFor="new-water-weight">Water weight (lb/gal)<input id="new-water-weight" type="number" step="any" value={newWellWaterWeight} onChange={e => setNewWellWaterWeight(e.target.value)} placeholder="Optional" className="w-full px-3 py-2 text-white" /></label>
+                      <label htmlFor="new-h2s">H₂S status<select id="new-h2s" value={newWellH2s} onChange={e => setNewWellH2s(e.target.value as typeof newWellH2s)} className="w-full px-3 py-2 text-white"><option value="unknown">Unknown</option><option value="none">None</option><option value="low">Low</option><option value="high">High</option></select></label>
                     </div>
-                    <div>
-                      <label className="text-gray-400 text-sm">H₂S Status</label>
-                      <select
-                        value={newWellH2s}
-                        onChange={(e) => setNewWellH2s(e.target.value as any)}
-                        className="w-full px-3 py-2 bg-gray-700 text-white rounded"
-                      >
-                        <option value="unknown">Unknown</option>
-                        <option value="none">None</option>
-                        <option value="low">Low</option>
-                        <option value="high">High</option>
-                      </select>
-                    </div>
+                  </details>
+                  <div id="add-well-action" ref={addWellActionRef} className="admin-save-bar" aria-live="polite">
+                    {ndicSelectedWell && newWellName.trim() && <p className="admin-field-help mb-2">Create <strong>{newWellName}</strong> linked to {ndicSelectedWell.well_name}, in {newWellRoute || 'Unrouted'}.</p>}
+                    <button type="button" onClick={handleAddWell} disabled={isAddingWell || !canManageWells} data-add-well-click="decideAddWellClick" data-add-well-adapter="staffCreateWellConfig" data-add-well-callable="staffWriteWellConfig" className="w-full px-4 py-3 bg-blue-600 text-white rounded disabled:opacity-50">{!canManageWells ? 'No permission to create wells' : isAddingWell ? 'Creating well…' : 'Create well'}</button>
+                    {!ndicSelectedWell && <p className="admin-field-help mt-2">Choose the official well in step 1 before creating it.</p>}
+                    {addWellStatus.kind === 'submitting' && <p className="mt-2 text-sm text-blue-300">Creating “{addWellStatus.wellName}”…</p>}
+                    {addWellStatus.kind === 'success' && <p className="mt-2 text-sm text-green-400">{addWellStatus.idempotent ? 'Already on file' : 'Created'}: {addWellStatus.wellName} (API {addWellStatus.apiNo})</p>}
+                    {addWellStatus.kind === 'error' && <p className="mt-2 text-sm text-red-300">{addWellStatus.message}</p>}
                   </div>
-                  <div className="text-xs text-gray-600 mt-1">
-                    Fresh water ≈ 8.34 lbs/gal · Produced water ≈ 8.5–10+ lbs/gal
-                  </div>
-                  </fieldset>
-                  {(() => {
-                    const isDuplicate = newWellName.trim().length > 0 && Object.keys(configs).some(k => k.toLowerCase() === newWellName.trim().toLowerCase());
-                    const canSubmit = !!ndicSelectedWell && !isDuplicate && !isAddingWell && canManageWells;
-                    const label = !canManageWells
-                      ? 'No Permission'
-                      : isAddingWell
-                        ? 'Adding Well…'
-                        : isDuplicate
-                          ? 'Well Already Exists'
-                          : ndicSelectedWell
-                            ? 'Add Well'
-                            : 'Link Well First';
-                    return (
-                      <div
-                        id="add-well-action"
-                        ref={addWellActionRef}
-                        className="sticky bottom-0 z-10 -mx-4 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-gray-800 border-t border-gray-700 mt-2"
-                      >
-                        <button
-                          type="button"
-                          onClick={handleAddWell}
-                          disabled={isAddingWell || !canManageWells}
-                          data-add-well-click="decideAddWellClick"
-                          data-add-well-adapter="staffCreateWellConfig"
-                          data-add-well-callable="staffWriteWellConfig"
-                          className={`w-full px-4 py-3 text-white rounded min-h-12 ${isDuplicate ? 'bg-red-800 hover:bg-red-700' : canSubmit ? 'bg-green-600 hover:bg-green-700' : 'bg-gray-600 hover:bg-gray-500'}`}
-                        >
-                          {label}
-                        </button>
-                        {!canManageWells && (
-                          <div className="mt-2 text-sm text-red-400">
-                            You do not have permission to manage wells.
-                          </div>
-                        )}
-                        {addWellStatus.kind === 'submitting' && (
-                          <div className="mt-2 text-sm text-blue-300">
-                            Creating “{addWellStatus.wellName}”…
-                          </div>
-                        )}
-                        {addWellStatus.kind === 'success' && (
-                          <div className="mt-2 text-sm text-green-400">
-                            {addWellStatus.idempotent
-                              ? `Already on file: ${addWellStatus.wellName} (API ${addWellStatus.apiNo})`
-                              : `Added ${addWellStatus.wellName} (API ${addWellStatus.apiNo})`}
-                          </div>
-                        )}
-                        {addWellStatus.kind === 'error' && (
-                          <div className="mt-2 text-sm text-red-400">
-                            {addWellStatus.message}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
                 </div>
               </details>
 
@@ -2042,7 +1783,7 @@ export default function AdminPage() {
                   value={ndicOperatorSearch}
                   onChange={(e) => {
                     setNdicOperatorSearch(e.target.value);
-                    setNdicSelectedWell(null);
+                    setNdicPendingWell(null);
                   }}
                   placeholder="Search operators (e.g., Slawson, Continental)"
                   className="w-full px-3 py-2 bg-gray-700 text-white rounded mt-1"
@@ -2115,7 +1856,7 @@ export default function AdminPage() {
                     value={ndicWellSearch}
                     onChange={(e) => {
                       setNdicWellSearch(e.target.value);
-                      setNdicSelectedWell(null);
+                      setNdicPendingWell(null);
                     }}
                     placeholder={ndicLoadingWells ? 'Loading wells...' : 'Search wells...'}
                     className="w-full px-3 py-2 bg-gray-700 text-white rounded mt-1"
@@ -2132,7 +1873,7 @@ export default function AdminPage() {
                       key={well.api_no}
                       onClick={() => handleNdicWellSelect(well)}
                       className={`px-3 py-2 cursor-pointer border-b border-gray-800 ${
-                        ndicSelectedWell?.api_no === well.api_no
+                        ndicPendingWell?.api_no === well.api_no
                           ? 'bg-teal-900 border-teal-600'
                           : 'hover:bg-gray-700'
                       }`}
@@ -2148,7 +1889,7 @@ export default function AdminPage() {
                         {well.county && ` | ${well.county} Co.`}
                         {well.field_name && ` | ${well.field_name}`}
                       </div>
-                      {ndicSelectedWell?.api_no === well.api_no && (
+                      {ndicPendingWell?.api_no === well.api_no && (
                         <div className="text-teal-400 text-xs mt-1">
                           Display name: <strong>{extractDisplayName(well.well_name)}</strong>
                         </div>
@@ -2177,17 +1918,17 @@ export default function AdminPage() {
               )}
 
               {/* Selected well summary + confirm */}
-              {ndicSelectedWell && (
+              {ndicPendingWell && (
                 <div className="bg-teal-900 rounded p-3 mb-3">
                   <div className="text-teal-300 text-sm font-medium">Selected:</div>
-                  <div className="text-white">{ndicSelectedWell.well_name}</div>
-                  <div className="text-gray-300 text-sm">API: {ndicSelectedWell.api_no}</div>
+                  <div className="text-white">{ndicPendingWell.well_name}</div>
+                  <div className="text-gray-300 text-sm">API: {ndicPendingWell.api_no}</div>
                   <div className="text-gray-300 text-sm">
-                    Display name: <strong>{extractDisplayName(ndicSelectedWell.well_name)}</strong>
+                    Display name: <strong>{ndicPickerTarget === 'add' ? displayNameForSelection(ndicPendingWell, newWellName, newWellNameCustomized.current) : editWellName}</strong>
                   </div>
-                  {ndicSelectedWell.latitude && ndicSelectedWell.longitude && (
+                  {ndicPendingWell.latitude && ndicPendingWell.longitude && (
                     <div className="text-gray-400 text-xs mt-1">
-                      GPS: {ndicSelectedWell.latitude}, {ndicSelectedWell.longitude}
+                      GPS: {ndicPendingWell.latitude}, {ndicPendingWell.longitude}
                     </div>
                   )}
                 </div>
@@ -2197,7 +1938,7 @@ export default function AdminPage() {
               <div className="flex gap-2">
                 <button
                   onClick={confirmNdicSelection}
-                  disabled={!ndicSelectedWell}
+                  disabled={!ndicPendingWell}
                   className="flex-1 px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded disabled:opacity-30 disabled:cursor-not-allowed"
                 >
                   Confirm Link

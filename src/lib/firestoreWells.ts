@@ -235,3 +235,22 @@ export async function loadCustomCatalogLocations(): Promise<CustomCatalogLocatio
   const res = await httpsCallable(getFirebaseFunctions(), 'getCustomLocations')({});
   return res.data as CustomCatalogLocation[];
 }
+
+// Admin well setup: bounded official-name prefix lookup, never an all-operator scan.
+// Cache reference catalog results only; rejected requests remain retryable.
+const officialSearches = new Map<string, Promise<NdicWell[]>>();
+export function searchOfficialWells(text: string): Promise<NdicWell[]> {
+  const term = text.trim().toLowerCase();
+  if (term.length < 2) return Promise.resolve([]);
+  const cached = officialSearches.get(term);
+  if (cached) return cached;
+  const pending = getDocs(query(collection(getFirestoreDb(), 'wells'),
+    where('search_name', '>=', term), where('search_name', '<=', term + '\uf8ff'),
+    orderBy('search_name'), limit(20)))
+    .then(snapshot => snapshot.docs.map(doc => doc.data() as NdicWell));
+  officialSearches.set(term, pending);
+  pending.catch(() => { if (officialSearches.get(term) === pending) officialSearches.delete(term); });
+  // Bound session memory without adding persistent/user-scoped catalog storage.
+  if (officialSearches.size > 100) officialSearches.delete(officialSearches.keys().next().value!);
+  return pending;
+}
