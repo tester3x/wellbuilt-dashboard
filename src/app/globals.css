@@ -413,3 +413,46 @@ body {
  .admin-record-workspace { grid-template-columns:minmax(16rem,.85fr) minmax(20rem,1.15fr); align-items:start; }
  .admin-record-workspace > div:first-child { max-height:calc(100dvh - 17rem); overflow-y:auto; overscroll-behavior:contain; }
 }
+/* Administration directory: clear hierarchy, grouped setup and quiet controls. */
+.admin-section-heading {display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin-bottom:1.25rem;}
+.admin-section-heading h2 {font-size:1.65rem;letter-spacing:-.035em;line-height:1.2;margin-bottom:.45rem;}
+.admin-eyebrow {font-size:.65rem;font-weight:700;letter-spacing:.13em;text-transform:uppercase;color:#94a3b8;margin-bottom:.45rem;}
+.admin-section-description,.admin-field-help {font-size:.8rem;line-height:1.6;color:#94a3b8;}
+.admin-access-badge {flex-shrink:0;border:1px solid #334155;border-radius:999px;padding:.4rem .7rem;color:#cbd5e1;font-size:.7rem;}
+.admin-directory-summary {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem;margin-bottom:1.5rem;}
+.admin-directory-summary > div {padding:1rem 1.1rem;border:1px solid #293548;border-radius:.85rem;background:#141e2d;}
+.admin-directory-summary span {display:block;color:#94a3b8;font-size:.75rem;margin-bottom:.35rem;}
+.admin-directory-summary strong {font-size:1.65rem;color:#f8fafc;font-weight:600;letter-spacing:-.04em;}
+.admin-directory,.admin-create-panel,.admin-record-workspace > div:nth-child(2) > div {border:1px solid #293548;background:#141e2d;border-radius:.85rem;}
+.admin-directory > div:first-child {position:sticky;top:-1rem;z-index:1;background:#141e2d;padding:.6rem 0 1rem;border-bottom:1px solid #293548;}
+.admin-record {display:block;width:100%;text-align:left;border:1px solid transparent;background:#1b2738;transition:background .12s,border-color .12s;}
+.admin-record:hover {background:#25354a;}
+.admin-record[aria-pressed="true"] {background:#182f4a;border-color:#5086b6;box-shadow:inset 3px 0 0 #80b6e1;}
+.admin-record:focus-visible,.admin-content button:focus-visible,.admin-content summary:focus-visible {outline:2px solid #7dd3fc;outline-offset:3px;}
+.admin-record-list {padding-top:.25rem;}
+.admin-record-tag {display:inline-block;border:1px solid #35445a;border-radius:.4rem;padding:.3rem .55rem;font-size:.72rem;color:#bfcede;overflow-wrap:anywhere;}
+.admin-editor-heading {display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;border-bottom:1px solid #293548;margin-bottom:1.25rem;padding-bottom:.5rem;}
+.admin-editor-heading h3 {font-size:1.15rem;overflow-wrap:anywhere;}
+.admin-route-members {display:flex;flex-wrap:wrap;gap:.5rem;}
+.admin-create-panel > summary {padding:.25rem 0;font-size:.95rem;}
+.admin-form-section {min-width:0;border:0;border-top:1px solid #2c394e;padding:1rem 0 .75rem;margin-top:.75rem;}
+.admin-form-section > legend {padding-right:.75rem;font-size:.73rem;font-weight:700;color:#d5e2f0;letter-spacing:.035em;}
+.admin-form-section > * + * {margin-top:.8rem;}
+.admin-well-form input,.admin-well-form select {min-width:0;max-width:100%;border:1px solid #3a495e;background:#0f1827;border-radius:.5rem;min-height:2.65rem;}
+.admin-well-form input:focus,.admin-well-form select:focus {outline:2px solid #5086b6;outline-offset:1px;}
+.admin-well-form label {color:#b5c2d4;font-size:.75rem;display:block;margin-bottom:.35rem;}
+.admin-save-bar {position:sticky;bottom:0;z-index:2;background:#141e2d;padding:.85rem 0;border-top:1px solid #334155;}
+.admin-danger-zone {margin-top:1.5rem;border-top:1px solid #49303a;padding-top:1rem;color:#dca8ad;font-size:.8rem;}
+.admin-danger-zone summary {cursor:pointer;}
+.admin-danger-zone p {color:#a9b4c4;font-size:.75rem;line-height:1.6;margin:.8rem 0;}
+@media (max-width:639px) {
+ .admin-section-heading {flex-wrap:wrap;}
+ .admin-directory-summary {gap:.4rem;}
+ .admin-directory-summary > div {padding:.7rem;}
+ .admin-directory-summary span {font-size:.65rem;}
+ .admin-well-form .admin-measurement-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+ .admin-well-form #add-well-ndic {flex-wrap:wrap;}
+ .admin-well-form #add-well-ndic input {flex-basis:100%;order:3;}
+}
+.admin-empty-state {padding:2rem 1rem;text-align:center;color:#94a3b8;font-size:.8rem;}
+.admin-record-workspace input:not([type="checkbox"]),.admin-record-workspace select {border:1px solid #3a495e;border-radius:.5rem;background:#0f1827;min-height:2.4rem;}

@@ -1141,6 +1141,8 @@ export default function AdminPage() {
         </nav>
         <section className="admin-content" aria-label="Administration content">
         {/* Section Title */}
+        <div className="admin-section-heading">
+        <div><p className="admin-eyebrow">Workspace administration</p>
         <h2 className="text-xl font-bold text-white mb-3">
           {activeTab === 'imports' ? 'Historical Pull Import' : activeTab === 'wells' ? 'Well Configuration' :
            activeTab === 'routes' ? 'Route Groups' :
@@ -1151,6 +1153,16 @@ export default function AdminPage() {
            activeTab === 'adminaudit' ? 'Platform Admin Audit' :
            'Company Management'}
         </h2>
+        <p className="admin-section-description">{activeTab === 'wells' ? 'Set up well identities, tank measurements and operating details in one place.' : activeTab === 'routes' ? 'Organize wells into routes and keep each group easy to manage.' : 'Manage the people, records and tools behind your operation.'}</p></div>
+        {(activeTab === 'wells' || activeTab === 'routes') && canManageGlobalWellConfig && <span className="admin-access-badge">{(activeTab === 'wells' ? canManageWells : canManageRoutes) ? 'Editing enabled' : 'View only'}</span>}
+        </div>
+        {(activeTab === 'wells' || activeTab === 'routes') && canManageGlobalWellConfig && (
+          <div className="admin-directory-summary" aria-label="Catalog overview">
+            <div><span>Wells</span><strong>{Object.keys(configs).length}</strong></div>
+            <div><span>Routes</span><strong>{routes.filter(route => route !== 'Unrouted').length}</strong></div>
+            <div><span>Awaiting a route</span><strong>{Object.values(configs).filter(config => !config.route || config.route === 'Unrouted').length}</strong></div>
+          </div>
+        )}
 
         {/* Gated well-config fallback (tenant containment) — normally
             unreachable thanks to the redirect effect; covers direct ?tab=
@@ -1166,7 +1178,7 @@ export default function AdminPage() {
         {activeTab === 'routes' && canManageGlobalWellConfig && (
           <div className="admin-record-workspace grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Route List */}
-            <div className="bg-gray-800 rounded-lg p-4">
+            <div className="admin-directory bg-gray-800 rounded-lg p-4">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-semibold text-white">Routes</h2>
                 <select aria-label="Route type" value={routeType} onChange={e=>setRouteType(e.target.value as typeof routeType)} className="bg-gray-700 text-white rounded px-2 py-1">
@@ -1176,22 +1188,23 @@ export default function AdminPage() {
                   type="text"
                   value={routeSearch}
                   onChange={(e) => setRouteSearch(e.target.value)}
-                  placeholder="Search..."
+                  placeholder="Search routes…" aria-label="Search routes"
                   className="w-1/3 px-3 py-1 bg-gray-700 text-white rounded text-sm"
                 />
               </div>
-              <div className="space-y-2">
+              <div className="admin-record-list space-y-2">
+                {!routes.some(route => typeForRoute(route) === routeType && route.toLowerCase().includes(routeSearch.toLowerCase())) && <p className="admin-empty-state">No routes match this search.</p>}
                 {routes
                   .filter(route => typeForRoute(route) === routeType && route.toLowerCase().includes(routeSearch.toLowerCase()))
                   .map(route => (
-                  <div
+                  <button type="button" aria-pressed={selectedRoute === route}
                     key={route}
                     onClick={() => { setSelectedRoute(route); setNewWellRoute(route); }}
-                    className={`p-3 rounded cursor-pointer ${selectedRoute === route ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-600'}`}
+                    className={`admin-record p-3 rounded cursor-pointer ${selectedRoute === route ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-600'}`}
                   >
                     <div className="text-white font-medium">{route}</div>
                     <div className="text-gray-400 text-sm">{(routeWells[route] || []).length} wells</div>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -1221,7 +1234,7 @@ export default function AdminPage() {
               {/* Selected Route Info */}
               {selectedRoute && (
                 <div className="bg-gray-800 rounded-lg p-4">
-                  <h3 className="text-white font-medium mb-3">Edit Route</h3>
+                  <div className="admin-editor-heading"><div><p className="admin-eyebrow">Selected route</p><h3 className="text-white font-medium mb-3">{selectedRoute}</h3></div><span className="admin-record-tag">{(routeWells[selectedRoute] || []).length} wells</span></div>
 
                   {/* Route Name (editable for non-Unassigned) */}
                   {selectedRoute !== 'Unrouted' ? (
@@ -1250,7 +1263,7 @@ export default function AdminPage() {
                   <div className="mb-3">
                     <div className="text-gray-400 text-sm mb-2">Wells in this route:</div>
                     <div className="text-white text-sm">
-                      {(routeWells[selectedRoute] || []).join(', ') || 'No wells'}
+                      <div className="admin-route-members">{(routeWells[selectedRoute] || []).map(well => <span className="admin-record-tag" key={well}>{well}</span>)}{!(routeWells[selectedRoute] || []).length && <span className="admin-field-help">No wells assigned. Choose this route when adding or editing a well.</span>}</div>
                     </div>
                   </div>
 
@@ -1263,15 +1276,13 @@ export default function AdminPage() {
                       >
                         {isRenamingRoute ? 'Renaming...' : 'Save'}
                       </button>
-                      <button
-                        onClick={handleDeleteRoute}
-                        disabled={isRenamingRoute || isDeletingRoute}
-                        className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded disabled:opacity-50"
-                      >
-                        Delete
-                      </button>
+
                     </div>
                   )}
+                  {selectedRoute !== 'Unrouted' && canManageRoutes && <details className="admin-danger-zone"><summary>Remove route</summary>
+                    <p>Review the wells in this route before choosing how to remove it.</p>
+                    <button type="button" onClick={handleDeleteRoute} disabled={isRenamingRoute || isDeletingRoute} className="px-4 py-2 text-red-300 border border-red-900 rounded disabled:opacity-50">Review route removal</button>
+                  </details>}
                   {selectedRoute !== 'Unrouted' && !canManageRoutes && (
                     <p className="text-gray-500 text-xs">You do not have permission to manage routes.</p>
                   )}
@@ -1285,26 +1296,27 @@ export default function AdminPage() {
         {activeTab === 'wells' && canManageGlobalWellConfig && (
           <div className="admin-record-workspace grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Well List */}
-            <div className="bg-gray-800 rounded-lg p-4 flex flex-col">
+            <div className="admin-directory bg-gray-800 rounded-lg p-4 flex flex-col">
               <div className="flex items-center justify-between mb-4 flex-shrink-0">
                 <h2 className="text-lg font-semibold text-white">Wells</h2>
                 <input
                   type="text"
                   value={wellSearch}
                   onChange={(e) => setWellSearch(e.target.value)}
-                  placeholder="Search..."
+                  placeholder="Search wells…" aria-label="Search wells"
                   className="w-1/3 px-3 py-1 bg-gray-700 text-white rounded text-sm"
                 />
               </div>
-              <div className="space-y-2">
+              <div className="admin-record-list space-y-2">
+                {!Object.keys(configs).some(well => well.toLowerCase().includes(wellSearch.toLowerCase())) && <p className="admin-empty-state">No wells match this search.</p>}
                 {Object.keys(configs)
                   .filter(wellName => wellName.toLowerCase().includes(wellSearch.toLowerCase()))
                   .sort()
                   .map(wellName => (
-                  <div
+                  <button type="button" aria-pressed={selectedWell === wellName}
                     key={wellName}
                     onClick={() => setSelectedWell(wellName)}
-                    className={`p-3 rounded cursor-pointer ${selectedWell === wellName ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-600'}`}
+                    className={`admin-record p-3 rounded cursor-pointer ${selectedWell === wellName ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-600'}`}
                   >
                     <div className="text-white font-medium">
                       {wellName}
@@ -1315,9 +1327,9 @@ export default function AdminPage() {
                     <div className="text-gray-400 text-sm">Route: {configs[wellName].route || 'Unrouted'}</div>
                     <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-400 mt-0.5">
                       <span>Tanks: {configs[wellName].tanks || configs[wellName].numTanks || 1}</span>
-                      <span>Bottom: {configs[wellName].bottomLevel || 3}&apos;</span>
+                      <span>Bottom: {feetToDisplay(configs[wellName].bottomLevel ?? 3)}</span>
                       <span>Pull: {configs[wellName].pullBbls || 140} BBL</span>
-                      <span>{configs[wellName].bblPerFoot ? `${configs[wellName].bblPerFoot} BBL/ft` : `${(configs[wellName].tanks || configs[wellName].numTanks || 1) * 20} BBL/ft`}</span>
+                      <span>{configs[wellName].bblPerFoot ? `${Number(configs[wellName].bblPerFoot).toLocaleString(undefined, { maximumFractionDigits: 1 })} BBL/ft` : `${(configs[wellName].tanks || configs[wellName].numTanks || 1) * 20} BBL/ft`}</span>
                       {configs[wellName].avgFlowRate && (
                         <span>AFR: {configs[wellName].avgFlowRate}</span>
                       )}
@@ -1325,7 +1337,7 @@ export default function AdminPage() {
                     {configs[wellName].ndicApiNo && (
                       <div className="text-teal-400 text-xs">API: {configs[wellName].ndicApiNo}</div>
                     )}
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -1335,7 +1347,9 @@ export default function AdminPage() {
               {/* Add Well */}
               <details className="admin-create-panel bg-gray-800 rounded-lg p-4" open={!selectedWell}>
                 <summary className="text-white font-medium cursor-pointer mb-3">Add New Well</summary>
-                <div className="space-y-3">
+                <div className="admin-well-form space-y-3">
+                  <fieldset className="admin-form-section"><legend>01 · Identity &amp; route</legend>
+                  <p className="admin-field-help">Link the official well, then choose the name drivers will see.</p>
                   {/* State + Database search row — finds the legal NDIC/MBOGC record */}
                   <div id="add-well-ndic" ref={addWellNdicRef} className="flex gap-2 scroll-mt-24">
                     <select
@@ -1396,7 +1410,7 @@ export default function AdminPage() {
                       className="w-full px-3 py-2 bg-gray-700 text-white rounded mt-1"
                     />
                     <p className="text-amber-400 text-xs mt-1">
-                      ⚠️ Well name is permanent — get it right the first time. To change it later you'd have to delete and recreate the well.
+                      This name becomes the permanent well identifier. Check it before creating the well.
                     </p>
                   </div>
                   <select
@@ -1415,7 +1429,9 @@ export default function AdminPage() {
                         <option value="single-tank">Single tank</option><option value="unverified">Unverified</option><option value="verified-equalized">Verified equalized</option>
                       </select>
                     </div>}
-                  <div className="grid grid-cols-3 gap-2">
+                  </fieldset>
+                  <fieldset className="admin-form-section"><legend>02 · Tanks &amp; loading</legend>
+                  <div className="admin-measurement-grid grid grid-cols-3 gap-2">
                     {<div>
                       <label className="text-gray-400 text-sm">Bottom / minimum (ft)</label>
                       <input
@@ -1530,6 +1546,8 @@ export default function AdminPage() {
                       </div>
                     </div>
                   )}
+                  </fieldset>
+                  <fieldset className="admin-form-section"><legend>03 · Water &amp; safety</legend>
                   {/* Water properties */}
                   <div className="grid grid-cols-2 gap-3 mt-3">
                     <div>
@@ -1560,6 +1578,7 @@ export default function AdminPage() {
                   <div className="text-xs text-gray-600 mt-1">
                     Fresh water ≈ 8.34 lbs/gal · Produced water ≈ 8.5–10+ lbs/gal
                   </div>
+                  </fieldset>
                   {(() => {
                     const isDuplicate = newWellName.trim().length > 0 && Object.keys(configs).some(k => k.toLowerCase() === newWellName.trim().toLowerCase());
                     const canSubmit = !!ndicSelectedWell && !isDuplicate && !isAddingWell && canManageWells;
@@ -1620,8 +1639,9 @@ export default function AdminPage() {
               {/* Edit Well */}
               {selectedWell && (
                 <div className="bg-gray-800 rounded-lg p-4">
-                  <h3 className="text-white font-medium mb-3">Edit Well</h3>
-                  <div className="space-y-3">
+                  <div className="admin-editor-heading"><div><p className="admin-eyebrow">Selected well</p><h3 className="text-white font-medium mb-3">{selectedWell}</h3></div><span className="admin-record-tag">{configs[selectedWell]?.route || 'Unrouted'}</span></div>
+                  <div className="admin-well-form space-y-3">
+                    <fieldset className="admin-form-section"><legend>01 · Identity &amp; route</legend>
                     <div>
                       <label className="text-gray-400 text-sm">Well Name</label>
                       <input
@@ -1709,7 +1729,9 @@ export default function AdminPage() {
                         </select>
                       </div>}
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    </fieldset>
+                    <fieldset className="admin-form-section"><legend>02 · Tanks &amp; loading</legend>
+                    <div className="admin-measurement-grid grid grid-cols-3 gap-2">
                       {<div>
                         <label className="text-gray-400 text-sm">Bottom / minimum (ft)</label>
                         <input
@@ -1830,6 +1852,8 @@ export default function AdminPage() {
                         </div>
                       </div>
                     )}
+                    </fieldset>
+                    <fieldset className="admin-form-section"><legend>03 · Water &amp; safety</legend>
                     {/* Water properties */}
                     <div className="grid grid-cols-2 gap-3 mt-3">
                       <div>
@@ -1862,8 +1886,9 @@ export default function AdminPage() {
                     <div className="text-xs text-gray-600 mt-1">
                       Fresh water ≈ 8.34 lbs/gal · Produced water ≈ 8.5–10+ lbs/gal
                     </div>
+                    </fieldset>
                     {canManageWells ? (
-                      <div className="flex gap-2 mt-2">
+                      <div className="admin-save-bar flex gap-2 mt-2">
                         <button
                           type="button"
                           onClick={handleUpdateWell}
@@ -1874,13 +1899,7 @@ export default function AdminPage() {
                         >
                           {isRenaming ? 'Renaming...' : isUpdatingWell ? 'Saving…' : 'Save Changes'}
                         </button>
-                        <button
-                          onClick={handleDeleteWell}
-                          disabled={isRenaming || isUpdatingWell || isDeletingWell}
-                          className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded disabled:opacity-50"
-                        >
-                          Delete
-                        </button>
+
                       </div>
                     ) : (
                       <p className="text-gray-500 text-xs mt-2">You do not have permission to manage wells.</p>
@@ -1898,6 +1917,10 @@ export default function AdminPage() {
                     {editWellSaveStatus.kind === 'error' && (
                       <div className="mt-2 text-sm text-red-400">{editWellSaveStatus.message}</div>
                     )}
+                    {canManageWells && <details className="admin-danger-zone"><summary>Remove well</summary>
+                      <p>Choose whether to remove this well from its route or delete it. You will review the options before anything changes.</p>
+                      <button type="button" onClick={handleDeleteWell} disabled={isRenaming || isUpdatingWell || isDeletingWell} className="px-4 py-2 text-red-300 border border-red-900 rounded disabled:opacity-50">Review removal options</button>
+                    </details>}
                   </div>
                 </div>
               )}
