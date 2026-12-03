@@ -156,10 +156,14 @@ export const wbpTicketDevice = https.onRequest({...options, cors: false}, async 
   try {
     if (req.method !== 'POST' || req.get('origin') || !req.is('application/json') || !req.rawBody || req.rawBody.length > 18000)
       throw new https.HttpsError('invalid-argument', 'Invalid device request.');
+    const deliveryId = req.body?.deliveryId;
+    if (req.body?.action === 'capture' && (typeof deliveryId !== 'string' || !/^[a-f0-9]{64}$/.test(deliveryId)))
+      throw new https.HttpsError('invalid-argument', 'Invalid delivery identity.');
     const result = req.body?.action === 'pair' ? await exchangeWbpPairing(req.body)
       : req.body?.action === 'capture' ? await acceptWbpCapture(req.body.capture, req.get('authorization'))
       : (() => { throw new https.HttpsError('invalid-argument', 'Unknown action.'); })();
-    res.set('Cache-Control', 'no-store').json(result);
+    // Echo only after durable admission. Native retry IDs are not authoritative load IDs.
+    res.set('Cache-Control', 'no-store').json({...result, ...(deliveryId ? {deliveryId} : {})});
   } catch (error) {
     const code = error instanceof https.HttpsError ? error.code : 'invalid-argument';
     const status = code === 'unauthenticated' ? 401 : code === 'permission-denied' ? 403 : code === 'failed-precondition' ? 503 : 400;

@@ -106,6 +106,7 @@ export function planWbpCapture(input: unknown, principal: WbpPrincipal,
     ...(prior?.packetId ? {packetId: prior.packetId} : {})};
   if (prior?.revision === revision) return {status: 'duplicate' as const, record: prior, issues: []};
   const issues: string[] = [];
+  if (capture.loadId === 'ticket-summary') issues.push('physical_pull_segment_not_verified');
   if (!mapping?.verified || mapping.companyId !== principal.companyId || mapping.sourceWellName !== capture.wellName || !mapping.wellName) issues.push('verified_well_mapping_required');
   if (capture.stage === 'pre_pickup') issues.push('pickup_not_recorded');
   if (capture.topLevelFeet === null) issues.push('top_level_missing');
