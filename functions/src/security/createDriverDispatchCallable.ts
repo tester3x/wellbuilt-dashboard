@@ -6,7 +6,7 @@ import { driverMayJoinProject, evaluateDriverDispatchBirth } from './operational
 import { parsePacketRef } from './operational/dispatchPacketPin';
 import { checkWell, loadAuthorizedWellCatalog, loadVerifiedRevision } from './operational/dispatchPinRuntime';
 import { authorizeSplitDeliveryStop } from './operational/splitStopAuthorization';
-import { approvedSplitDisposal } from './operational/splitStopCatalog';
+import { approvedSplitDestination } from './operational/splitStopCatalog';
 
 function throwFail(decided: { ok: false; reason: string; field?: string }): never {
   const msg = decided.field ? `${decided.reason}:${decided.field}` : decided.reason;
@@ -85,7 +85,7 @@ export const createDriverDispatchIfAbsent = httpsV2.onCall(
           getFamily: async group => (await tx.get(fs.collection('dispatches').where('splitGroupId', '==', group).limit(101)))
             .docs.map(d => ({id: d.id, data: d.data()})),
           getBirth: async id => {const b = await tx.get(fs.collection('driver_dispatch_births').doc(id)); return b.exists ? b.data()! : null;},
-          destinationAllowed: row => approvedSplitDisposal(tx, fs, driver.companyId as string, row),
+          destinationAllowed: row => approvedSplitDestination(tx, fs, driver.companyId as string, row),
         });
         if (!delivery.ok) throwFail(delivery);
       }
