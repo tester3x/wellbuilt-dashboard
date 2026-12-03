@@ -33,6 +33,7 @@ export const AUTH_ROUTES = [
   '/settings',
   '/sync-alerts',
   '/tickets',
+  '/tickets/wbp',
   '/well',
   '/watchdog',
 ];

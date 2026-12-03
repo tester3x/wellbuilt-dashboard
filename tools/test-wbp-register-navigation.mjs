@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import {build} from 'esbuild';
+import {chromium} from 'playwright';
+
+// Static Hosting has no server-side Next router. The register must work without RSC navigation.
+assert.match(fs.readFileSync('src/app/tickets/page.tsx','utf8'), /<a href="\/tickets\/wbp\/"/);
+const mocks = {
+  '@/contexts/AuthContext': `const user={uid:'test',role:'it'};export function useAuth(){return {user,userCompany:null,operatingCompanyId:window.company,authResolved:true,loading:false}}`,
+  '@/components/AppHeader': `import React from 'react';export function AppHeader(){return <header>Company in header: {window.company||'Show all companies'}</header>}`,
+  '@/components/TicketDetailModal': `export const TicketDetailModal=()=>null;`,
+  '@/lib/auth': `export const isPlatformAdmin=()=>true;export const hasCapability=()=>window.mode!=='denied';`,
+  '@/lib/companySettings': `export async function loadCompanyById(id){return {id,name:id==='fixture-hauler'?'Fixture Hauling LLC':'Other Test Hauler',assignedOperators:['Fixture Oil Customer']}}`,
+  '@/lib/tickets': `export const fetchTickets=async()=>[];export const searchTicketsArchive=async()=>[];`,
+  '@/lib/loadExports': `export const downloadLoads=async()=>{};export const ticketExportRows=()=>[];`,
+  '@/lib/freshWater': `export const freshWaterLabel=value=>value;`,
+  '@/lib/wbpRegister': `export const localRegisterTimeUTC=value=>value;export const registerTotals=()=>({loads:0,knownBarrels:0,missingBarrels:0,prePickup:0});export const searchRegister=async()=>[];`,
+  '@/lib/wbpReconciliationExport': `export const downloadReconciliation=async()=>{};`,
+  '@/lib/firebase': `export const getFirebaseFunctions=()=>({});`,
+  'firebase/functions': `export function httpsCallable(_,name){return async data=>{window.calls.push({name,data});return {data:{code:'WBP1-fixture-code-only',expiresAtUTC:'2026-12-03T20:00:00Z'}}}}`,
+  'next/navigation': `const params=new URLSearchParams(location.search);const router={push(){},replace(){}};export const useRouter=()=>router;export const useSearchParams=()=>params;`,
+};
+const bundle=await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import Tickets from './src/app/tickets/page';import Register from './src/app/tickets/wbp/page';createRoot(document.getElementById('root')).render(location.pathname==='/tickets/wbp/'?<Register/>:<Tickets/>);`,loader:'tsx',resolveDir:process.cwd()},
+  bundle:true,write:false,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},
+  plugins:[{name:'mock-read-only-sources',setup(plugin){
+    plugin.onResolve({filter:/.*/},args=>Object.hasOwn(mocks,args.path)?{path:args.path,namespace:'fixture'}:undefined);
+    plugin.onLoad({filter:/.*/,namespace:'fixture'},args=>({loader:'tsx',resolveDir:process.cwd(),contents:mocks[args.path]}));
+  }}]});
+const server=http.createServer((req,res)=>{
+  res.setHeader('Content-Type',req.url==='/bundle.js'?'text/javascript':'text/html');
+  res.end(req.url==='/bundle.js'?bundle.outputFiles[0].contents:`<div id="root"></div><script>const p=new URLSearchParams(location.search);window.company=p.get('company')==='none'?null:p.get('company')||'fixture-hauler';window.mode=p.get('mode');window.calls=[];sessionStorage.loads=String(Number(sessionStorage.loads||0)+1);</script><script src="/bundle.js"></script>`);
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const browser=await chromium.launch();
+try {
+  const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const base=`http://127.0.0.1:${server.address().port}`;
+  await page.goto(base+'/tickets/');
+  await page.getByText('Hauling company: Fixture Hauling LLC.',{exact:false}).waitFor();
+  assert.equal(await page.getByText('Select a company.',{exact:false}).count(),0);
+  await page.getByRole('link',{name:'WBP Ticket Register'}).click();
+  await page.waitForURL('**/tickets/wbp/');
+  await page.getByRole('heading',{name:'WBP ticket register',exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>Number(sessionStorage.loads)),2,'Must perform real document navigation, not depend on RSC');
+  await page.getByRole('status').filter({hasText:'Fixture Hauling LLC'}).waitFor();
+  await page.getByText('Connect a driver’s WBP app',{exact:true}).click();
+  const create=page.getByRole('button',{name:'Create pairing code'});
+  assert.equal(await create.isDisabled(),true);
+  await page.getByRole('textbox',{name:'Phone or driver label'}).fill('Fixture iPhone');
+  await create.click();await page.getByText('WBP1-fixture-code-only').waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.calls),[{name:'wbpCreatePairing',data:{companyId:'fixture-hauler',label:'Fixture iPhone'}}]);
+  await page.goto(base+'/tickets/wbp/?company=none');
+  await page.getByRole('status').filter({hasText:'Choose a hauling company using Company in the header'}).waitFor();
+  await page.getByText('Connect a driver’s WBP app',{exact:true}).click();
+  await page.getByRole('textbox',{name:'Phone or driver label'}).fill('Fixture phone');
+  assert.equal(await page.getByRole('button',{name:'Create pairing code'}).isDisabled(),true);
+  assert.deepEqual(await page.evaluate(()=>window.calls),[]);
+  await page.goto(base+'/tickets/wbp/?mode=denied');
+  await page.getByText('Dispatch or company administration access is required.').waitFor();
+  assert.equal(await page.getByRole('textbox',{name:'Phone or driver label'}).count(),0);
+  assert.deepEqual(errors,[]);
+  console.log('WBP register: native static navigation, hauling-company context, exact pairing scope, no-company and permission gates passed. No live writes.');
+} finally {await browser.close();await new Promise(resolve=>server.close(resolve));}

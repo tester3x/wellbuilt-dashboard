@@ -3,7 +3,6 @@ import { freshWaterLabel } from '@/lib/freshWater';
 
 import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
 import { AppHeader } from '@/components/AppHeader';
 import { hasCapability, isPlatformAdmin } from '@/lib/auth';
@@ -36,7 +35,7 @@ function TicketsPageInner() {
   const [scannedTickets, setScannedTickets] = useState(0);
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
   const [loadedCompanyId, setLoadedCompanyId] = useState<string | undefined | null>(null);
-  const [operatorCatalog, setOperatorCatalog] = useState<{ companyId: string; names: string[] } | null>(null);
+  const [operatorCatalog, setOperatorCatalog] = useState<{ companyId: string; companyName: string; names: string[] } | null>(null);
   const [operatorFilter, setOperatorFilter] = useState<{ companyId: string | undefined; names: string[] } | null>(null);
   const companyId = viewedCompanyId(user?.companyId, operatingCompanyId, isPlatformAdmin(user));
 
@@ -45,10 +44,10 @@ function TicketsPageInner() {
     let cancelled = false;
     loadCompanyById(companyId)
       .then(company => {
-        if (!cancelled) setOperatorCatalog({ companyId, names: company?.assignedOperators || [] });
+        if (!cancelled) setOperatorCatalog({ companyId, companyName: company?.name || companyId, names: company?.assignedOperators || [] });
       })
       .catch(() => {
-        if (!cancelled) setOperatorCatalog({ companyId, names: [] });
+        if (!cancelled) setOperatorCatalog({ companyId, companyName: companyId, names: [] });
       });
     return () => { cancelled = true; };
   }, [companyId]);
@@ -158,9 +157,9 @@ function TicketsPageInner() {
           <div className="flex flex-wrap items-center gap-3">
             {authResolved && hasCapability(user, 'viewTickets', userCompany) &&
               (hasCapability(user, 'createDispatch', userCompany) || hasCapability(user, 'manageCompany', userCompany)) && (
-              <Link href="/tickets/wbp" className="px-3 py-2 rounded-lg border border-amber-500/50 text-amber-300 hover:bg-gray-800 text-sm">
+              <a href="/tickets/wbp/" className="px-3 py-2 rounded-lg border border-amber-500/50 text-amber-300 hover:bg-gray-800 text-sm">
                 WBP Ticket Register
-              </Link>
+              </a>
             )}
             <details className="relative text-sm">
               <summary className="cursor-pointer select-none px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-white">
@@ -242,7 +241,9 @@ function TicketsPageInner() {
                 catch (e) { setError(e instanceof Error ? e.message : 'Export failed.'); }
                 finally { setExporting(false); }
               }}>{exporting ? 'Preparing export…' : `Export ${filtered.length} records`}</button>
-            <span className="text-gray-400">Select a company. Search the archive to include older tickets.</span>
+            <span className="text-gray-400">{companyId && companyId !== '__no_company_access__'
+              ? `Hauling company: ${operatorCatalog?.companyId === companyId ? operatorCatalog.companyName : companyId}. Operators filters oil-company customers.`
+              : 'Choose a hauling company using Company in the header.'} Search the archive to include older tickets.</span>
           </div>
         )}
 

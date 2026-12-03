@@ -1,5 +1,5 @@
 'use client';
-import {useRef, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {useAuth} from '@/contexts/AuthContext';
 import {hasCapability} from '@/lib/auth';
 import {viewedCompanyId} from '@/lib/tenantScope';
@@ -7,6 +7,7 @@ import {isPlatformAdmin} from '@/lib/auth';
 import {type LoadExportFormat} from '@/lib/loadExports';
 import {downloadReconciliation} from '@/lib/wbpReconciliationExport';
 import {localRegisterTimeUTC, registerTotals, searchRegister, type ArchiveRow, type TimeBasis, type ArchiveFilter} from '@/lib/wbpRegister';
+import {loadCompanyById} from '@/lib/companySettings';
 
 export function WbpTicketRegister() {
   const {user, userCompany, operatingCompanyId, authResolved} = useAuth();
@@ -20,6 +21,15 @@ export function WbpTicketRegister() {
   const [result, setResult] = useState<{companyId: string; rows: ArchiveRow[]; filter: ArchiveFilter} | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [deviceLabel, setDeviceLabel] = useState(''), [pairing, setPairing] = useState<{companyId: string; code: string; expires: string} | null>(null);
+  const [companyLabel, setCompanyLabel] = useState<{id: string; name: string} | null>(null);
+  const companySelected = !!companyId && companyId !== '__no_company_access__';
+  useEffect(() => {
+    if (!allowed || !companySelected || !companyId) return;
+    let cancelled = false;
+    loadCompanyById(companyId).then(company => {if (!cancelled) setCompanyLabel({id: companyId, name: company?.name || companyId});})
+      .catch(() => {if (!cancelled) setCompanyLabel({id: companyId, name: companyId});});
+    return () => {cancelled = true;};
+  }, [allowed, companyId, companySelected]);
   const requestId = useRef(0);
   // A previous company's result is never rendered or exported after company switching.
   const activeResult = result && result.companyId === companyId ? result : null;
@@ -31,11 +41,14 @@ export function WbpTicketRegister() {
   return <section className="space-y-5 text-white">
     <div><h1 className="text-2xl font-semibold">WBP ticket register</h1>
       <p className="mt-2 text-gray-400">Loads recorded through WBP from each driver’s enrollment onward. Other haulers and drivers not using WBP are outside this report.</p></div>
+    <p role="status" className="rounded-lg border border-gray-700 p-3">{companySelected
+      ? <>Hauling company: <strong>{companyLabel?.id === companyId ? companyLabel.name : companyId}</strong>. Pairing codes and ticket searches use this company.</>
+      : 'Choose a hauling company using Company in the header before connecting a phone or searching. The Operators list on Tickets contains oil-company customers.'}</p>
     <details className="rounded-xl border border-gray-700 p-4">
       <summary className="cursor-pointer text-amber-300">Connect a driver’s WBP app</summary>
       <p className="mt-3 text-sm text-gray-400">Create a one-use code for the selected company. The driver opens WBP → Ticket register and connects with this code. Only new ticket summaries are recorded; drivers do not need a WB account. Share the code privately with the intended driver.</p>
       <div className="mt-3 flex flex-wrap gap-3"><input aria-label="Phone or driver label" maxLength={80} value={deviceLabel} onChange={e=>setDeviceLabel(e.target.value)} placeholder="Phone / driver label" className="rounded bg-gray-800 p-2"/>
-        <button disabled={busy || !deviceLabel.trim()} className="rounded bg-blue-700 px-4 py-2 disabled:opacity-50" onClick={async()=>{
+        <button disabled={busy || !deviceLabel.trim() || !companySelected} className="rounded bg-blue-700 px-4 py-2 disabled:opacity-50" onClick={async()=>{
           if (!companyId || companyId === '__no_company_access__') {setError('Select a company first.');return;}
           const scope=companyId; setBusy(true);setError('');setPairing(null);
           try {const [{httpsCallable},{getFirebaseFunctions}]=await Promise.all([import('firebase/functions'),import('@/lib/firebase')]);
