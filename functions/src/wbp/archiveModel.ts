@@ -19,7 +19,7 @@ const known = (v: unknown) => v !== null && v !== undefined && v !== '';
 export type ArchivePlan = {status: 'ignored_pre_enrollment'} |
   {status: 'duplicate' | 'recorded' | 'updated'; row: ArchiveRow; capture: WbpTicketCapture; revision: string};
 export function planArchiveCapture(input: unknown, companyId: string, enrolledAtUTC: string,
-  receivedAtUTC: string, prior: ArchiveRow | null): ArchivePlan {
+  receivedAtUTC: string, prior: ArchiveRow | null, forwardBasis: 'event' | 'capture' = 'event'): ArchivePlan {
   const capture = validateWbpCapture(input);
   const enrollment = Date.parse(enrolledAtUTC), received = Date.parse(receivedAtUTC);
   if (!Number.isFinite(enrollment) || !Number.isFinite(received) || enrollment > received) throw Error('invalid_enrollment');
@@ -27,7 +27,7 @@ export function planArchiveCapture(input: unknown, companyId: string, enrolledAt
   if (Date.parse(capture.capturedAtUTC) > received + 5 * 60_000) throw Error('capture_clock_in_future');
   const event = capture.actualPickupTimeUTC || capture.startedAtUTC || capture.completedAtUTC;
   // Forward-only registration: printing an old ticket after onboarding is not backfill.
-  if (event && Date.parse(event) < enrollment || Date.parse(capture.capturedAtUTC) < enrollment - 5 * 60_000)
+  if (forwardBasis === 'event' && event && Date.parse(event) < enrollment || Date.parse(capture.capturedAtUTC) < enrollment - 5 * 60_000)
     return {status: 'ignored_pre_enrollment' as const};
   const identity = wbpLoadIdentity(companyId, capture), revision = wbpCaptureRevision(capture);
   if (prior && (prior.companyId !== companyId || prior.identity !== identity)) throw Error('archive_identity_mismatch');

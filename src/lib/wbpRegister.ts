@@ -43,14 +43,14 @@ export function registerExportRows(rows: ArchiveRow[], companyId: string, basis:
   });
 }
 
-export async function searchRegister(companyId: string, filter: ArchiveFilter): Promise<ArchiveRow[]> {
+export async function searchRegister(companyId: string, filter: ArchiveFilter, carrierKey?: string): Promise<ArchiveRow[]> {
   const [{httpsCallable}, {getFirebaseFunctions}] = await Promise.all([import('firebase/functions'), import('./firebase')]);
   const call = httpsCallable(getFirebaseFunctions(), 'wbpSearchTickets');
   const rows = new Map<string, ArchiveRow>();
   type Cursor = {time: string; identity: string} | null;
   let cursor: Cursor = null, scanned = 0;
   do {
-    const response = (await call({companyId, filter, cursor})).data as {rows: ArchiveRow[]; nextCursor: Cursor; scanned: number};
+    const response = (await call({companyId, filter, cursor, ...(carrierKey ? {carrierKey} : {})})).data as {rows: ArchiveRow[]; nextCursor: Cursor; scanned: number};
     scanned += response.scanned;
     for (const row of response.rows) {
       if (row.companyId !== companyId) throw Error('Company scope mismatch.');
