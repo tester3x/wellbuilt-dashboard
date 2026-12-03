@@ -29,8 +29,6 @@ const deployedSet = new Set(DEPLOYED.names);
  * deploys one, this list must shrink (a test below enforces that).
  */
 const KNOWN_BLOCKED_MISSING: Record<string, string> = {
-  wbpListCarrierAccess: 'BLOCKED: printed-carrier access source is prepared; deploy and verify this new endpoint before activating the new dashboard.',
-  wbpBindCarrierAccess: 'BLOCKED: verified carrier-account access source is prepared; deploy and verify this new endpoint before activating the new dashboard.',
   listEquipmentInspectionReports: 'BLOCKED: full DVIR viewer is disabled by NEXT_PUBLIC_DVIR_FULL_REPORTS_ENABLED; backend rollout is pending.',
   getEquipmentInspectionReport: 'BLOCKED: full DVIR viewer is disabled by NEXT_PUBLIC_DVIR_FULL_REPORTS_ENABLED; backend rollout is pending.',
   getEquipmentInspectionEvidenceReadUrl: 'BLOCKED: full DVIR viewer is disabled by NEXT_PUBLIC_DVIR_FULL_REPORTS_ENABLED; evidence rollout is pending.',
