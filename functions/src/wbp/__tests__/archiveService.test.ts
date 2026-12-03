@@ -24,7 +24,7 @@ jest.mock('../../security/independentDispatchAuthority',()=>({requireIndependent
 jest.mock('../../security/trustedStaffAuthority',()=>({requireTrustedCompanyCapability:async(uid:string)=>{
   if(uid!=='trusted-test')throw Error('denied');return {uid,companyId:'test-company'};
 }}));
-import {acceptWbpCapture,authorizeWbpArchive,createWbpPairing,exchangeWbpPairing} from '../archiveService';
+import {acceptWbpCapture,authorizeWbpArchive,createWbpPairing,exchangeWbpPairing,wbpTicketDevice} from '../archiveService';
 const deviceId='12345678-1234-1234-1234-123456789abc', secret='0'.repeat(64);
 const authorization='Bearer '+deviceId+'.'+secret;
 const capture={schemaVersion:1,provider:'patchcmd',ticketId:'22345678-1234-1234-1234-123456789abc',ticketNumber:'TEST-1',loadId:'pickup-1',
@@ -36,6 +36,18 @@ beforeEach(()=>{mockStore.clear();mockTransactions=Promise.resolve();process.env
   mockStore.set('wbp_devices/'+deviceId,{enabled:true,companyId:'test-company',enrolledAtUTC:'2026-12-03T06:00:00Z',
     credentialHash:createHash('sha256').update('wbp-device/v1/'+secret).digest('hex')});});
 afterEach(()=>{delete process.env.WBP_REGISTER_ENABLED;jest.useRealTimers();});
+test('HTTP delivery receipt is echoed only after archive admission',async()=>{
+  let output:any, status=200;
+  const deliveryId='a'.repeat(64);
+  const req:any={method:'POST',headers:{},rawBody:Buffer.from('{}'),body:{action:'capture',capture,deliveryId},
+    get:(name:string)=>name==='authorization'?authorization:undefined,is:()=>true};
+  const res:any={on:()=>res,set:()=>res,status:(code:number)=>{status=code;return res;},json:(value:any)=>{output=value;return res;}};
+  await wbpTicketDevice(req,res);
+  expect(status).toBe(200);expect(output.deliveryId).toBe(deliveryId);expect(output.status).toBe('recorded');
+  expect([...mockStore.keys()].filter(k=>k.includes('/loads/')&&!k.includes('/revisions/'))).toHaveLength(1);
+  req.get=()=>undefined;await wbpTicketDevice(req,res);
+  expect(status).toBe(401);expect(output.deliveryId).toBeUndefined();
+});
 test('feature remains off without the explicit deployment switch',async()=>{
   delete process.env.WBP_REGISTER_ENABLED;await expect(acceptWbpCapture(capture,authorization)).rejects.toMatchObject({code:'failed-precondition'});
 });
