@@ -1,0 +1,19 @@
+{
+  "hostingSource": "00760e9c1dc0f3d059c299967e59d83f12a6d403",
+  "functionsSource": "69ee04cbfa9e539c9b05f50f8259677fc9454807",
+  "branch": "release/dashboard-wbp-register-20261203",
+  "project": "wellbuilt-sync",
+  "hostingUrl": "https://wellbuilt-sync.web.app/tickets/wbp/",
+  "verifiedAtUTC": "2026-12-03T16:07:54.370Z",
+  "liveArtifactsByteMatched": 441,
+  "hostingCheckpointAdvanced": true,
+  "functions": ["wbpCreatePairing", "wbpRevokeDevice", "wbpSearchTickets", "wbpTicketDevice"],
+  "functionsRegion": "us-central1",
+  "functionsState": "Independently verified ACTIVE",
+  "configuration": "WBP_REGISTER_ENABLED=true; each native phone remains off until explicit company enrollment",
+  "securityChecks": "Live HTTP unauthenticated capture refused401; direct Firestore device read refused403; deployed Firestore rules reviewed and unchanged",
+  "validation": "Canonical clean build, all Hosting preflight gates and live byte verification passed; WBP focused backend34 and register/exports client11 included",
+  "liveOperationalRecords": "No tickets, dispatches, billing, historical loads or well math changed",
+  "excludedWork": "Unreleased Admin/well-form/shared-pull code preserved on release/dashboard-pw-exception-scoped-20261119 at83211d05",
+  "remaining": "Native enrollment/offline/printing acceptance at next stop. Physical pull segment and actual pickup verification before WB M delivery; QR and scanner later."
+}
