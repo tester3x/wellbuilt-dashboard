@@ -1,0 +1,12 @@
+{
+  "source": "14434b0172d929b0a48209e328251100612574ba",
+  "project": "wellbuilt-sync",
+  "verifiedAtUTC": "2026-12-03T16:41:04.522Z",
+  "liveArtifactsByteMatched": 441,
+  "scope": "Native document navigation to WBP register and clear hauling-company context on Tickets/register",
+  "checks": "TypeScript, real React/Chromium navigation and company/permission regression, expanded authenticated route renders, full canonical Hosting preflight and live byte match passed",
+  "browserObservation": "Liquid Gold Trucking LLC already selected in header; direct register document navigation loaded correctly; enrollment section expanded without generating a code",
+  "phones": "No rebuild required",
+  "functionsAndRules": "Unchanged",
+  "operationalRecords": "No ticket, dispatch, well, billing, pairing or enrollment records changed"
+}
