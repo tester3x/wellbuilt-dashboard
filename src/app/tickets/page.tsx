@@ -3,6 +3,7 @@ import { freshWaterLabel } from '@/lib/freshWater';
 
 import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
 import { AppHeader } from '@/components/AppHeader';
 import { hasCapability, isPlatformAdmin } from '@/lib/auth';
@@ -155,6 +156,12 @@ function TicketsPageInner() {
           </h2>
 
           <div className="flex flex-wrap items-center gap-3">
+            {authResolved && hasCapability(user, 'viewTickets', userCompany) &&
+              (hasCapability(user, 'createDispatch', userCompany) || hasCapability(user, 'manageCompany', userCompany)) && (
+              <Link href="/tickets/wbp" className="px-3 py-2 rounded-lg border border-amber-500/50 text-amber-300 hover:bg-gray-800 text-sm">
+                WBP Ticket Register
+              </Link>
+            )}
             <details className="relative text-sm">
               <summary className="cursor-pointer select-none px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-white">
                 Operators: {selectedOperators.length ? `${selectedOperators.length} selected` : 'All'}
