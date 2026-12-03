@@ -16,8 +16,8 @@ export async function reconciliationPdf(rows: ArchiveRow[], filter: ArchiveFilte
   pdf.setFontSize(11);pdf.text(`${totals.loads} load records | ${totals.knownBarrels.toLocaleString('en-US')} bbl ${totals.missingBarrels?'known subtotal':'recorded total'}`,14,summaryY);
   pdf.setFontSize(9);
   pdf.text(totals.missingBarrels?`${totals.missingBarrels} ${totals.missingBarrels===1?'load has':'loads have'} unknown barrels. The total is incomplete.`:'All matched load records have a recorded barrel quantity.',14,summaryY+6);
-  autoTable(pdf,{head:[['Ticket','Driver','Pickup','Destination','Barrels',basis,'Stage']],
-    body:rows.map(row=>[row.capture.ticketNumber,row.capture.driverName,row.capture.wellName,row.capture.destinationName||'Not recorded',
+  autoTable(pdf,{head:[['Ticket','Printed carrier','Driver','Pickup','Destination','Barrels',basis,'Stage']],
+    body:rows.map(row=>[row.capture.ticketNumber,row.capture.haulingCompany,row.capture.driverName,row.capture.wellName,row.capture.destinationName||'Not recorded',
       row.capture.barrelsPulled===null?'Unknown':String(row.capture.barrelsPulled),stamp(row[filter.timeBasis]),row.capture.stage.replace('_',' ')]),
     startY:summaryY+11,styles:{fontSize:8.5,cellPadding:2},margin:{top:14,left:14,right:14,bottom:18}});
   for(let i=1;i<=pdf.getNumberOfPages();i++){
@@ -27,9 +27,13 @@ export async function reconciliationPdf(rows: ArchiveRow[], filter: ArchiveFilte
   }
   return new Uint8Array(pdf.output('arraybuffer'));
 }
+export function reconciliationExportData(rows:ArchiveRow[],companyId:string,filter:ArchiveFilter){
+  const columns=[...loadColumns,'Printed carrier','Time basis','Window start UTC','Window end UTC','Time zone','Coverage'];
+  const records=registerExportRows(rows,companyId,filter.timeBasis).map((row,i)=>[...row,rows[i].capture.haulingCompany,filter.timeBasis,filter.startUTC,filter.endUTC,filter.timeZone,COVERAGE]);
+  return {columns,records};
+}
 export async function downloadReconciliation(rows:ArchiveRow[],companyId:string,filter:ArchiveFilter,format:LoadExportFormat){
-  const columns=[...loadColumns,'Time basis','Window start UTC','Window end UTC','Time zone','Coverage'];
-  const records=registerExportRows(rows,companyId,filter.timeBasis).map(row=>[...row,filter.timeBasis,filter.startUTC,filter.endUTC,filter.timeZone,COVERAGE]);
+  const {columns,records}=reconciliationExportData(rows,companyId,filter);
   const content=format==='pdf'?await reconciliationPdf(rows,filter):format==='csv'?'\uFEFF'+loadsCsv(records,columns):format==='xml'?loadsXml(records,columns)
     :format==='xlsx'?loadsXlsx(records,columns):JSON.stringify({schemaVersion:1,coverage:COVERAGE,filter,totals:registerTotals(rows),
       records:records.map(row=>Object.fromEntries(columns.map((name,i)=>[name,row[i]??null])))},null,2);

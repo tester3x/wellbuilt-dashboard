@@ -37,6 +37,9 @@ be transferred to another account through this operation. No automatic legal-ent
 matching is claimed. Separate names can have separate verified grants; no records
 are moved or merged. `wbpListCarrierAccess` and carrier-filtered searches expose only
 the selected account's granted groups. Legacy paired searches remain available.
+Reconciliation PDF, CSV, XLSX, XML and JSON exports retain a separate Printed carrier
+field. The PDF table was rendered and visually checked with synthetic short/long
+carrier names and unknown barrels; account IDs never replace the printed name.
 
 Rollout is pending: `WBP_CARRIER_CAPTURE_ENABLED` defaults off. New access callables
 are marked pending deployment in the control-contract inventory rather than falsely
