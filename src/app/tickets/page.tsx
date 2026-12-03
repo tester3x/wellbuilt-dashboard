@@ -5,7 +5,8 @@ import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { AppHeader } from '@/components/AppHeader';
-import { isPlatformAdmin } from '@/lib/auth';
+import { hasCapability, isPlatformAdmin } from '@/lib/auth';
+import { downloadLoads, ticketExportRows, type LoadExportFormat } from '@/lib/loadExports';
 import { docBelongsToTenant, viewedCompanyId } from '@/lib/tenantScope';
 import { loadCompanyById } from '@/lib/companySettings';
 import { Ticket, fetchTickets, searchTicketsArchive } from '@/lib/tickets';
@@ -20,7 +21,9 @@ export default function TicketsPage() {
 }
 
 function TicketsPageInner() {
-  const { user, loading, operatingCompanyId } = useAuth();
+  const { user, loading, operatingCompanyId, userCompany, authResolved } = useAuth();
+  const [exportFormat, setExportFormat] = useState<LoadExportFormat>('csv');
+  const [exporting, setExporting] = useState(false);
   const router = useRouter();
   const searchParams = useSearchParams();
   const [tickets, setTickets] = useState<Ticket[]>([]);
@@ -211,6 +214,29 @@ function TicketsPageInner() {
 
         {error && (
           <div className="mb-4 p-3 bg-red-900/50 text-red-200 rounded-lg">{error}</div>
+        )}
+
+        {authResolved && hasCapability(user, 'viewTickets', userCompany) &&
+          (hasCapability(user, 'viewDispatch', userCompany) || hasCapability(user, 'viewAdmin', userCompany)) && (
+          <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+            <label className="text-gray-300" htmlFor="load-export-format">Export displayed results</label>
+            <select id="load-export-format" value={exportFormat} onChange={e => setExportFormat(e.target.value as LoadExportFormat)}
+              className="rounded border border-gray-600 bg-gray-800 px-3 py-2 text-white">
+              <option value="csv">CSV</option><option value="xlsx">Excel (.xlsx)</option><option value="pdf">PDF</option>
+              <option value="xml">XML</option><option value="json">JSON</option>
+            </select>
+            <button type="button" disabled={exporting || dataLoading || companyViewLoading || !filtered.length || !companyId}
+              className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50"
+              onClick={async () => {
+                if (!authResolved || !hasCapability(user, 'viewTickets', userCompany) ||
+                  !(hasCapability(user, 'viewDispatch', userCompany) || hasCapability(user, 'viewAdmin', userCompany))) return;
+                setExporting(true);
+                try { await downloadLoads(ticketExportRows(filtered, companyId || ''), exportFormat); }
+                catch (e) { setError(e instanceof Error ? e.message : 'Export failed.'); }
+                finally { setExporting(false); }
+              }}>{exporting ? 'Preparing export…' : `Export ${filtered.length} records`}</button>
+            <span className="text-gray-400">Select a company. Search the archive to include older tickets.</span>
+          </div>
         )}
 
         {dataLoading || companyViewLoading ? (
