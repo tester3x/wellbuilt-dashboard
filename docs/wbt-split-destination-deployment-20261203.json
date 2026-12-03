@@ -1,0 +1,11 @@
+{
+  "source": "33a986cf",
+  "project": "wellbuilt-sync",
+  "function": "createDriverDispatchIfAbsent",
+  "state": "ACTIVE",
+  "updateTime": "2026-12-03T18:11:59.110416509Z",
+  "functionsHash": "78fb7f147bf19dfbbdd16f0d33e29d3074ed2da3",
+  "checks": "18 tests in splitWellDestination, splitStopCatalog and splitStopAuthorization; functions TypeScript build passed",
+  "behavior": "Later split delivery may resolve an exact unique well from company assigned operators without requiring a WBM monitored tank. Existing SWD rules and family/owner/revision/birth guards retained.",
+  "limits": "No phone build, operational record edits, ticket creation, or paper. Seven incomplete retry plans remain pending; cleanup approval requested. Client misleading retry message not yet changed."
+}
