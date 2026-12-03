@@ -47,3 +47,7 @@ test('ambiguous local timestamps and impossible calendar dates rejected', () => 
   expect(() => validateWbpCapture({...capture, actualPickupTimeUTC: '12/03/2026 1:00 AM'})).toThrow();
   expect(() => validateWbpCapture({...capture, actualPickupTimeUTC: '2026-02-30T00:00:00Z'})).toThrow();
 });
+test('WBP forwards destination as optional metadata without substituting it for the pickup well',()=>{
+  const p=planWbpCapture({...capture,destinationName:'Hydro Clear',destinationId:'facility-1',destinationApiNumber:'03-001-00001'},principal,mapping,null,[],true);
+  expect(p.packet).toMatchObject({wellName:mapping.wellName,destinationName:'Hydro Clear',destinationId:'facility-1',destinationApiNumber:'03-001-00001',bblsTaken:140});
+});

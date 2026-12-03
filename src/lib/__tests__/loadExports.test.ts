@@ -37,3 +37,8 @@ test('PDF renderer produces a real document using the same exported rows', async
   assert.equal(new TextDecoder().decode(pdf.slice(0,5)),'%PDF-');
   assert(pdf.length>1000);
 });
+test('extended report columns beyond Z have valid Excel addresses',()=>{
+  const columns=Array.from({length:29},(_,i)=>'Column '+i);
+  const sheet=strFromU8(unzipSync(loadsXlsx([columns],columns))['xl/worksheets/sheet1.xml']);
+  assert(sheet.includes('r="AA1"'));assert(sheet.includes('r="AC2"'));
+});
