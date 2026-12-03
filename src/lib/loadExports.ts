@@ -3,7 +3,8 @@ import type {Ticket} from './tickets';
 
 export const loadColumns = ['Source', 'Record ID', 'Ticket', 'Company ID', 'Customer', 'Date', 'Status',
   'Pickup', 'Destination', 'Type', 'Driver', 'Truck', 'Trailer', 'Pickup barrels', 'Drop-off barrels',
-  'Top level', 'Bottom level', 'Recorded start', 'Recorded stop', 'Recorded hours', 'Notes'] as const;
+  'Top level', 'Bottom level', 'Recorded start', 'Recorded stop', 'Recorded hours', 'Notes',
+  'Pickup API number', 'Destination API number', 'Destination ID'] as const;
 export type LoadExportRow = Array<string | number | null>;
 export type LoadExportFormat = 'csv' | 'xml' | 'json' | 'xlsx' | 'pdf';
 
@@ -14,34 +15,35 @@ export function ticketExportRows(tickets: Ticket[], companyId: string): LoadExpo
   return tickets.map(t => ['WB Tickets', t.id, t.ticketNumber, t.companyId, t.company || t.customer,
     t.date, t.status, t.location, t.hauledTo, t.type, t.driver, t.truck, t.trailer,
     t.pickupBbls ?? (t.bbls || t.qty || null), t.dropoffBbls ?? null,
-    t.top || null, t.bottom || null, t.startTime || null, t.stopTime || null, t.hours || null, t.notes || '']);
+    t.top || null, t.bottom || null, t.startTime || null, t.stopTime || null, t.hours || null, t.notes || '',
+    t.apiNo || null, t.disposalApiNo || null, null]);
 }
 function clean(value: string | number | null): string {
   return value === null ? '' : String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
 }
 const xml = (value: string | number | null) => clean(value).replace(/&/g, '&amp;').replace(/</g, '&lt;')
   .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-export function loadsCsv(rows: LoadExportRow[]): string {
+export function loadsCsv(rows: LoadExportRow[], columns: readonly string[] = loadColumns): string {
   const cell = (value: string | number | null) => {
     let text = clean(value);
     // Spreadsheet formula injection includes formulas hidden behind whitespace.
     if (typeof value !== 'number' && /^[\s]*[=+\-@]/.test(text)) text = "'" + text;
     return '"' + text.replace(/"/g, '""') + '"';
   };
-  return [Array.from(loadColumns), ...rows].map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
+  return [Array.from(columns), ...rows].map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }
-export function loadsXml(rows: LoadExportRow[]): string {
+export function loadsXml(rows: LoadExportRow[], columns: readonly string[] = loadColumns): string {
   return '<?xml version="1.0" encoding="UTF-8"?>\n<WellBuiltLoads schemaVersion="1">' + rows.map(row =>
-    '<Load>' + loadColumns.map((column, i) => row[i] === null ? `<Field name="${xml(column)}" unavailable="true"/>`
+    '<Load>' + columns.map((column, i) => row[i] === null ? `<Field name="${xml(column)}" unavailable="true"/>`
       : `<Field name="${xml(column)}">${xml(row[i] ?? null)}</Field>`).join('') + '</Load>').join('') + '</WellBuiltLoads>';
 }
 export function loadsJson(rows: LoadExportRow[]): string {
   return JSON.stringify({schemaVersion: 1, loads: rows.map(row => Object.fromEntries(loadColumns.map((name, i) => [name, row[i] ?? null])))}, null, 2);
 }
-export function loadsXlsx(rows: LoadExportRow[]): Uint8Array {
-  const col = (i: number) => String.fromCharCode(65 + i); // 21 bounded columns.
+export function loadsXlsx(rows: LoadExportRow[], columns: readonly string[] = loadColumns): Uint8Array {
+  const col = (i: number) => {let label='';for(let n=i+1;n>0;n=Math.floor((n-1)/26))label=String.fromCharCode(65+(n-1)%26)+label;return label;};
   const sheet = '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><sheetData>' +
-    [Array.from(loadColumns), ...rows].map((row, r) => `<row r="${r + 1}">` + row.map((v, i) => {
+    [Array.from(columns), ...rows].map((row, r) => `<row r="${r + 1}">` + row.map((v, i) => {
       const ref = col(i) + (r + 1);
       return typeof v === 'number' && Number.isFinite(v) ? `<c r="${ref}"><v>${v}</v></c>`
         : `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`;

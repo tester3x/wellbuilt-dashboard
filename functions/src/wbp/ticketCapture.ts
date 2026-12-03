@@ -19,6 +19,14 @@ export interface WbpTicketCapture {
   completedAtUTC: string | null;
   notes: string;
   driverName: string;
+  destinationName?: string | null;
+  destinationId?: string | null;
+  destinationApiNumber?: string | null;
+  wellApiNumber?: string | null;
+  ticketType?: string;
+  customer?: string;
+  truck?: string;
+  trailer?: string;
 }
 
 const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -56,7 +64,21 @@ export function validateWbpCapture(input: unknown): WbpTicketCapture {
     topLevelFeet: numberOrNull(v.topLevelFeet, 'topLevelFeet'), bottomLevelFeet: numberOrNull(v.bottomLevelFeet, 'bottomLevelFeet'),
     barrelsPulled: numberOrNull(v.barrelsPulled, 'barrelsPulled'), actualPickupTimeUTC: optionalTime('actualPickupTimeUTC'),
     startedAtUTC: optionalTime('startedAtUTC'), completedAtUTC: optionalTime('completedAtUTC'),
-    notes: text(v.notes, 'notes', 8000), driverName: text(v.driverName, 'driverName')};
+    notes: text(v.notes, 'notes', 8000), driverName: text(v.driverName, 'driverName'),
+    destinationName: v.destinationName == null ? null : text(v.destinationName, 'destinationName'),
+    destinationId: v.destinationId == null ? null : text(v.destinationId, 'destinationId'),
+    destinationApiNumber: v.destinationApiNumber == null ? null : text(v.destinationApiNumber, 'destinationApiNumber', 80),
+    wellApiNumber: v.wellApiNumber == null ? null : text(v.wellApiNumber, 'wellApiNumber', 80),
+    ticketType: v.ticketType == null ? '' : text(v.ticketType, 'ticketType'),
+    customer: v.customer == null ? '' : text(v.customer, 'customer'),
+    truck: v.truck == null ? '' : text(v.truck, 'truck'), trailer: v.trailer == null ? '' : text(v.trailer, 'trailer')};
+}
+
+export function wbpLoadIdentity(companyId: string, capture: WbpTicketCapture): string {
+  return 'wbp_' + sha([companyId, capture.provider, capture.ticketId, capture.loadId]);
+}
+export function wbpCaptureRevision(capture: WbpTicketCapture): string {
+  return sha({...capture, capturedAtUTC: null});
 }
 
 export interface WbpPrincipal { companyId: string; deviceId: string; enabled: boolean }
@@ -75,9 +97,9 @@ export function planWbpCapture(input: unknown, principal: WbpPrincipal,
   crossSourcePacketIds: string[] = [], deliveryEnabled = false) {
   if (!principal.enabled || !/^[a-zA-Z0-9_-]{1,100}$/.test(principal.companyId) || !principal.deviceId) throw Error('unauthorized_device');
   const capture = validateWbpCapture(input);
-  const identity = 'wbp_' + sha([principal.companyId, capture.provider, capture.ticketId, capture.loadId]);
+  const identity = wbpLoadIdentity(principal.companyId, capture);
   // Receipt time and stage progression are not new physical pulls.
-  const revision = sha({...capture, capturedAtUTC: null});
+  const revision = wbpCaptureRevision(capture);
   const pullRevision = sha([capture.wellName, capture.topLevelFeet, capture.barrelsPulled, capture.actualPickupTimeUTC]);
   if (prior && prior.identity !== identity) throw Error('prior_identity_mismatch');
   const record: WbpLoadRecord = {identity, revision, pullRevision, capture,
@@ -101,6 +123,10 @@ export function planWbpCapture(input: unknown, principal: WbpPrincipal,
     companyId: principal.companyId, wellName: mapping!.wellName, tankLevelFeet: capture.topLevelFeet,
     bblsTaken: capture.barrelsPulled, dateTimeUTC: capture.actualPickupTimeUTC,
     source: 'wbp', wellDownIsAuthoritative: false,
+    ...(capture.destinationName ? {destinationName: capture.destinationName} : {}),
+    ...(capture.destinationId ? {destinationId: capture.destinationId} : {}),
+    ...(capture.destinationApiNumber ? {destinationApiNumber: capture.destinationApiNumber} : {}),
+    ...(capture.wellApiNumber ? {wellApiNumber: capture.wellApiNumber} : {}),
     wbpProvenance: {provider: capture.provider, ticketId: capture.ticketId, ticketNumber: capture.ticketNumber,
       loadId: capture.loadId, deviceId: principal.deviceId, revision, reportedBottomFeet: capture.bottomLevelFeet,
       haulingCompany: capture.haulingCompany, capturedAtUTC: capture.capturedAtUTC}};

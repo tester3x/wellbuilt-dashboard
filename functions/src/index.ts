@@ -402,6 +402,9 @@ interface PullPacket {
   wellName: string;
   tankLevelFeet: number;
   bblsTaken: number;
+  destinationName?: string;
+  destinationId?: string;
+  destinationApiNumber?: string;
   dateTimeUTC: string;
   dateTime?: string;
   driverName?: string;
