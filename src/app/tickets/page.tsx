@@ -217,7 +217,7 @@ function TicketsPageInner() {
         )}
 
         {authResolved && hasCapability(user, 'viewTickets', userCompany) &&
-          (hasCapability(user, 'viewDispatch', userCompany) || hasCapability(user, 'viewAdmin', userCompany)) && (
+          (hasCapability(user, 'createDispatch', userCompany) || hasCapability(user, 'manageCompany', userCompany)) && (
           <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
             <label className="text-gray-300" htmlFor="load-export-format">Export displayed results</label>
             <select id="load-export-format" value={exportFormat} onChange={e => setExportFormat(e.target.value as LoadExportFormat)}
@@ -229,7 +229,7 @@ function TicketsPageInner() {
               className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50"
               onClick={async () => {
                 if (!authResolved || !hasCapability(user, 'viewTickets', userCompany) ||
-                  !(hasCapability(user, 'viewDispatch', userCompany) || hasCapability(user, 'viewAdmin', userCompany))) return;
+                  !(hasCapability(user, 'createDispatch', userCompany) || hasCapability(user, 'manageCompany', userCompany))) return;
                 setExporting(true);
                 try { await downloadLoads(ticketExportRows(filtered, companyId || ''), exportFormat); }
                 catch (e) { setError(e instanceof Error ? e.message : 'Export failed.'); }
