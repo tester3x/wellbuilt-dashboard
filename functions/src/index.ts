@@ -1,4 +1,5 @@
 import {sharedPullPolicy,sharedPullApplies} from './sharedPullAccounting';
+export {wbpCreatePairing,wbpRevokeDevice,wbpSearchTickets,wbpTicketDevice} from './wbp/archiveService';
 import {runningPipeline} from './pipelineOperation';
 export {recordOutsideHaulerWithdrawal} from './watchdog/outsideWithdrawalTrigger';
 export { driverWellOperatingStatus, reviewWellOperatingStatus } from './security/operational/wellOperatingStatus';
