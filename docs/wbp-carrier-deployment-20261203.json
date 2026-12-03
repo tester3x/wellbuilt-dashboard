@@ -1,0 +1,19 @@
+{
+  "date": "2026-12-03T17:44:32.8633414Z",
+  "source": "f4ab3b505c7d9aae477d24a86747da12bc07c675",
+  "backendSource": "c39fb67b311579cdefae9426073c9295cbe53eb3",
+  "project": "wellbuilt-sync",
+  "hosting": "https://wellbuilt-sync.web.app",
+  "verifiedLiveArtifacts": 441,
+  "endpoints": [
+    "wbpTicketDevice",
+    "wbpSearchTickets",
+    "wbpListCarrierAccess",
+    "wbpBindCarrierAccess"
+  ],
+  "state": "ACTIVE",
+  "unauthenticatedCaptureStatus": 401,
+  "unauthenticatedFirestoreStatus": 403,
+  "ruleset": "472aae4d-a76c-4d76-8e65-6b6bf40dc08a",
+  "scope": "Printed-carrier archive only. No billing/history changes or WBM forwarding. No live customer capture test."
+}
