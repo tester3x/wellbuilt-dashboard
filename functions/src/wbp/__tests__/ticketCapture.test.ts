@@ -9,6 +9,12 @@ const mapping = {companyId: principal.companyId, sourceWellName: 'Test Well', we
 test('disabled delivery plans shadow capture without a packet', () => {
   expect(planWbpCapture(capture, principal, mapping, null).status).toBe('shadow');
 });
+test('ticket summaries can never masquerade as a verified physical pull segment', () => {
+  const p = planWbpCapture({...capture, loadId: 'ticket-summary'}, principal, mapping, null, [], true);
+  expect(p.status).toBe('review');
+  expect(p.issues).toContain('physical_pull_segment_not_verified');
+  expect(p.packet).toBeUndefined();
+});
 test('ready plan uses existing incoming queue and actual pickup, never job start', () => {
   const p = planWbpCapture(capture, principal, mapping, null, [], true);
   expect(p.status).toBe('ready');
