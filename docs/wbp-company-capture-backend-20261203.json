@@ -1,0 +1,18 @@
+{
+  "source": "eab6249a",
+  "project": "wellbuilt-sync",
+  "endpoints": [
+    "wbpTicketDevice",
+    "wbpCompanyCapturePolicy"
+  ],
+  "state": "ACTIVE",
+  "functionsHash": "0a04fff44559e03d6d6ca8df4876b910d025f06e",
+  "verifiedAtUTC": "2026-12-04T04:41:53Z",
+  "unknownCarrierPolicy": {
+    "http": 200,
+    "enabled": false
+  },
+  "unauthenticatedCompanyPolicy": 401,
+  "companySwitchesEnabled": 0,
+  "scope": "No ticket, billing, carrier-link or company-policy records changed. Live probes were read-only. Native apps not built or installed."
+}
