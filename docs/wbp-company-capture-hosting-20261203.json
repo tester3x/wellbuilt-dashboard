@@ -1,0 +1,12 @@
+{
+  "source": "260f15d470bfa6766976f1431fe4f558f2847d0b",
+  "verifiedAt": "2026-12-04T04:46:16.054Z",
+  "verifiedLiveArtifacts": 441,
+  "hosting": "https://wellbuilt-sync.web.app",
+  "backendSource": "eab6249a",
+  "clientSource": "a537ab3",
+  "state": "Dashboard and backend live; app changes committed and pushed, not built or installed",
+  "defaultEnabled": false,
+  "checks": "Full Hosting preflight passed; 441 live artifact byte matches; 43 WBP Functions tests; Android compilation/unit tests and notes policies passed; native iOS/device paper acceptance pending",
+  "scope": "No company switch enabled, no live ticket/billing records changed, no WBM forwarding, no paper sent"
+}
