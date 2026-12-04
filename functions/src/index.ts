@@ -1,4 +1,4 @@
-export {wbpCreatePairing,wbpRevokeDevice,wbpSearchTickets,wbpTicketDevice,wbpListCarrierAccess,wbpBindCarrierAccess} from './wbp/archiveService';
+export {wbpCreatePairing,wbpRevokeDevice,wbpSearchTickets,wbpTicketDevice,wbpListCarrierAccess,wbpBindCarrierAccess,wbpCompanyCapturePolicy} from './wbp/archiveService';
 import {runningPipeline} from './pipelineOperation';
 export {recordOutsideHaulerWithdrawal} from './watchdog/outsideWithdrawalTrigger';
 export { driverWellOperatingStatus, reviewWellOperatingStatus } from './security/operational/wellOperatingStatus';

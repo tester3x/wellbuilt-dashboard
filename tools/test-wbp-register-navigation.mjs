@@ -18,7 +18,7 @@ const mocks = {
   '@/lib/wbpRegister': `export const localRegisterTimeUTC=value=>value;export const registerTotals=()=>({loads:0,knownBarrels:0,missingBarrels:0,prePickup:0});export const searchRegister=async()=>[];`,
   '@/lib/wbpReconciliationExport': `export const downloadReconciliation=async()=>{};`,
   '@/lib/firebase': `export const getFirebaseFunctions=()=>({});`,
-  'firebase/functions': `export function httpsCallable(_,name){return async data=>{window.calls.push({name,data});return {data:name==='wbpListCarrierAccess'?{carriers:[{key:'a'.repeat(64),printedName:'Fixture Hauling LLC'}]}:{key:'a'.repeat(64),printedName:data.printedName}}}}`,
+  'firebase/functions': `export function httpsCallable(_,name){return async data=>{window.calls.push({name,data});return {data:name==='wbpCompanyCapturePolicy'?{enabled:data.enabled===true}:name==='wbpListCarrierAccess'?{carriers:[{key:'a'.repeat(64),printedName:'Fixture Hauling LLC'}]}:{key:'a'.repeat(64),printedName:data.printedName}}}}`,
   'next/navigation': `const params=new URLSearchParams(location.search);const router={push(){},replace(){}};export const useRouter=()=>router;export const useSearchParams=()=>params;`,
 };
 const bundle=await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import Tickets from './src/app/tickets/page';import Register from './src/app/tickets/wbp/page';createRoot(document.getElementById('root')).render(location.pathname==='/tickets/wbp/'?<Register/>:<Tickets/>);`,loader:'tsx',resolveDir:process.cwd()},
@@ -47,17 +47,26 @@ try {
   await page.getByRole('option',{name:'Fixture Hauling LLC',exact:true}).waitFor({state:'attached'});
   assert.equal(await page.getByRole('button',{name:'Create pairing code'}).count(),0);
   assert.equal(await page.getByRole('textbox',{name:'Phone or driver label'}).count(),0);
-  await page.getByText('Verified company access',{exact:true}).click();
+  const captureSwitch=page.getByRole('checkbox',{name:'Automatically save WBP tickets'});
+  await captureSwitch.waitFor(); await page.waitForFunction(()=>!document.querySelector('input[type="checkbox"]').disabled);
+  assert.equal(await captureSwitch.isChecked(),false,'Capture must default off');
+  await captureSwitch.check();
+  await page.waitForFunction(()=>window.calls.some(c=>c.name==='wbpCompanyCapturePolicy'&&c.data.enabled===true));
+  assert.equal(await captureSwitch.isChecked(),true);
+  await captureSwitch.uncheck();
+  await page.waitForFunction(()=>window.calls.some(c=>c.name==='wbpCompanyCapturePolicy'&&c.data.enabled===false));
+  await page.getByText('Verified company access' ,{exact:true}).click();
   const link=page.getByRole('button',{name:'Link verified carrier access'});
   await page.getByRole('textbox',{name:'Verified printed carrier name'}).fill('Fixture Hauling LLC');
   assert.equal(await link.isDisabled(),true);
-  await page.getByRole('checkbox').check();await link.click();
+  await page.getByRole('checkbox',{name:'I verified this company account is authorized for that carrier.'}).check();await link.click();
   await page.waitForFunction(()=>window.calls.some(c=>c.name==='wbpBindCarrierAccess'));
   assert.deepEqual(await page.evaluate(()=>window.calls.find(c=>c.name==='wbpBindCarrierAccess')),{name:'wbpBindCarrierAccess',data:{companyId:'fixture-hauler',printedName:'Fixture Hauling LLC',authorizationVerified:true}});
   await page.goto(base+'/tickets/wbp/?company=none');
   await page.getByRole('status').filter({hasText:'Choose a hauling company using Company in the header'}).waitFor();
-  await page.getByText('Verified company access',{exact:true}).click();
-  await page.getByRole('textbox',{name:'Verified printed carrier name'}).fill('Fixture Hauling LLC');await page.getByRole('checkbox').check();
+  assert.equal(await page.getByRole('checkbox',{name:'Automatically save WBP tickets'}).isDisabled(),true);
+  await page.getByText('Verified company access' ,{exact:true}).click();
+  await page.getByRole('textbox',{name:'Verified printed carrier name'}).fill('Fixture Hauling LLC');await page.getByRole('checkbox',{name:'I verified this company account is authorized for that carrier.'}).check();
   assert.equal(await page.getByRole('button',{name:'Link verified carrier access'}).isDisabled(),true);
   assert.deepEqual(await page.evaluate(()=>window.calls),[]);
   await page.goto(base+'/tickets/wbp/?mode=staff');

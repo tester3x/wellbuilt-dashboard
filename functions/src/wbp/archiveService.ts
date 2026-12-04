@@ -133,6 +133,48 @@ export async function registerWbpCaptureDevice(input: any) {
   });
 }
 
+/** A public yes/no policy lookup discloses no tickets, company account ID or credentials. */
+export async function wbpCarrierPolicy(input: any) {
+  active();
+  const key = input?.carrierKey;
+  if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) throw new https.HttpsError('invalid-argument', 'Invalid carrier key.');
+  const db = admin.firestore(), grant = (await db.collection('wbp_carrier_access').doc(key).get()).data();
+  let enabled = false, enabledAtUTC: string | null = null;
+  if (process.env.WBP_CARRIER_CAPTURE_ENABLED === 'true' && grant && verifiedCarrierAccess(grant, grant.companyId)) {
+    const [companyRecord, policy] = await Promise.all([
+      db.collection('companies').doc(grant.companyId).get(), db.collection('wbp_company_capture').doc(grant.companyId).get()]);
+    enabled = companyRecord.exists && companyRecord.data()?.status !== 'inactive' && policy.data()?.enabled === true;
+    if (enabled && typeof policy.data()?.enabledAtUTC === 'string' && Number.isFinite(Date.parse(policy.data()?.enabledAtUTC))) enabledAtUTC = policy.data()?.enabledAtUTC;
+    enabled = enabled && enabledAtUTC !== null;
+  }
+  return {carrierKey: key, enabled, enabledAtUTC, checkedAtUTC: new Date().toISOString(), maxAgeSeconds: 86400};
+}
+async function capturePolicyActor(request: Request) {
+  const companyId = company(request.data?.companyId), uid = request.auth?.uid;
+  if (!uid) throw new https.HttpsError('unauthenticated', 'Sign in required.');
+  if (request.auth?.token.wellbuiltAdmin === true) return authorizeWbpArchive(request, true);
+  const actor = await requireTrustedCompanyCapability(uid, 'manageCompany');
+  if (actor.companyId !== companyId) throw new https.HttpsError('permission-denied', 'Wrong company.');
+  const record = await admin.firestore().collection('companies').doc(companyId).get();
+  if (!record.exists || record.data()?.status === 'inactive') throw new https.HttpsError('permission-denied', 'Company unavailable.');
+  return actor;
+}
+export async function companyWbpCapturePolicy(request: Request) {
+  active(); const actor = await capturePolicyActor(request), db = admin.firestore();
+  const ref = db.collection('wbp_company_capture').doc(actor.companyId);
+  if (request.data?.enabled !== undefined && typeof request.data.enabled !== 'boolean')
+    throw new https.HttpsError('invalid-argument', 'Invalid switch value.');
+  return db.runTransaction(async tx => {
+    const prior = (await tx.get(ref)).data();
+    if (request.data?.enabled === undefined) return {enabled: prior?.enabled === true};
+    const enabled = request.data.enabled;
+    const now = new Date().toISOString();
+    tx.set(ref, {enabled, enabledAtUTC: enabled ? (prior?.enabled === true ? prior.enabledAtUTC : now) : null,
+      updatedAtUTC: now, updatedBy: actor.uid});
+    return {enabled};
+  });
+}
+
 export async function acceptWbpCarrierCapture(input: unknown, authorization: unknown) {
   active();
   if (process.env.WBP_CARRIER_CAPTURE_ENABLED !== 'true') throw new https.HttpsError('failed-precondition', 'Carrier capture is not enabled yet.');
@@ -143,6 +185,14 @@ export async function acceptWbpCarrierCapture(input: unknown, authorization: unk
     if (!device?.enabled || typeof device.credentialHash !== 'string' || device.credentialHash.length !== credential.credentialHash.length ||
       !timingSafeEqual(Buffer.from(device.credentialHash), Buffer.from(credential.credentialHash)))
       throw new https.HttpsError('unauthenticated', 'Installation credential unavailable.');
+    // Enforce company consent transactionally, including requests from older app versions.
+    const grant = (await tx.get(db.collection('wbp_carrier_access').doc(carrier.key))).data();
+    if (!grant || !verifiedCarrierAccess(grant, grant.companyId)) throw new https.HttpsError('permission-denied', 'Company capture is off.');
+    const companyRecord = (await tx.get(db.collection('companies').doc(grant.companyId))).data();
+    const policy = (await tx.get(db.collection('wbp_company_capture').doc(grant.companyId))).data();
+    if (!companyRecord || companyRecord.status === 'inactive' || policy?.enabled !== true ||
+        typeof policy.enabledAtUTC !== 'string' || !Number.isFinite(Date.parse(policy.enabledAtUTC)) || Date.parse(capture.capturedAtUTC) < Date.parse(policy.enabledAtUTC))
+      throw new https.HttpsError('permission-denied', 'Company capture is off for this capture.');
     const identity = wbpLoadIdentity(carrier.key, capture), revision = wbpCaptureRevision(capture);
     const group = db.collection('wbp_archive_carriers').doc(carrier.key), rowRef = group.collection('loads').doc(identity);
     const revisionRef = rowRef.collection('revisions').doc(revision);
@@ -196,6 +246,8 @@ export async function acceptWbpCapture(input: unknown, authorization: unknown) {
     const companyId = company(device.companyId);
     const companyRecord = (await tx.get(db.collection('companies').doc(companyId))).data();
     if (!companyRecord || companyRecord.status === 'inactive') throw new https.HttpsError('permission-denied', 'Company unavailable.');
+    const policy = (await tx.get(db.collection('wbp_company_capture').doc(companyId))).data();
+    if (policy?.enabled !== true) throw new https.HttpsError('permission-denied', 'Company capture is off.');
     const identity = wbpLoadIdentity(companyId, capture), revision = wbpCaptureRevision(capture);
     const rowRef = root(companyId).collection('loads').doc(identity);
     const revisionRef = rowRef.collection('revisions').doc(revision);
@@ -243,6 +295,7 @@ const options = {region: 'us-central1', timeoutSeconds: 30, memory: '256MiB' as 
 export const wbpCreatePairing = https.onCall(options, createWbpPairing);
 export const wbpRevokeDevice = https.onCall(options, revokeWbpDevice);
 export const wbpSearchTickets = https.onCall(options, searchWbpArchive);
+export const wbpCompanyCapturePolicy = https.onCall(options, companyWbpCapturePolicy);
 export const wbpListCarrierAccess = https.onCall(options, listWbpCarrierAccess);
 export const wbpBindCarrierAccess = https.onCall(options, bindWbpCarrierAccess);
 export const wbpTicketDevice = https.onRequest({...options, cors: false}, async (req, res) => {
@@ -253,6 +306,7 @@ export const wbpTicketDevice = https.onRequest({...options, cors: false}, async 
     if (['capture', 'carrierCapture'].includes(req.body?.action) && (typeof deliveryId !== 'string' || !/^[a-f0-9]{64}$/.test(deliveryId)))
       throw new https.HttpsError('invalid-argument', 'Invalid delivery identity.');
     const result = req.body?.action === 'pair' ? await exchangeWbpPairing(req.body)
+      : req.body?.action === 'policy' ? await wbpCarrierPolicy(req.body)
       : req.body?.action === 'register' ? await registerWbpCaptureDevice(req.body)
       : req.body?.action === 'carrierCapture' ? await acceptWbpCarrierCapture(req.body.capture, req.get('authorization'))
       : req.body?.action === 'capture' ? await acceptWbpCapture(req.body.capture, req.get('authorization'))

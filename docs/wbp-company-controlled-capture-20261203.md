@@ -1,0 +1,9 @@
+# Company-controlled WBP capture - December 3, 2026
+
+Mike approved dashboard-only capture control: off by default; no driver login, codes, registration controls or capture prompts; printing never waits.
+
+Company managers with trusted server manageCompany authority (or verified platform admins) can read/change wbp_company_capture/<companyId>. Exact verified carrier access remains a separate onboarding prerequisite. Policy reads expose only the submitted carrier hash, enabled flag, enabled time, check time and cache lifetime; no ticket data, company account ID or read credentials. Both carrier and legacy upload endpoints enforce company-off. Carrier capture admission checks the current authorization in the same transaction as archive writes, preserving printed-carrier-unverified provenance.
+
+Native clients check policy outside the printing executor; only after a confirmed grant do they create a write-only installation identity and enqueue captures. Policy lookup failure does not affect paper. A previous affirmative decision can be used offline for at most 24 hours; no previous decision means no capture. Known off stops local capture on refresh and the server refuses admission immediately. Re-enabling begins a new capture window; old queued data is retained rather than silently replayed into it. Existing queued data and original records are never deleted by the switch. Already committed requests cannot be recalled.
+
+Validation: 43 WBP Functions tests, Functions TypeScript compilation, dashboard TypeScript check and Playwright dashboard switch/navigation fixture passed. WBP Android compilation/unit checks and note policies passed. Native iOS compilation and real-device/paper checks are pending; no new cloud build approved for this task. Rollout receipts are separate from this source design note.

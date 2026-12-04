@@ -24,11 +24,11 @@ export function WbpCarrierAccountAccess({companyId, platformAdmin, onSelect}: {
   },[companyId,refresh,onSelect]);
   const carriers=result&&result.companyId===companyId?result.carriers:[];
   return <section className="space-y-3 rounded-xl border border-gray-700 p-4">
-    <p>Drivers only turn on <strong>Save tickets to WellBuilt</strong> in WBP. Carrier names come from the ticket; no account, company picker or code is needed.</p>
+    <p>Company administrators control automatic capture above. Carrier names come from the ticket; drivers have nothing to set up.</p>
     <label className="block">Ticket source<select aria-label="Ticket carrier group" disabled={busy} value={selected&&selected.companyId===companyId?selected.key:''} className="ml-3 rounded bg-gray-800 p-2" onChange={e=>{
       if(!companyId)return;setSelected({companyId,key:e.target.value});onSelect(companyId,e.target.value||undefined);
     }}><option value="">Earlier paired captures</option>{carriers.map(c=><option key={c.key} value={c.key}>{c.printedName}</option>)}</select></label>
-    {!busy&&!carriers.length&&!error&&<p className="text-sm text-gray-400">No carrier groups are linked to this account yet. Driver capture still works; unclaimed groups stay private.</p>}
+    {!busy&&!carriers.length&&!error&&<p className="text-sm text-gray-400">No carrier groups are linked to this account yet. Automatic capture remains off until verified carrier access is linked and the company switch is on.</p>}
     {error&&<p role="alert" className="text-amber-300">{error}</p>}
     {platformAdmin&&<details><summary className="cursor-pointer text-amber-300">Verified company access</summary>
       <p className="my-2 text-sm text-gray-400">For company onboarding only. Link the exact printed carrier name after verifying this account is authorized to access its tickets. Names alone never grant access; no tickets are moved or merged.</p>

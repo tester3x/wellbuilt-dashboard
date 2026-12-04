@@ -37,7 +37,7 @@ jest.mock('../../security/trustedStaffAuthority',()=>({requireTrustedCompanyCapa
   if(uid!=='trusted-test')throw Error('denied');return {uid,companyId:'test-company'};
 }}));
 import {acceptWbpCapture,authorizeWbpArchive,createWbpPairing,exchangeWbpPairing,wbpTicketDevice,
-  registerWbpCaptureDevice,acceptWbpCarrierCapture,bindWbpCarrierAccess,listWbpCarrierAccess,searchWbpArchive} from '../archiveService';
+  registerWbpCaptureDevice,acceptWbpCarrierCapture,wbpCarrierPolicy,companyWbpCapturePolicy,bindWbpCarrierAccess,listWbpCarrierAccess,searchWbpArchive} from '../archiveService';
 import {carrierIdentity} from '../carrierIdentity';
 const deviceId='12345678-1234-1234-1234-123456789abc', secret='0'.repeat(64);
 const authorization='Bearer '+deviceId+'.'+secret;
@@ -47,6 +47,13 @@ const capture={schemaVersion:1,provider:'patchcmd',ticketId:'22345678-1234-1234-
 beforeEach(()=>{mockStore.clear();mockTransactions=Promise.resolve();process.env.WBP_REGISTER_ENABLED='true';
   jest.useFakeTimers().setSystemTime(new Date('2026-12-03T09:00:00Z'));
   mockStore.set('companies/test-company',{status:'active'});
+  // Explicit test-company opt-in; absence of this record is tested separately below.
+  mockStore.set('wbp_company_capture/test-company',{enabled:true,enabledAtUTC:'2026-12-03T06:00:00.000Z'});
+  for (const printedName of ['Test Hauler','Brand New Hauler LLC','Test Hauler LLC']) {
+    mockStore.set('wbp_carrier_access/'+carrierIdentity(printedName).key,
+      {companyId:'test-company',printedName,verified:true,enabled:true});
+  }
+
   mockStore.set('wbp_devices/'+deviceId,{enabled:true,companyId:'test-company',enrolledAtUTC:'2026-12-03T06:00:00Z',
     credentialHash:createHash('sha256').update('wbp-device/v1/'+secret).digest('hex')});});
 afterEach(()=>{delete process.env.WBP_REGISTER_ENABLED;delete process.env.WBP_CARRIER_CAPTURE_ENABLED;jest.useRealTimers();});
@@ -87,11 +94,12 @@ test('changed printed carriers form separate groups; no alias is guessed or comp
   const first=await acceptWbpCarrierCapture(capture,anonBearer);
   const second=await acceptWbpCarrierCapture({...capture,haulingCompany:'Test Hauler LLC'},anonBearer);
   expect(first.carrierKey).not.toBe(second.carrierKey);
-  expect([...mockStore.keys()].some(k=>k.startsWith('wbp_carrier_access/'))).toBe(false);
+  expect(mockStore.get('wbp_carrier_access/'+first.carrierKey).verified).toBe(true);
 });
 test('printed name and staff role cannot claim private groups; verified platform grant is required',async()=>{
   process.env.WBP_CARRIER_CAPTURE_ENABLED='true';await registerWbpCaptureDevice(anonymous);await acceptWbpCarrierCapture(capture,anonBearer);
   const key=carrierIdentity(capture.haulingCompany).key;
+  mockStore.delete('wbp_carrier_access/'+key);
   const staff={auth:{uid:'trusted-test',token:{}},data:{companyId:'test-company',printedName:capture.haulingCompany,authorizationVerified:true}};
   await expect(bindWbpCarrierAccess(staff)).rejects.toMatchObject({code:'permission-denied'});
   const filter={startUTC:'2026-12-03T00:00:00Z',endUTC:'2026-12-04T00:00:00Z',timeZone:'UTC',timeBasis:'startedAtUTC',well:'',destination:'',search:''};
@@ -100,7 +108,7 @@ test('printed name and staff role cannot claim private groups; verified platform
   const root={...staff,auth:{uid:'platform-test',token:{wellbuiltAdmin:true}}};
   await expect(bindWbpCarrierAccess({...root,data:{...root.data,authorizationVerified:false}})).rejects.toMatchObject({code:'invalid-argument'});
   await bindWbpCarrierAccess(root);
-  expect((await listWbpCarrierAccess(staff)).carriers).toEqual([{key,printedName:capture.haulingCompany}]);
+  expect((await listWbpCarrierAccess(staff)).carriers).toContainEqual({key,printedName:capture.haulingCompany});
   const result=await searchWbpArchive({...staff,data:{companyId:'test-company',carrierKey:key,filter}});
   expect(result.rows).toHaveLength(1);expect(result.rows[0].companyId).toBe('test-company');
   mockStore.set('companies/other-company',{status:'active'});
@@ -157,4 +165,45 @@ test('pairing is single-use, retry-safe for the same device, and stores only cre
   await expect(exchangeWbpPairing({...input,deviceId:'42345678-1234-1234-1234-123456789abc'})).rejects.toMatchObject({code:'permission-denied'});
   expect(JSON.stringify([...mockStore.values()])).not.toContain(deviceSecret);
   expect(JSON.stringify([...mockStore.values()])).not.toContain(pair.code);
+});
+
+
+test('company capture is off by default; lookup is minimal and cannot claim account access',async()=>{
+  process.env.WBP_CARRIER_CAPTURE_ENABLED='true';
+  mockStore.delete('wbp_company_capture/test-company');
+  const key=carrierIdentity(capture.haulingCompany).key;
+  const policy=await wbpCarrierPolicy({carrierKey:key});
+  expect(policy.enabled).toBe(false);expect(policy).not.toHaveProperty('companyId');
+  await registerWbpCaptureDevice(anonymous);
+  await expect(acceptWbpCarrierCapture(capture,anonBearer)).rejects.toMatchObject({code:'permission-denied'});
+  expect([...mockStore.keys()].some(k=>k.includes('/loads/'))).toBe(false);
+});
+test('company switch validates authority, scope and input; off immediately denies older uploads',async()=>{
+  process.env.WBP_CARRIER_CAPTURE_ENABLED='true';
+  const admin={auth:{uid:'trusted-test',token:{}},data:{companyId:'test-company',enabled:false}};
+  await expect(companyWbpCapturePolicy({...admin,auth:null})).rejects.toMatchObject({code:'unauthenticated'});
+  await expect(companyWbpCapturePolicy({...admin,data:{companyId:'other-company',enabled:true}})).rejects.toMatchObject({code:'permission-denied'});
+  await expect(companyWbpCapturePolicy({...admin,data:{companyId:'test-company',enabled:'true'}})).rejects.toMatchObject({code:'invalid-argument'});
+  await companyWbpCapturePolicy(admin);
+  expect((await wbpCarrierPolicy({carrierKey:carrierIdentity(capture.haulingCompany).key})).enabled).toBe(false);
+  await registerWbpCaptureDevice(anonymous);
+  await expect(acceptWbpCarrierCapture(capture,anonBearer)).rejects.toMatchObject({code:'permission-denied'});
+  await expect(acceptWbpCapture(capture,authorization)).rejects.toMatchObject({code:'permission-denied'});
+  await companyWbpCapturePolicy({...admin,data:{companyId:'test-company',enabled:true}});
+  expect((await wbpCarrierPolicy({carrierKey:carrierIdentity(capture.haulingCompany).key})).enabled).toBe(true);
+  await expect(acceptWbpCarrierCapture(capture,anonBearer)).rejects.toMatchObject({code:'permission-denied'});
+  const current={...capture,capturedAtUTC:'2026-12-03T09:00:00Z'};
+  expect((await acceptWbpCarrierCapture(current,anonBearer)).status).toBe('recorded');
+  mockStore.set('companies/test-company',{status:'inactive'});
+  expect((await wbpCarrierPolicy({carrierKey:carrierIdentity(capture.haulingCompany).key})).enabled).toBe(false);
+});
+
+test('unlinked, disabled or inactive carriers never receive an automatic capture grant',async()=>{
+  process.env.WBP_CARRIER_CAPTURE_ENABLED='true';
+  const key=carrierIdentity('Unlinked Hauler').key;
+  expect((await wbpCarrierPolicy({carrierKey:key})).enabled).toBe(false);
+  const linked=carrierIdentity(capture.haulingCompany).key;
+  mockStore.set('wbp_carrier_access/'+linked,{companyId:'test-company',verified:true,enabled:false});
+  expect((await wbpCarrierPolicy({carrierKey:linked})).enabled).toBe(false);
+  await expect(companyWbpCapturePolicy({auth:{uid:'untrusted',token:{}},data:{companyId:'test-company',enabled:true}})).rejects.toThrow();
 });

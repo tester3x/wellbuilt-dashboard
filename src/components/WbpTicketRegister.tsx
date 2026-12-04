@@ -8,6 +8,7 @@ import {type LoadExportFormat} from '@/lib/loadExports';
 import {downloadReconciliation} from '@/lib/wbpReconciliationExport';
 import {localRegisterTimeUTC, registerTotals, searchRegister, type ArchiveRow, type TimeBasis, type ArchiveFilter} from '@/lib/wbpRegister';
 import {loadCompanyById} from '@/lib/companySettings';
+import {WbpCompanyCaptureSwitch} from './WbpCompanyCaptureSwitch';
 import {WbpCarrierAccountAccess} from './WbpCarrierAccountAccess';
 
 export function WbpTicketRegister() {
@@ -47,6 +48,8 @@ export function WbpTicketRegister() {
     <p role="status" className="rounded-lg border border-gray-700 p-3">{companySelected
       ? <>Hauling company account: <strong>{companyLabel?.id === companyId ? companyLabel.name : companyId}</strong>. Only carrier groups authorized for this account can be searched.</>
       : 'Choose a hauling company using Company in the header to search its authorized ticket groups. Drivers do not need this dashboard.'}</p>
+    {(isPlatformAdmin(user) || hasCapability(user, 'manageCompany', userCompany)) &&
+      <WbpCompanyCaptureSwitch companyId={companySelected ? companyId : undefined}/>}
     <WbpCarrierAccountAccess companyId={companySelected?companyId:undefined} platformAdmin={isPlatformAdmin(user)} onSelect={selectCarrier}/>
     <form className="grid gap-4 rounded-xl border border-gray-700 bg-gray-800 p-5 sm:grid-cols-2 lg:grid-cols-3" onSubmit={async event => {
       event.preventDefault(); if (!companyId || companyId === '__no_company_access__') {setError('Select a company first.'); return;}
