@@ -1,3 +1,4 @@
+import { protectCorrectionPhotoAssociations } from './correctionPhotoHandling';
 /**
  * Secure invoice/ticket/dispatch mutations for field apps.
  * Prefer these over open Firestore client writes after enforcement.
@@ -93,6 +94,7 @@ export const upsertDriverInvoice = httpsV2.onCall(
           throw new httpsV2.HttpsError('failed-precondition', 'Cannot reopen terminal invoice');
         }
       }
+      Object.assign(inv, protectCorrectionPhotoAssociations(prev, inv));
       const merged = data.merge === false ? { ...inv } : { ...prev, ...inv };
       if (['closed', 'complete', 'completed'].includes(String(merged.status || '').toLowerCase()) && merged.dispatchId) {
         const dispatch = await tx.get(admin.firestore().collection('dispatches').doc(String(merged.dispatchId)));

@@ -1,0 +1,5 @@
+# WBT correction photo association protection — December 3, 2026
+
+Scoped backend dependency of Mike's WBT split field repairs: upsertDriverInvoice must honor the stored pickupLocationCorrections detachedPhotoRefs journal. Late photo upload or stale close payloads enrich detachedPhotos with durable metadata, not reattach those images to the corrected ticket. Normal/new photos, other split invoices and storage originals are untouched. Existing driver/company/custody/terminal protections execute before this merge. No client-provided journal replaces the stored authority on this endpoint.
+
+The pure correctionPhotoHandling implementation is byte-identical to WB T's functions/src/correctionPhotoHandling.ts. Tests execute the actual upsert callable against fake transactions, including foreign-owner denial; original audit and independent arrays remain unchanged. Functions TypeScript passes. Deploy only dashboard:upsertDriverInvoice; no Hosting/rules/other function change. No live split record is used by tests or manually modified.
