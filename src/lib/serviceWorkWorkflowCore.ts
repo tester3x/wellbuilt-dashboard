@@ -64,6 +64,7 @@ export interface ExecuteServiceWorkInput {
   ndicWellName: string;
   operator?: string;
   serviceType: string;
+  requestedDrivers?: number;
   waterTemperature?: 'hot' | 'cold';
   packageId?: string;
   dropoff?: string;
@@ -216,6 +217,7 @@ export async function executeServiceWorkWorkflow(
     ndicWellName,
     operator,
     serviceType,
+    requestedDrivers,
     packageId,
     dropoff,
     splitABbls,
@@ -240,6 +242,9 @@ export async function executeServiceWorkWorkflow(
   if (!wellName.trim()) throw new Error('well_name_required');
   if (!serviceType.trim()) throw new Error('service_type_required');
   if (selectedDrivers.length === 0) throw new Error('no_drivers_selected');
+  if (requestedDrivers !== undefined && (!Number.isSafeInteger(requestedDrivers) || requestedDrivers < 1 || requestedDrivers > 100)) {
+    throw new Error('invalid_requested_drivers');
+  }
   if (isSplitTicket && !dropoff?.trim()) throw new Error('split_dropoff_required');
   const plans: SplitLoadPlanInput[] = isSplitTicket
     ? [{ id: 'base', wellName, ndicWellName, pickupBbls: splitABbls, loadCount: splitLoadCount,
@@ -317,6 +322,7 @@ export async function executeServiceWorkWorkflow(
           assignedBy: userEmail || assignedBy || 'dashboard',
           ...(projectId ? { projectId } : {}),
           ...(workflow.serviceGroupId ? { serviceGroupId: workflow.serviceGroupId } : {}),
+          ...(requestedDrivers !== undefined ? { requestedDrivers } : {}),
           ...(assignedDrivers ? { assignedDrivers } : {}),
           ...(isHeavyWater ? { isHeavyWater: true } : {}),
           ...(familyId ? { splitGroupId: familyId, splitSequence: 1, splitTotal } : {}),

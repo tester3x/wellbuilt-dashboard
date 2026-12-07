@@ -165,6 +165,7 @@ interface DispatchJob {
   loadCount?: number;  // Number of loads for this well (default 1)
   loadsCompleted?: number;  // How many loads finished so far
   serviceGroupId?: string;  // Links multi-driver service work dispatches
+  requestedDrivers?: number; // Advisory staffing target; not a cap
   staffBatchId?: string;  // One intentional multi-well assignment action
   assignedDrivers?: string[];  // Crew list for multi-driver service work (denormalized)
   // Load transfer fields
@@ -614,6 +615,8 @@ function DispatchPageInner() {
   const [swOnsiteByInputKey, setSwOnsiteByInputKey] = useState(0);
   const [swKeyboardDateInput, setSwKeyboardDateInput] = useState(false);
   const [swNotes, setSwNotes] = useState('');
+  const [swRequestedDrivers, setSwRequestedDrivers] = useState('');
+  const [pastedSwJobRequest, setPastedSwJobRequest] = useState('');
   const [swDriverHashes, setSwDriverHashes] = useState<Set<string>>(new Set());
   const [swSubmitting, setSwSubmitting] = useState(false);
   const [swWorkflow, setSwWorkflow] = useState<ServiceWorkWorkflowState>(() => createServiceWorkWorkflow());
@@ -692,6 +695,7 @@ function DispatchPageInner() {
   // Edit dispatch modal state (shared for PW + SW)
   const [editSwJob, setEditSwJob] = useState<DispatchJob | null>(null);
   const [editSwNotes, setEditSwNotes] = useState('');
+  const [editSwRequestedDrivers, setEditSwRequestedDrivers] = useState('');
   const [editSwWellName, setEditSwWellName] = useState('');
   const [editSwAddDriverHashes, setEditSwAddDriverHashes] = useState<Set<string>>(new Set());
   const [editSwSaving, setEditSwSaving] = useState(false);
@@ -783,6 +787,16 @@ function DispatchPageInner() {
     disposals: allDisposals.map(row => row.well_name),
     operators: allOperators.map(row => row.name),
   }), [pastedJobRequest, allOperatorWells, allDisposals, allOperators]);
+  function applySwJobRequestSuggestions() {
+    if (!pastedSwJobRequest.trim() || pastedSwJobRequest.length > 4000) return;
+    if (swRequestSuggestions.pickup && !swSplitTicket) setSwWellName(previous => fillEmptyDraftField(previous, swRequestSuggestions.pickup));
+    if (swRequestSuggestions.disposal) setSwDropoff(previous => fillEmptyDraftField(previous, swRequestSuggestions.disposal));
+    if (swRequestSuggestions.operator) setBuilderOperator(previous => fillEmptyDraftField(previous, swRequestSuggestions.operator));
+    if (swRequestSuggestions.serviceType) setSwServiceType(previous => fillEmptyDraftField(previous, swRequestSuggestions.serviceType));
+    if (swRequestSuggestions.onsiteBy) setSwOnsiteBy(previous => fillEmptyDraftField(previous, swRequestSuggestions.onsiteBy));
+    if (swRequestSuggestions.requestedDrivers != null) setSwRequestedDrivers(previous => fillEmptyDraftField(previous, swRequestSuggestions.requestedDrivers));
+    setMessage('Service Work suggestions applied to empty fields. Review pickup, drop-off, crew and load details before dispatching.');
+  }
 
   function applyJobRequestSuggestions() {
     if (!pastedJobRequest.trim() || pastedJobRequest.length > 4000 || editingProject) return;
@@ -871,6 +885,12 @@ function DispatchPageInner() {
   // Dynamic service types from job packages (falls back to hardcoded)
   const FALLBACK_SERVICE_TYPES = ['Hot Shot', 'Equipment Delivery', 'Tank Cleanout', 'Flowback', 'Frac Water', 'Fresh Water Tank Refill', 'Rig Move', 'Other'];
   const [dynamicServiceTypes, setDynamicServiceTypes] = useState<string[]>(FALLBACK_SERVICE_TYPES);
+  const swRequestSuggestions = useMemo(() => parseJobRequest(pastedSwJobRequest, {
+    wells: allOperatorWells.map(row => row.well_name),
+    disposals: allDisposals.map(row => row.well_name),
+    operators: allOperators.map(row => row.name),
+    serviceTypes: dynamicServiceTypes,
+  }), [pastedSwJobRequest, allOperatorWells, allDisposals, allOperators, dynamicServiceTypes]);
   // Map job type label → packageId (for stamping dispatch docs)
   const [jobTypeToPackageId, setJobTypeToPackageId] = useState<Record<string, string>>({});
 
@@ -1999,6 +2019,10 @@ function DispatchPageInner() {
 
   async function submitServiceWork() {
     if (!swWellName.trim() || !swServiceType.trim() || swDriverHashes.size === 0) return;
+    const requestedDrivers = swRequestedDrivers.trim() ? Number(swRequestedDrivers) : undefined;
+    if (requestedDrivers !== undefined && (!Number.isSafeInteger(requestedDrivers) || requestedDrivers < 1 || requestedDrivers > 100)) {
+      setSwError('Enter a requested driver count from 1 to 100, or leave it blank. This is a target, not a cap.'); return;
+    }
     if (swServiceType === 'Fresh Water Tank Refill' && swSplitTicket) {
       setSwError('Fresh water tank refills are single-load jobs. Turn off Split Ticket.');
       return;
@@ -2057,6 +2081,7 @@ function DispatchPageInner() {
         });
         setMessage(`Hot Oiler service job dispatched to Antig: ${bbls} BBL from ${swWellName.trim()} to ${swDropoff.trim()}.`);
         setSwWellName(''); setSwDropoff(''); setSwServiceType(''); setSwHotWater(false); setSwNotes('');
+        setSwRequestedDrivers(''); setPastedSwJobRequest('');
         setSwDriverHashes(new Set());
         setWorkspaceTab('jobs');
         return;
@@ -2092,6 +2117,7 @@ function DispatchPageInner() {
         ndicWellName: swNdicName,
         operator: linkedOperator || builderOperator,
         serviceType: trimmedServiceType,
+        requestedDrivers,
         ...freshWaterFields(trimmedServiceType, swCanChooseHotWater && swHotWater ? 'hot' : 'cold'),
         packageId: swPackageId,
         customJobTypes: customJobTypesList,
@@ -2163,6 +2189,7 @@ function DispatchPageInner() {
           setSwOnsiteByDraft(false);
           setSwOnsiteByInputKey(key => key + 1);
           setSwNotes('');
+          setSwRequestedDrivers(''); setPastedSwJobRequest('');
           setSwDriverHashes(new Set());
           setSwSplitTicket(false);
           setSwHeavyWater(false);
@@ -2896,6 +2923,7 @@ function DispatchPageInner() {
   function openEditSwModal(job: DispatchJob) {
     setEditSwJob(job);
     setEditSwNotes(job.notes || '');
+    setEditSwRequestedDrivers(job.requestedDrivers == null ? '' : String(job.requestedDrivers));
     setEditSwWellName(job.ndicWellName || job.wellName || '');
     setEditSwAddDriverHashes(new Set());
     // PW-specific
@@ -2917,9 +2945,13 @@ function DispatchPageInner() {
     if (editSwJob.serviceGroupId) {
       return dispatches.filter(d => d.serviceGroupId === editSwJob.serviceGroupId);
     }
+    if (editSwJob.splitGroupId) {
+      return dispatches.filter(d => d.splitGroupId === editSwJob.splitGroupId);
+    }
     // Solo service work — just this one
     return [editSwJob];
   }, [editSwJob, dispatches]);
+  const editSwCrewCount = new Set(editSwGroupJobs.map(job => job.driverId || job.driverHash)).size;
 
   // Drivers already assigned to this service group
   const editSwAssignedDriverHashes = useMemo(() => {
@@ -2928,6 +2960,14 @@ function DispatchPageInner() {
 
   async function saveEditServiceWork() {
     if (!editSwJob) return;
+    const requestedDrivers = editSwRequestedDrivers.trim() ? Number(editSwRequestedDrivers) : undefined;
+    if (editSwJob.jobType === 'service' && requestedDrivers !== undefined
+      && (!Number.isSafeInteger(requestedDrivers) || requestedDrivers < 1 || requestedDrivers > 100)) {
+      setMessage('Error: Requested drivers must be a whole number from 1 to 100.'); return;
+    }
+    if (editSwJob.jobType === 'service' && requestedDrivers === undefined && editSwJob.requestedDrivers != null) {
+      setMessage('Error: Enter a new requested count; clearing an existing target is not supported here.'); return;
+    }
     setEditSwSaving(true);
     try {
       const firestore = getFirestoreDb();
@@ -2966,6 +3006,9 @@ function DispatchPageInner() {
         }
         if (editSwOnsiteBy !== (editSwJob.onsiteBy || '')) {
           swUpdates.onsiteBy = editSwOnsiteBy || null;
+        }
+        if (requestedDrivers !== undefined && editSwGroupJobs.some(job => job.requestedDrivers !== requestedDrivers)) {
+          swUpdates.requestedDrivers = requestedDrivers;
         }
         if (Object.keys(swUpdates).length > 0) {
           // Update all jobs in the service group
@@ -3024,6 +3067,7 @@ function DispatchPageInner() {
             assignedBy: user?.email || 'dashboard',
             ...(editSwJob.projectId ? { projectId: editSwJob.projectId } : {}),
             serviceGroupId,
+            ...(requestedDrivers !== undefined ? { requestedDrivers } : {}),
             assignedDrivers: allDrivers,
           };
           return staffCreateDispatch(job, {
@@ -3276,6 +3320,7 @@ function DispatchPageInner() {
               ...(source.route ? { route: source.route } : {}),
               ...(source.projectId ? { projectId: source.projectId } : {}),
               ...(source.serviceGroupId ? { serviceGroupId: source.serviceGroupId } : {}),
+              ...(source.requestedDrivers != null ? { requestedDrivers: source.requestedDrivers } : {}),
               ...(source.bbls != null ? { bbls: source.bbls } : {}),
               ...(source.onsiteBy ? { onsiteBy: source.onsiteBy } : {}),
               ...(source.notes ? { notes: source.notes } : {}),
@@ -3603,6 +3648,34 @@ function DispatchPageInner() {
               {builderTab === 'sw' && (
                 <div data-sw-builder className="flex flex-col flex-shrink-0">
                   <div className="text-purple-400 text-xs font-medium uppercase tracking-wider mb-2">Dispatch Service Work</div>
+                  <section className="mb-3 rounded border border-purple-700/60 bg-purple-950/20 p-3" aria-label="Paste Service Work request">
+                    <label htmlFor="paste-sw-request" className="block text-sm font-semibold text-purple-100">Paste job request</label>
+                    <p className="mt-1 text-xs text-gray-300">Review local suggestions, then dispatch manually. Pasted text stays visible until the job is sent or cleared.</p>
+                    <textarea id="paste-sw-request" value={pastedSwJobRequest} onChange={event => setPastedSwJobRequest(event.target.value)}
+                      rows={3} maxLength={4000} placeholder={'Pickup: Gunslinger\nSWD: Hydro Clear\n2 drivers, 500 BBL by 2026-12-15'}
+                      className="mt-2 w-full rounded border border-gray-600 bg-gray-900 p-2 text-sm text-white" />
+                    {pastedSwJobRequest.trim() && <div className="mt-2 text-xs text-gray-200" aria-live="polite">
+                      <p>Suggested: {[swRequestSuggestions.pickup && `Pickup ${swRequestSuggestions.pickup}`,
+                        swRequestSuggestions.disposal && `Drop-off ${swRequestSuggestions.disposal}`,
+                        swRequestSuggestions.operator && `Operator ${swRequestSuggestions.operator}`,
+                        swRequestSuggestions.serviceType && `Type ${swRequestSuggestions.serviceType}`,
+                        swRequestSuggestions.onsiteBy && `Onsite ${swRequestSuggestions.onsiteBy}`,
+                        swRequestSuggestions.requestedDrivers && `${swRequestSuggestions.requestedDrivers} requested drivers`].filter(Boolean).join(' · ') || 'No safe Service Work fields identified yet.'}</p>
+                      {(swRequestSuggestions.requiredBarrels || swRequestSuggestions.plannedLoads || swRequestSuggestions.endDate || swRequestSuggestions.name) &&
+                        <p className="text-amber-200">Review manually: {[swRequestSuggestions.name && `job name ${swRequestSuggestions.name}`,
+                          swRequestSuggestions.requiredBarrels && `${swRequestSuggestions.requiredBarrels} required BBL is not a per-load pickup amount`,
+                          swRequestSuggestions.plannedLoads && `${swRequestSuggestions.plannedLoads} suggested loads need a split/load plan`,
+                          swRequestSuggestions.endDate && `deadline ${swRequestSuggestions.endDate} needs an onsite time`].filter(Boolean).join(' · ')}</p>}
+                      {[...swRequestSuggestions.review, ...swRequestSuggestions.unrecognized].length > 0 && <div className="mt-1 text-amber-200"><strong>Review manually:</strong><ul>{[...swRequestSuggestions.review, ...swRequestSuggestions.unrecognized].map((line, index) => <li key={index}>{line}</li>)}</ul></div>}
+                      <div className="mt-2 flex gap-2"><button type="button" onClick={applySwJobRequestSuggestions} className="rounded bg-purple-700 px-3 py-1 text-white">Apply to empty fields</button><button type="button" onClick={() => setPastedSwJobRequest('')} className="rounded border border-gray-500 px-3 py-1">Clear pasted text</button></div>
+                    </div>}
+                  </section>
+                  <label className="mb-3 block text-xs text-gray-300">Requested drivers (optional, not a limit)
+                    <input type="number" min="1" max="100" step="1" inputMode="numeric" value={swRequestedDrivers}
+                      onChange={event => setSwRequestedDrivers(event.target.value)}
+                      className="mt-1 w-full rounded border border-gray-700 bg-gray-900 px-3 py-1.5 text-sm text-white" />
+                    <span className="mt-1 block text-gray-400">{swDriverHashes.size} selected; the request is advisory and does not cap the crew.</span>
+                  </label>
                   <div className="flex flex-col gap-2">
                     {/* Decide the load before choosing its pickup well. */}
                     <div className="flex items-center gap-4 flex-shrink-0 flex-wrap rounded border border-purple-700/40 bg-gray-900/60 px-3 py-2">
@@ -5199,9 +5272,15 @@ function DispatchPageInner() {
             {/* ── SW Layout ─────────────────────────────────────────────── */}
             {editSwJob.jobType === 'service' && (
               <>
+                <label className="mb-4 block text-sm text-gray-300">Requested drivers (advisory, not a limit)
+                  <input type="number" min="1" max="100" step="1" value={editSwRequestedDrivers}
+                    onChange={event => setEditSwRequestedDrivers(event.target.value)}
+                    className="mt-1 w-full rounded border border-gray-700 bg-gray-900 px-3 py-2 text-white" />
+                  <span className="mt-1 block text-xs text-gray-400">{editSwCrewCount} currently assigned. Additional eligible drivers may be added above the request.</span>
+                </label>
                 {/* Current Crew List */}
                 <div className="mb-4">
-                  <label className="block text-sm text-gray-400 mb-2">Current Crew ({editSwGroupJobs.length})</label>
+                  <label className="block text-sm text-gray-400 mb-2">Current Crew ({editSwCrewCount})</label>
                   <div className="space-y-1">
                     {editSwGroupJobs.map(j => (
                       <div key={j.id} className="flex items-center justify-between px-3 py-2 bg-gray-900 rounded">

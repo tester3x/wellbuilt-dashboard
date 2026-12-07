@@ -36,6 +36,7 @@ export const DISPATCH_CREATE_ALLOWLIST = [
   'loadCount',
   'loadsCompleted',
   'serviceGroupId',
+  'requestedDrivers',
   'staffBatchId',
   'assignedDrivers',
   'type',
@@ -257,6 +258,10 @@ export function evaluateStaffWriteDispatch(input: {
 }): StaffWriteResult {
   const record = input.record || {};
   if (record.waterTemperature !== undefined && record.waterTemperature !== 'hot' && record.waterTemperature !== 'cold') return { ok: false, reason: 'invalid_water_temperature', field: 'waterTemperature' };
+  if (record.requestedDrivers !== undefined && (!Number.isSafeInteger(record.requestedDrivers)
+    || Number(record.requestedDrivers) < 1 || Number(record.requestedDrivers) > 100)) {
+    return { ok: false, reason: 'invalid_requested_drivers', field: 'requestedDrivers' };
+  }
 
   for (const key of DECLINE_FIELDS) {
     if (key in record && record[key] !== undefined) {

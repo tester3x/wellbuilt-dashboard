@@ -52,6 +52,7 @@ export function groupActiveBoardJobs(jobs: BoardJob[]): BoardJob[] {
     const crewMembers = [...(existing?.crewMembers || []), ...(job.crewMembers || [])];
     if (!existing) groups.set(key, { ...job, id: key, crew, crewMembers });
     else groups.set(key, { ...existing, crew,
+      requestedDrivers: job.requestedDrivers ?? existing.requestedDrivers,
       crewMembers: [...new Map(crewMembers.map(member => [member.dispatchId, member])).values()],
       loads: (existing.loads || 0) + (job.loads || 0),
       status: existing.status === 'in progress' || job.status === 'in progress' ? 'in progress' : existing.status });
@@ -61,7 +62,9 @@ export function groupActiveBoardJobs(jobs: BoardJob[]): BoardJob[] {
 
 /** Staffing requests are advisory; never use this value to reject a crew add. */
 export function boardStaffing(job: BoardJob): { assigned: number; requested: number | null; belowTarget: boolean } {
-  const assigned = job.crewMembers?.length ?? job.crew?.length ?? (job.driver ? 1 : 0);
+  const assigned = job.crewMembers?.length
+    ? new Set(job.crewMembers.map(member => member.driverKey || member.name)).size
+    : job.crew?.length ?? (job.driver ? 1 : 0);
   const requested = Number.isSafeInteger(job.requestedDrivers) && (job.requestedDrivers ?? 0) > 0 ? job.requestedDrivers! : null;
   return { assigned, requested, belowTarget: requested !== null && assigned < requested };
 }
@@ -86,6 +89,7 @@ export interface BoardDispatchSource {
   wellName: string; ndicWellName?: string; jobType?: string; jobTypeId?: string; packageId?: string;
   serviceType?: string; operator?: string; disposal?: string; source?: string;
   projectId?: string; serviceGroupId?: string; splitGroupId?: string; invoiceDocId?: string;
+  requestedDrivers?: number;
   builderOwnership?: { kind?: string }; driverCreateAssignedAt?: unknown;
   loadCount?: number; loadsCompleted?: number;
   bbls?: number; removalState?: string; removalRevision?: number;
@@ -119,6 +123,7 @@ export function projectActiveBoardDispatches(
     return {
       id: `dispatch:${job.id}`,
       groupId: job.projectId ? `project:${job.projectId}` : job.serviceGroupId ? `service:${job.serviceGroupId}`
+        : job.splitGroupId ? `split:${job.splitGroupId}`
         : job.jobType === 'pw' ? `well:${job.wellName}` : undefined,
       title: project?.name || job.ndicWellName || job.wellName,
       kind: job.projectId ? 'project' : job.jobType === 'service' ? 'service' : 'production',
@@ -133,7 +138,8 @@ export function projectActiveBoardDispatches(
         removalState: job.removalState }],
       assignable: job.jobType === 'service' && !driverCreated && !job.splitGroupId
         && !!job.wellName?.trim() && !!job.disposal?.trim() && !!job.jobTypeId && !!job.packageId,
-      requiredBarrels: project?.requiredBarrels, estimatedLoads: project?.plannedLoads, requestedDrivers: project?.requestedDrivers,
+      requiredBarrels: project?.requiredBarrels, estimatedLoads: project?.plannedLoads,
+      requestedDrivers: project?.requestedDrivers ?? job.requestedDrivers,
       hauledBarrels: progress?.hauled, remainingBarrels: progress?.remaining ?? undefined,
       needsDriver: progress?.remaining != null && progress.remaining > 0 && (futureJobs.length === 0 || futurePlannedBarrels != null && futurePlannedBarrels < progress.remaining),
       coverageUnknown: !!project?.requiredBarrels && (!haul?.complete || futurePlannedBarrels == null),

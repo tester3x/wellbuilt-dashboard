@@ -49,6 +49,34 @@ test('fresh-water tank refill dispatch binds revision 5 as one hourly service lo
   assert.equal(record.splitGroupId, undefined);
 });
 
+test('Service Work sends one advisory request for two across a three-driver crew without capping it', async () => {
+  const sent: Array<Record<string, unknown>> = [];
+  await executeServiceWorkWorkflow({
+    workflow: createServiceWorkWorkflow(), coordinator: new DispatchCreationCoordinator(),
+    invoke: async (payload: Record<string, unknown>) => { sent.push(payload); return { ok: true, dispatchId: `sw-${sent.length}` }; },
+    selectedDrivers: ['a', 'b', 'c'].map(key => ({ key, id: key, displayName: key })),
+    wellName: 'Gunslinger', ndicWellName: '', serviceType: 'Hot Oiler', requestedDrivers: 2,
+    isSplitTicket: false, assignedBy: 'dispatch@example.com',
+  });
+  assert.equal(sent.length, 3);
+  const records = sent.map(payload => payload.record as Record<string, unknown>);
+  assert.deepEqual(records.map(record => record.requestedDrivers), [2, 2, 2]);
+  assert.equal(new Set(records.map(record => record.serviceGroupId)).size, 1);
+});
+
+test('Service Work split legs retain one requested target on each governed record', async () => {
+  const sent: Array<Record<string, unknown>> = [];
+  await executeServiceWorkWorkflow({
+    workflow: createServiceWorkWorkflow(), coordinator: new DispatchCreationCoordinator(),
+    invoke: async (payload: Record<string, unknown>) => { sent.push(payload); return { ok: true, dispatchId: `split-${sent.length}` }; },
+    selectedDrivers: [{ key: 'a', id: 'a', displayName: 'A' }], wellName: 'Pad', ndicWellName: '',
+    serviceType: 'Hot Oiler', dropoff: 'SWD', isSplitTicket: true, requestedDrivers: 2,
+    assignedBy: 'dispatch@example.com',
+  });
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent.map(payload => (payload.record as Record<string, unknown>).requestedDrivers), [2, 2]);
+});
+
 test('SW dispatch contract: custom job types from company configuration are respected', () => {
   const customTypes = [
     { label: 'Hot Oiler', slug: 'hot-oiler' },

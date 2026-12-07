@@ -51,3 +51,17 @@ test('concise single-line request recognizes exact sites in mixed order', () => 
   assert.equal(result.plannedLoads, 3);
   assert.equal(result.endDate, '2026-12-15');
 });
+
+test('Service Work uses the shared parser for exact type and onsite time while retaining uncertain values', () => {
+  const result = parseJobRequest('Service type: Hot Oiler\nPickup: Gunslinger\nSWD: Hydro Clear\nBe onsite by: 2026-12-15 14:30\n2 drivers\nNeed 500 BBL',
+    { ...catalog, serviceTypes: ['Hot Oiler', 'Rig Move'] });
+  assert.equal(result.serviceType, 'Hot Oiler');
+  assert.equal(result.onsiteBy, '2026-12-15T14:30');
+  assert.equal(result.requestedDrivers, 2);
+  assert.equal(result.requiredBarrels, 500, 'caller must review this target instead of mapping it to per-load pickup');
+  const uncertain = parseJobRequest('Service type: Hot\nBe onsite by: tomorrow morning',
+    { ...catalog, serviceTypes: ['Hot Oiler'] });
+  assert.equal(uncertain.serviceType, undefined);
+  assert.equal(uncertain.onsiteBy, undefined);
+  assert.equal(uncertain.review.length, 2);
+});

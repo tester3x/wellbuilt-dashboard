@@ -1,8 +1,8 @@
 /** Local suggestions only. Parsing never writes a job or trusts a location
  * name that was not uniquely resolved in the current company catalog. */
-export interface JobRequestCatalog { wells: string[]; disposals: string[]; operators: string[] }
+export interface JobRequestCatalog { wells: string[]; disposals: string[]; operators: string[]; serviceTypes?: string[] }
 export interface JobRequestSuggestion {
-  name?: string; operator?: string; pickup?: string; disposal?: string;
+  name?: string; operator?: string; pickup?: string; disposal?: string; serviceType?: string; onsiteBy?: string;
   requiredBarrels?: number; plannedLoads?: number; requestedDrivers?: number; endDate?: string;
   review: string[]; unrecognized: string[];
 }
@@ -49,11 +49,13 @@ export function parseJobRequest(raw: string, catalog: JobRequestCatalog): JobReq
   result.requiredBarrels = oneNumber(targetLines, /(?:\b(?:need|required|target|request)\s*)?(\d[\d,]*)\s*(?:BBL|barrels)\b|^\s*(?:BBL|barrels|target)\s*:\s*(\d[\d,]*)\b/gim, 1_000_000, result.review, 'required barrels');
   result.plannedLoads = oneNumber(lines, /\b(\d+)\s*(?:estimated|planned|suggested)?\s*loads?\b|^\s*(?:estimated|planned)\s*loads?\s*:\s*(\d+)\b/gim, 10_000, result.review, 'estimated loads');
   result.requestedDrivers = oneNumber(lines, /\b(\d+)\s*(?:requested|needed)?\s*drivers?\b|^\s*(?:requested\s*)?drivers?\s*:\s*(\d+)\b/gim, 100, result.review, 'requested drivers');
-  const labels: Array<[RegExp, 'name' | 'operator' | 'pickup' | 'disposal' | 'endDate']> = [
+  const labels: Array<[RegExp, 'name' | 'operator' | 'pickup' | 'disposal' | 'endDate' | 'serviceType' | 'onsiteBy']> = [
     [/^(?:job|project|work)\s*(?:name|title)?\s*:\s*(.+)$/i, 'name'],
     [/^(?:customer|operator|company)\s*:\s*(.+)$/i, 'operator'],
     [/^(?:pickup|well|site|location)\s*:\s*(.+)$/i, 'pickup'],
     [/^(?:drop-?off|disposal|swd|destination)\s*:\s*(.+)$/i, 'disposal'],
+    [/^(?:service type|work type)\s*:\s*(.+)$/i, 'serviceType'],
+    [/^(?:be onsite by|onsite by|arrival)\s*:\s*(.+)$/i, 'onsiteBy'],
     [/^(?:deadline|end date|due|by)\s*:\s*(.+)$/i, 'endDate'],
   ];
   for (const line of lines) {
@@ -67,8 +69,15 @@ export function parseJobRequest(raw: string, catalog: JobRequestCatalog): JobReq
         const date = isoDate(value);
         if (date) result.endDate = date; else result.review.push(`Review deadline: ${value}`);
       }
-      if (key === 'operator' || key === 'pickup' || key === 'disposal') {
-        const names = key === 'operator' ? catalog.operators : key === 'pickup' ? catalog.wells : catalog.disposals;
+      if (key === 'onsiteBy') {
+        const normalized = value.replace(' ', 'T');
+        const [date, time] = normalized.split('T');
+        if (isoDate(date) === date && /^([01]\d|2[0-3]):[0-5]\d$/.test(time || '')) result.onsiteBy = normalized;
+        else result.review.push(`Review onsite time: ${value}`);
+      }
+      if (key === 'operator' || key === 'pickup' || key === 'disposal' || key === 'serviceType') {
+        const names = key === 'operator' ? catalog.operators : key === 'pickup' ? catalog.wells
+          : key === 'disposal' ? catalog.disposals : catalog.serviceTypes || [];
         const exact = exactCatalogName(value, names);
         if (exact) result[key] = exact;
         else result.review.push(`Review ${key}: ${value} (no unique exact catalog match)`);

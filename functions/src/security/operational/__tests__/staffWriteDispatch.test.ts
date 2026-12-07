@@ -52,6 +52,20 @@ describe('status transition table', () => {
     }).ok).toBe(true);
   });
 
+  it('accepts an advisory requested driver target without limiting governed assignments', () => {
+    expect(evaluateStaffWriteDispatch({ op: 'create', job: null,
+      record: { wellName: 'G', status: 'pending', requestedDrivers: 2 }, ...lg }).ok).toBe(true);
+    expect(evaluateStaffWriteDispatch({ op: 'update',
+      job: { status: 'pending', companyId: 'liquid-gold', requestedDrivers: 2 },
+      record: { requestedDrivers: 3 }, ...lg }).ok).toBe(true);
+    for (const value of [0, 1.5, 101, '3']) {
+      expect(evaluateStaffWriteDispatch({ op: 'create', job: null,
+        record: { wellName: 'G', status: 'pending', requestedDrivers: value }, ...lg })).toMatchObject({
+          ok: false, reason: 'invalid_requested_drivers', field: 'requestedDrivers',
+        });
+    }
+  });
+
   it('enforces permitted update transitions', () => {
     expect(evaluateStaffWriteDispatch({
       op: 'update',

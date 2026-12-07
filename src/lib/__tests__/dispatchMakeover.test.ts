@@ -62,6 +62,19 @@ test('three production-water dispatches to one well appear on one active job car
   assert.equal(jobs[0].crewMembers?.length, 3);
 });
 
+test('Service Work crew and split legs count distinct drivers, not dispatch records', () => {
+  const drivers = ['a', 'b', 'c'].map(key => ({ key, driverId: key, companyId: 'company', displayName: key }));
+  const source = drivers.flatMap(driver => [1, 2].map(leg => ({ id: `${driver.key}-${leg}`, companyId: 'company', driverId: driver.key,
+    wellName: 'Pad', jobType: 'service', serviceGroupId: 'crew-1', splitGroupId: `split-${driver.key}`, status: 'pending',
+    requestedDrivers: 2, splitSequence: leg, loadCount: 1 })));
+  const jobs = groupActiveBoardJobs(projectActiveBoardDispatches(source, [], drivers));
+  assert.equal(jobs.length, 1);
+  assert.deepEqual(boardStaffing(jobs[0]), { assigned: 3, requested: 2, belowTarget: false });
+  const soloSplit = groupActiveBoardJobs(projectActiveBoardDispatches(source.slice(0, 2).map(row => ({ ...row, serviceGroupId: undefined })), [], drivers));
+  assert.equal(soloSplit.length, 1);
+  assert.deepEqual(boardStaffing(soloSplit[0]), { assigned: 1, requested: 2, belowTarget: true });
+});
+
 test('driver-created dispatch projects once by document ID and commits its driver in the roster', () => {
   const driver = { key: 'driver-1', driverId: 'driver-1', companyId: 'company-1', displayName: 'Mara Driver' };
   const birth = { id: 'driver-job-1', companyId: 'company-1', driverId: 'driver-1', driverHash: 'legacy-1',
