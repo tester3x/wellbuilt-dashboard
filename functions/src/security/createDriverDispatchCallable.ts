@@ -72,6 +72,21 @@ export const createDriverDispatchIfAbsent = httpsV2.onCall(
       if (decided.result === 'already_exists') {
         return { result: 'already_exists' as const, dispatchId };
       }
+      for (const [field, kind, enabled] of [
+        ['ticketSeriesId', 'ticket', 'managedTicketSeriesEnabled'],
+        ['invoiceSeriesId', 'invoice', 'managedInvoiceSeriesEnabled'],
+      ] as const) {
+        const seriesId = decided.fields?.[field];
+        if (compData?.[enabled] === true && typeof seriesId !== 'string')
+          throw new httpsV2.HttpsError('failed-precondition', `${kind}_series_required`);
+        if (typeof seriesId !== 'string') continue;
+        if (compData?.[enabled] !== true)
+          throw new httpsV2.HttpsError('failed-precondition', `${kind}_series_not_enabled`);
+        const seriesSnap = await tx.get(fs.collection('numberSeries').doc(seriesId));
+        const series = seriesSnap.exists ? seriesSnap.data() : null;
+        if (!series || series.companyId !== driver.companyId || series.kind !== kind || series.id !== seriesId || series.active !== true)
+          throw new httpsV2.HttpsError('failed-precondition', `${kind}_series_unavailable`);
+      }
       const well = checkWell(record, wells);
       if (!well.ok) {
         // Only a catalog-missing later delivery gets the separate stop check.
