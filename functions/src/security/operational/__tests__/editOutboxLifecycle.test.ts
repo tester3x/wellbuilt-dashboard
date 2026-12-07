@@ -434,6 +434,7 @@ describe('Edit Outbox & Durable Retry Lifecycle — Comprehensive Acceptance Sui
     // Incoming packet is consumed ONLY after full completion
     const incomingSnapFinal = await rtdb.ref(`packets/incoming/${incomingId}`).once('value');
     expect(incomingSnapFinal.exists()).toBe(false);
+    expect((await rtdb.ref('packets/incoming_version').once('value')).val()).toBe(1);
   });
 
   test('Scenario 2: outgoing succeeds, commit-marker write fails — replay repairs without lost or duplicate edit', async () => {

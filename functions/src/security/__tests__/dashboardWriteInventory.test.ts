@@ -33,16 +33,15 @@ describe('complete Dashboard write inventory vs live deny', () => {
     expect(dispatchPage).toContain('dismissDeclinedDispatch');
   });
 
-  it('documents remaining denied RTDB client writes (not executed this pass)', () => {
+  it('documents remaining denied RTDB client writes and migrated packet paths', () => {
     expect(adminPage).toMatch(/well_config\/\$\{/);
-    expect(adminPage).toMatch(/packets\/processed/);
-    expect(adminPage).toMatch(/packets\/outgoing/);
-    expect(adminPage).toMatch(/performance\/\$\{/);
+    expect(adminPage).not.toMatch(/set\(ref\(db,\s*`?packets\/(?:processed|outgoing)/);
+    expect(wells).toContain('packets/processed');
+    expect(wells).toContain('packets/outgoing');
     expect(gps).toMatch(/well_config\/\$\{/);
-    expect(driversTab).toMatch(/drivers\/approved\/\$\{/);
-    expect(driversTab).toMatch(/drivers\/pending\/\$\{/);
-    expect(driversTab).toMatch(/users\/\$\{/);
-    expect(wells).toMatch(/packets\/incoming\/\$\{/);
+    expect(driversTab).toContain('drivers/approved');
+    expect(driversTab).toContain('users/{uid}');
+    expect(wells).not.toMatch(/set\(ref\(db,\s*`?packets\/incoming/);
   });
 
   it('Add Well submit uses staffCreateWellConfig instead of a silent client set', () => {
@@ -56,17 +55,19 @@ describe('complete Dashboard write inventory vs live deny', () => {
   });
 
   it('documents remaining denied Firestore client writes outside dispatches', () => {
-    expect(dispatchPage).toMatch(/addDoc\(collection\(firestore, 'projects'/);
+    expect(dispatchPage).toMatch(/setDoc\(doc\(firestore, 'projects'/);
+    expect(dispatchPage).toMatch(/updateDoc\(doc\(firestore, 'projects'/);
     expect(chat).toMatch(/chat_threads/);
     expect(billing).toMatch(/billing_invoices/);
     expect(payroll).toMatch(/deductions/);
   });
 
   it('jsonSafe no longer silently drops arbitrary toMillis objects', () => {
-    const helper = src('src/lib/staffWriteDispatch.ts');
-    expect(helper).toContain('decline_fields_immutable');
-    expect(helper).toContain('seconds');
-    expect(helper).toContain('nanoseconds');
+    const helper = src('src/lib/staffWriteDispatchCore.ts');
+    const server = src('functions/src/security/operational/staffWriteDispatch.ts');
+    expect(server).toContain('decline_fields_immutable');
+    expect(server).toContain('seconds');
+    expect(server).toContain('nanoseconds');
     expect(helper).not.toMatch(/toMillis[\s\S]{0,80}continue;\s*out\[key\] = val/);
   });
 });

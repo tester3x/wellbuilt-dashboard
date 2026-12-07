@@ -179,7 +179,10 @@ describe('incoming_version publish contract', () => {
 
   it('edit/delete notification is best-effort and delete archives first', () => {
     const index = src('src/index.ts');
-    expect(index.match(/await notifyIncomingVersionBestEffort/g)?.length).toBe(3);
+    expect(index.match(/await notifyIncomingVersionBestEffort/g)?.length).toBe(2);
+    const editOutbox = src('src/security/operational/editOutbox.ts');
+    expect(editOutbox).toMatch(/await notifyIncomingVersionBestEffort\(db\.ref\('packets\/incoming_version'\)/);
+    expect(editOutbox).not.toMatch(/db\.ref\('packets\/incoming_version'\)\.set\(/);
     expect(index).not.toMatch(/publishIncomingVersionAfterOutgoing\(/);
     expect(index).not.toMatch(/packets\/incoming_version'\)\.once\('value'\)/);
     expect(index).not.toMatch(/packets\/incoming_version'\)\.set\(/);
@@ -188,8 +191,8 @@ describe('incoming_version publish contract', () => {
     const notify = del.indexOf('notifyIncomingVersionBestEffort');
     expect(archive).toBeGreaterThan(0);
     expect(notify).toBeGreaterThan(archive);
-    const edit = index.slice(index.indexOf('export const processEditRequest'), index.indexOf('export const processDeleteRequest'));
-    expect(edit.indexOf('await snapshot.ref.remove()')).toBeGreaterThan(0);
-    expect(edit.indexOf('notifyIncomingVersionBestEffort')).toBeGreaterThan(edit.indexOf('await snapshot.ref.remove()'));
+    const edit = editOutbox.slice(editOutbox.indexOf("if (outbox.stage === 'dispatches_delivered')"));
+    expect(edit.indexOf('packets/incoming/${outbox.incomingPacketId}')).toBeGreaterThan(0);
+    expect(edit.indexOf('notifyIncomingVersionBestEffort')).toBeGreaterThan(edit.indexOf('packets/incoming/${outbox.incomingPacketId}'));
   });
 });

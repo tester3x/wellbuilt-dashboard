@@ -4,6 +4,7 @@ import { resolveTankBblPerFoot } from '../../tankCalibration';
 import {effectiveFlow} from '../../effectiveFlow';
 import {calculateEditedAfr} from './editAfr';
 import {refreshFlowWindow} from '../../refreshFlowWindow';
+import {notifyIncomingVersionBestEffort} from '../../incomingVersionPublish';
 /**
  * Event-scoped durable edit outbox and state machine.
  *
@@ -833,12 +834,12 @@ export async function executeEditOutbox(
     // Remove incoming packet ONLY after complete
     await db.ref(`packets/incoming/${outbox.incomingPacketId}`).remove().catch(() => {});
 
-    // Notify incoming version
-    try {
-      const snap = await db.ref('packets/incoming_version').once('value');
-      const cur = Number(snap.val() || 0);
-      await db.ref('packets/incoming_version').set(cur + 1);
-    } catch {}
+    // Publish after the outgoing edit is committed. The atomic increment
+    // prevents concurrent accepted edits from losing a notification.
+    await notifyIncomingVersionBestEffort(db.ref('packets/incoming_version'), {
+      outgoingCommitted: true,
+      pullAccepted: true,
+    });
 
     return { ok: true, outbox };
   }

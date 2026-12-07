@@ -657,6 +657,11 @@ describe('root export surface registers the governed publisher', () => {
   it('confines persist/publish collection strings to the store and governed publisher', () => {
     const storeFile = path.normalize(path.join(__dirname, '..', 'jobPacketRevisionStore.ts'));
     const testFile = path.normalize(__filename);
+    const readOnlyConsumers = new Set([
+      path.normalize(path.join(functionsRoot, 'src', 'jsaReceipt', 'preparedExecutionProfiles.ts')),
+      path.normalize(path.join(functionsRoot, 'src', 'security', 'operational', 'referenceData.ts')),
+      path.normalize(path.join(functionsRoot, '..', 'src', 'app', 'demo-setup', 'page.tsx')),
+    ]);
     const functionsSrc = path.join(functionsRoot, 'src');
     const dashboardSrc = path.join(functionsRoot, '..', 'src');
     const hits: string[] = [];
@@ -664,6 +669,11 @@ describe('root export surface registers the governed publisher', () => {
       const norm = path.normalize(file);
       if (norm === storeFile || norm === testFile || allowedPublisher.has(norm)) continue;
       const text = fs.readFileSync(file, 'utf8');
+      if (readOnlyConsumers.has(norm)) {
+        expect(text).not.toMatch(/persistJobPacketRevision\s*\(/);
+        expect(text).not.toMatch(/\.collection\(['"]job_packet_revisions['"]\)[\s\S]{0,120}\.(?:set|create|update|delete)\s*\(/);
+        continue;
+      }
       if (
         text.includes('job_packet_revisions')
         || text.includes('job_packet_content_claims')

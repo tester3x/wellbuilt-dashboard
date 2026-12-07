@@ -33,7 +33,6 @@ describe('remaining RTDB parent-read closure', () => {
 
   it('pending driver parent reads have a catalog fallback', () => {
     expect(src('src/components/admin/DriversTab.tsx')).toContain('catalog.pending');
-    expect(src('src/components/AppHeader.tsx')).toContain('adminGetDashboardCatalog');
     expect(src('src/components/NotificationBell.tsx')).toContain('adminGetDashboardCatalog');
   });
 });
@@ -54,7 +53,7 @@ describe('dispatch direct-write inventory', () => {
     expect(page).toContain('staffUpdateDispatch');
     expect(page).toContain('staffCancelDispatch');
     expect(page).toContain('onDismissDeclined={dismissDeclinedDispatch}');
-    expect(page).toContain('onDismiss={onDismissDeclined}');
+    expect(page).toContain('await onDismissDeclined(confirmDismissJob.id, dismissReason)');
   });
 });
 

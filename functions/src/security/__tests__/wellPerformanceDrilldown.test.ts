@@ -194,7 +194,7 @@ describe('rowsFromSecureWellPayload exact-name fail-closed', () => {
     expect(catalog).toMatch(/performance\/\$\{wellKey\}/);
     expect(catalog).toMatch(/projectWellPerformance/);
     expect(catalog).toMatch(/requireTrustedCatalogCaller/);
-    expect(catalog).not.toMatch(/requireRegisteredDashboardUser/);
+    expect(catalog).toMatch(/const caller = await requireTrustedCatalogCaller\(request\.auth\?\.uid\)/);
     expect(catalog).not.toMatch(/requireSecureDriver/);
     expect(catalog).not.toMatch(/getDriverWellPerformance/);
   });

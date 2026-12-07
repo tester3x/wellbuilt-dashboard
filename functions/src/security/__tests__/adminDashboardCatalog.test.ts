@@ -16,7 +16,8 @@ describe('adminGetDashboardCatalog recovery surface', () => {
     expect(callable).toMatch(/requireTrustedCompanyCapability/);
     expect(callable).toMatch(/TRUSTED_CAPABILITY_MANAGE_DRIVERS/);
     expect(callable).not.toMatch(/requireManageDrivers/);
-    expect(callable).not.toMatch(/requireRegisteredDashboardUser/);
+    expect(callable).toMatch(/const caller = await requireTrustedCatalogCaller\(request\.auth\?\.uid\)/);
+    expect(callable).toMatch(/const reader = await requireRegisteredDashboardUser/);
     expect(callable).toMatch(/isPlatformAdmin: false/);
     expect(callable).toMatch(/drivers\/approved/);
     expect(callable).toMatch(/well_config/);
@@ -45,8 +46,8 @@ describe('adminGetDashboardCatalog recovery surface', () => {
 
   it('passes dismissDeclinedDispatch into ActiveDispatchPanel and the declined card consumes it', () => {
     expect(dispatchPage).toMatch(/onDismissDeclined=\{dismissDeclinedDispatch\}/);
-    expect(dispatchPage).toMatch(/onDismissDeclined\?:\s*\(jobId: string\) => void/);
-    expect(dispatchPage).toMatch(/onDismissDeclined\?\.\(job\.id\)/);
+    expect(dispatchPage).toMatch(/onDismissDeclined\?:\s*\(jobId: string, reason\?: string\) => Promise<void> \| void/);
+    expect(dispatchPage).toMatch(/await onDismissDeclined\(confirmDismissJob\.id, dismissReason\)/);
     expect(dispatchPage).not.toMatch(/dismissDeclinedDispatch\(job\.id\)/);
   });
 

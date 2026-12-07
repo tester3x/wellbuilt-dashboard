@@ -536,7 +536,8 @@ describe('driver callables expose no driver/company selector', () => {
     expect(src).toMatch(/const CLAIM_KEYS = \['periodId', 'originLocalDate'\];/);
     // odometerMiles rides on close (period-scoped, captured at close time);
     // it is a bounded value, not a driver/company selector.
-    expect(src).toMatch(/const CLOSE_KEYS = \['periodId', 'odometerMiles'\];/);
+    expect(src).toMatch(/const CLOSE_KEYS = \['periodId', 'odometerMiles', 'endMode'\];/);
+    expect(src).toContain("d.endMode !== 'already_at_yard'");
     expect(src).toMatch(/export const RETURN_ATTEMPT_KEYS = \['periodId', 'attemptId'\];/);
     expect(RETURN_ATTEMPT_KEYS).toEqual(['periodId', 'attemptId']);
 
