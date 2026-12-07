@@ -4,7 +4,15 @@ $node=(Get-Command node -ErrorAction Stop).Source
 $server=Join-Path $PSScriptRoot 'web-monitor.cjs'
 $url="http://127.0.0.1:$Port"
 if(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue){
-  throw "Port $Port is already in use. Open $url if your monitor is already running; otherwise choose another port."
+  try {
+    $status=Invoke-RestMethod -Uri "$url/status" -TimeoutSec 3
+    if($status.project -eq 'wellbuilt-sync' -and $null -ne $status.collectedAt){
+      Start-Process $url
+      Write-Output "Opened existing WB Cloud Watch at $url."
+      return
+    }
+  } catch {}
+  throw "Port $Port is already in use by another service. Choose another port."
 }
 if($DataDir.Contains('"')){throw 'Data directory cannot contain a quote.'}
 New-Item -ItemType Directory -Path $DataDir -Force | Out-Null

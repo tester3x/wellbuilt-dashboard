@@ -56,8 +56,8 @@ function JobDialpadLinks({ job, directory, drivers, profiles }: { job: Independe
   </div>;
 }
 
-export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers }: {
-  companyId: string; canWrite: boolean; canManageDrivers: boolean;
+export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers, canManageCustomers }: {
+  companyId: string; canWrite: boolean; canManageDrivers: boolean; canManageCustomers: boolean;
 }) {
   const [jobs, setJobs] = useState<IndependentJob[]>([]);
   const [drivers, setDrivers] = useState<ExternalDriver[]>([]);
@@ -76,7 +76,6 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [assignments, setAssignments] = useState<Record<string, SelectedDriverShifts>>({});
-  const [pickerEpochs, setPickerEpochs] = useState<Record<string, number>>({});
   const [directory, setDirectory] = useState<IndependentDirectory | null>(null);
   const [catalogOperators, setCatalogOperators] = useState<NdicOperator[]>([]);
   const [catalogWells, setCatalogWells] = useState<NdicWell[]>([]);
@@ -89,6 +88,14 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
   const [saveCustomer, setSaveCustomer] = useState(false);
   const [savePickup, setSavePickup] = useState(false);
   const [saveDestination, setSaveDestination] = useState(false);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickCustomerName, setQuickCustomerName] = useState('');
+  const [quickCustomerSearch, setQuickCustomerSearch] = useState('');
+  const [quickCustomerSectors, setQuickCustomerSectors] = useState<IndependentSector[]>([]);
+  const [quickCustomerOperators, setQuickCustomerOperators] = useState<string[]>([]);
+  const [quickCustomerError, setQuickCustomerError] = useState('');
+  const [quickCustomerBusy, setQuickCustomerBusy] = useState(false);
+  const [fullCatalogLocations, setFullCatalogLocations] = useState(false);
   const [sector, setSector] = useState<IndependentSector | ''>('');
   const [sectorFields, setSectorFields] = useState<Record<string, string>>({});
   const [categoryId, setCategoryId] = useState('');
@@ -115,6 +122,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     const result = await independentDispatchJobs({ op: 'list' });
     if (result.companyId !== companyId) throw Error('Your staff account belongs to a different company.');
     setJobs(result.jobs || []);
+    setEditing(current => current ? (result.jobs || []).find(job => job.id === current.id) || current : null);
     setWbDrivers(result.wbDrivers || []);
     const setup = await independentDispatchDirectory({ op: 'list' });
     if (setup.companyId !== companyId) throw Error('Your directory belongs to a different company.');
@@ -145,9 +153,12 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     finally { setBusy(false); }
   }
   function resetForm() {
+    const assignmentId = editing?.id || creation.current.jobId;
+    setAssignments(current => ({ ...current, [assignmentId]: {} }));
     setForm(EMPTY); setEditing(null); setScheduledLocal(''); setEstimatedEndLocal(''); setCustomerId(''); setContactId(''); setNewCustomer(false); setSaveCustomer(false); setSector(''); setSectorFields({}); setCategoryId(''); setAsset('');
     setOperatorOverride(null);
     setSavePickup(false); setSaveDestination(false);
+    setFullCatalogLocations(false);
     setPastedRequest(''); setParseReport(null);
     creation.current = { jobId: crypto.randomUUID(), requestId: crypto.randomUUID() };
   }
@@ -170,6 +181,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     if (job) returnToBoardJob(job);
   }
   function edit(job: IndependentJob) {
+    setAssignments(current => ({ ...current, [job.id]: {} }));
     setOperatorOverride(null);
     setSavePickup(false); setSaveDestination(false);
     setSelectedJobId(job.id);
@@ -202,6 +214,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     ? catalogOperators.filter(operator => directory.catalogOperators?.includes(operator.name) || mappedOperators.includes(operator.name)) : catalogOperators;
   const matchedOperator = matchIndependentOperator([selectedCustomer?.name || form.customer, ...(selectedCustomer?.alternateNames || [])], allowedOperators);
   const operatorName = operatorOverride ?? (mappedOperators.length > 1 ? '__customer__' : mappedOperators[0] || matchedOperator);
+  const selectedOperatorNames = operatorName === '__customer__' ? mappedOperators : operatorName ? [operatorName] : [];
   const operatorNamesKey = JSON.stringify(operatorName === '__customer__' ? mappedOperators : operatorName ? [operatorName] : []);
   useEffect(() => {
     const operatorNames = JSON.parse(operatorNamesKey) as string[];
@@ -215,9 +228,12 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
   const locationResults = (key: 'pickup' | 'destination') => {
     const query = form[key];
     const saved = key === 'pickup' ? selectedCustomer?.pickupLocations || [] : selectedCustomer?.deliveryLocations || [];
+    const selectedNames = new Set(selectedOperatorNames.map(name => name.toLowerCase()));
+    const disposalPool = fullCatalogLocations || selectedNames.size === 0
+      ? catalogDisposals : catalogDisposals.filter(row => selectedNames.has(row.operator?.toLowerCase()));
     return combinedLocationResults(query, {
       wells: [], operatorWells: catalogWells,
-      disposalMatches: searchDisposals(query, catalogDisposals, 15),
+      disposalMatches: searchDisposals(query, disposalPool, 15),
       customLocations: saved.map(locationName => ({ locationName, company: selectedCustomer?.name || form.customer })),
     });
   };
@@ -234,15 +250,16 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
         && driverAvailability(job, key, jobs, active, availabilityNow).available;
     });
   }
-  function crewRow(job: IndependentJob, driver: ReturnType<typeof jobCrew>[number]) {
+  function crewRow(job: IndependentJob, driver: ReturnType<typeof jobCrew>[number], manage = false) {
     const contact = independentDriverContact(driver, driverProfiles, drivers);
     const missingPhone = !normalizeWhatsAppNumber(contact.phoneE164);
     const chatUrl = independentWhatsAppDriverUrl(job, contact.whatsappName, contact.phoneE164, directory?.routeGuides);
     const sent = job.whatsappSent?.find(entry => entry.driverKey === driver.key && entry.sentAt >= ('assignedAt' in driver ? driver.assignedAt : ''));
-    return <div key={driver.key} className="grid min-h-[4.75rem] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-t border-gray-700/70 px-2 py-2 first:border-t-0">
+    return <div key={driver.key} className="grid min-h-[6.5rem] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-t border-gray-700/70 px-3 py-3 first:border-t-0">
       <div className="min-w-0">
         <p className={`flex flex-wrap items-center gap-1 text-xs ${missingPhone ? 'text-red-300' : 'text-white'}`}>
           <span className="min-w-0 break-words whitespace-normal" title={driver.name}>{driver.name}</span>
+          {driver.source === 'wellbuilt' && 'companyId' in driver && driver.companyId && <span className="max-w-full break-words rounded border border-sky-700 px-1 py-0.5 text-[10px] text-sky-200" title={`WellBuilt company: ${driver.companyId}`}>{driver.companyId.replace(/[-_]/g, ' ')}</span>}
           {missingPhone && <span className="rounded border border-red-600 bg-red-950/80 px-1 py-0.5 text-[10px] font-semibold text-red-200">No Contact Info</span>}
         </p>
         {!driver.shift && crewShift(driver) && <p className="text-[10px] text-gray-400">Using {crewShift(driver)} shift from profile</p>}
@@ -256,7 +273,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
                 expectedRevision: job.revision, requestId: crypto.randomUUID() })}>Mark sent</button>}
         </div>}
       </div>
-      {canWrite && canManageDrivers && ['assigned', 'in_progress'].includes(job.status) && <div className="flex flex-col items-end gap-1 text-xs">
+      {manage && canWrite && canManageDrivers && ['assigned', 'in_progress'].includes(job.status) && <div className="flex flex-col items-end gap-1 text-xs">
         <select aria-label={`Assignment shift for ${driver.name} on ${job.title}`} value={crewShift(driver)} disabled={busy}
           className="rounded border border-gray-600 bg-gray-950 px-1 py-0.5 text-xs text-white"
           onChange={event => void run({ op: 'setDriverShift', jobId: job.id, expectedRevision: job.revision,
@@ -288,6 +305,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
   }
   function chooseSavedCustomer(id: string) {
     setOperatorOverride(null);
+    setFullCatalogLocations(false);
     setSavePickup(false); setSaveDestination(false);
     const next = directory?.customers.find(customer => customer.id === id);
     const retainParsed = !!parseReport && !customerId;
@@ -300,6 +318,33 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     setSector(nextSector);
     setSectorFields(retainParsed && nextSector === parsedSector ? parseReport?.sectorFields || {} : {});
     setCategoryId(''); setAsset('');
+  }
+  const normalizedQuickName = quickCustomerName.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const quickDuplicate = directory?.customers.find(customer => [customer.name, ...(customer.alternateNames || [])]
+    .some(name => name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() === normalizedQuickName));
+  async function saveQuickCustomer() {
+    if (!directory || !normalizedQuickName || !quickCustomerSectors.length || quickDuplicate) return;
+    setQuickCustomerBusy(true); setQuickCustomerError('');
+    const id = crypto.randomUUID();
+    try {
+      await independentDispatchDirectory({ op: 'saveCustomer', customer: {
+        id, name: quickCustomerName.trim(), alternateNames: [], contacts: [], phoneE164: '',
+        sectors: quickCustomerSectors, wellCatalogOperators: quickCustomerOperators,
+        workCategories: [], jobNames: [], pickupLocations: [], deliveryLocations: [], active: true,
+      } });
+      const refreshed = await independentDispatchDirectory({ op: 'list' });
+      if (refreshed.companyId !== companyId) throw Error('Company scope changed.');
+      const saved = refreshed.customers.find(customer => customer.id === id);
+      if (!saved) throw Error('Customer save was not confirmed. Refresh and try again.');
+      setDirectory(refreshed); setCustomerId(saved.id); setNewCustomer(false); setSaveCustomer(false); setContactId('');
+      setOperatorOverride(null); setFullCatalogLocations(false);
+      setForm(current => ({ ...current, customer: saved.name }));
+      if (!sector || !saved.sectors.includes(sector)) setSector(saved.sectors.length === 1 ? saved.sectors[0] : '');
+      setQuickAddOpen(false); setQuickCustomerName(''); setQuickCustomerSearch(''); setQuickCustomerSectors([]); setQuickCustomerOperators([]);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Unable to save customer.';
+      setQuickCustomerError(detail.includes('customer_name_conflict') ? 'That company name is already saved.' : detail);
+    } finally { setQuickCustomerBusy(false); }
   }
   function fillFromRequest() {
     if (!directory || !pastedRequest.trim() || editing) return;
@@ -317,12 +362,59 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     setParseReport(result);
     document.getElementById('independent-job-form')?.scrollIntoView({ behavior: 'smooth' });
   }
+  const formJob: IndependentJob = {
+    ...(editing || { id: creation.current.jobId, companyId, revision: 0, status: 'unassigned' as const, updatedAt: '' }),
+    ...form,
+    scheduledAt: scheduledLocal ? new Date(scheduledLocal).toISOString() : '',
+    estimatedEndAt: estimatedEndLocal ? new Date(estimatedEndLocal).toISOString() : '',
+  };
+  async function saveJobAndDrivers(job: IndependentJobDetails) {
+    const selected = Object.entries(assignments[formJob.id] || {}).map(([key, shift]) => ({ key, shift }));
+    if (selected.length && !canAddSelection(formJob)) {
+      setError('Review driver availability before saving this job.'); return;
+    }
+    setBusy(true); setError(''); setJobActionError(null); setNotice('');
+    let saved: IndependentJob | null = null;
+    let assignmentsSaved = false;
+    try {
+      if (editing?.status === 'in_progress') {
+        saved = editing;
+      } else {
+        const result = await independentDispatchJobs({ op: editing ? 'update' : 'create',
+          jobId: formJob.id, requestId: editing ? crypto.randomUUID() : creation.current.requestId,
+          ...(editing ? { expectedRevision: editing.revision } : {}),
+          ...(!editing && newCustomer && saveCustomer ? { saveCustomer: true } : {}),
+          ...(savePickup || saveDestination ? { saveLocations: { pickup: savePickup, destination: saveDestination } } : {}), job });
+        saved = result.job || null;
+        if (!saved) throw Error('Job save returned no job. Refresh before retrying.');
+      }
+      if (selected.length) {
+        const result = await independentDispatchJobs({ op: 'addDrivers', jobId: saved.id,
+          expectedRevision: saved.revision, requestId: crypto.randomUUID(), drivers: selected });
+        saved = result.job || saved;
+      }
+      assignmentsSaved = true;
+      const completedJob = editing ? saved : null;
+      resetForm();
+      setNotice(selected.length ? 'Job and driver assignments saved.' : 'Job saved. Assign drivers when ready.');
+      await refresh();
+      if (completedJob) returnToBoardJob(completedJob);
+      else requestAnimationFrame(() => document.getElementById('dispatch-board-title')?.scrollIntoView({ behavior: 'smooth' }));
+    } catch (error) {
+      setError(saved ? `${assignmentsSaved ? 'Job saved, but the board did not refresh' : 'Job saved, but driver assignment failed'}: ${error instanceof Error ? error.message : 'Refresh and try again.'}`
+        : error instanceof Error ? error.message : 'Unable to save. Refresh and try again.');
+      if (saved) {
+        setEditing(saved);
+        await refresh().catch(() => undefined);
+      }
+    } finally { setBusy(false); }
+  }
   return <div className="flex flex-col gap-4">
     {error && <div role="alert" className="rounded border border-red-700 bg-red-950 p-3 text-red-200">{error}</div>}
     {notice && <p role="status" className="text-green-300">{notice}</p>}
     <section aria-labelledby="dispatch-board-title" className="space-y-4">
     <div data-testid="independent-board-toolbar" className="sticky z-30 space-y-3 rounded-lg border border-gray-700 bg-gray-900/95 p-3 shadow-lg backdrop-blur" style={{ top: appHeaderHeight }}>
-      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 id="dispatch-board-title" className="text-lg font-semibold text-white">Dispatch board</h2><p className="text-sm text-gray-400">Save requests now. Assign a driver when one is available. Driver phone app delivery is not connected yet.</p></div>
+      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 id="dispatch-board-title" className="text-lg font-semibold text-white">Dispatch board</h2><p className="text-sm text-gray-400">Create a job with drivers now, or leave it unassigned and add the crew when ready. Driver phone app delivery is not connected yet.</p></div>
         <div className="flex flex-wrap items-center gap-3">{canManageDrivers && <a href="/dispatch/independent/drivers/" className="text-sm text-cyan-300 underline">Driver profiles</a>}{canWrite && <button type="button" aria-expanded={intakeOpen} aria-controls="independent-intake" className={buttonClass} onClick={() => { setIntakeOpen(true); scrollBelowBoardToolbar('independent-intake'); }}>New job / paste request</button>}</div>
         <div className="flex flex-wrap gap-2 text-xs"><span className="rounded bg-amber-900/40 px-2 py-1 text-amber-200">{jobs.filter(job => job.status === 'unassigned').length} need drivers</span><span className="rounded bg-blue-900/40 px-2 py-1 text-blue-200">{jobs.filter(job => job.status === 'assigned').length} assigned</span><span className="rounded bg-emerald-900/40 px-2 py-1 text-emerald-200">{jobs.filter(job => job.status === 'in_progress').length} in progress</span></div>
       </div>
@@ -338,7 +430,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
         const laneJobs = sortDispatchJobs(visible.filter(job => job.status === lane.status), ['completed', 'cancelled'].includes(lane.status));
         const focusedWaitingJob = isWaitingQueue ? laneJobs.find(job => job.id === focusedWaitingJobId) : undefined;
         const shownJobs = focusedWaitingJob ? [focusedWaitingJob] : laneJobs;
-        const cards = <div className={focusedWaitingJob ? 'mx-auto w-full max-w-3xl' : isWaitingQueue || (filter === 'active' && workingLaneCount === 1) ? 'grid gap-3 lg:grid-cols-2 2xl:grid-cols-3' : 'space-y-3'}>{shownJobs.length === 0 ? <p className="rounded border border-dashed border-gray-700 p-4 text-sm text-gray-500">No jobs here.</p> : shownJobs.map(job => <article key={job.id} id={`independent-job-${job.id}`} tabIndex={0} aria-label={`${job.customer} · ${job.title}`}
+        const cards = <div className={focusedWaitingJob ? 'mx-auto w-full max-w-3xl' : isWaitingQueue || (filter === 'active' && workingLaneCount === 1) ? 'grid gap-3 lg:grid-cols-2' : 'space-y-3'}>{shownJobs.length === 0 ? <p className="rounded border border-dashed border-gray-700 p-4 text-sm text-gray-500">No jobs here.</p> : shownJobs.map(job => <article key={job.id} id={`independent-job-${job.id}`} tabIndex={0} aria-label={`${job.customer} · ${job.title}`}
           onClickCapture={() => setSelectedJobId(job.id)} onFocusCapture={() => setSelectedJobId(job.id)}
           onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setSelectedJobId(job.id); } }}
           className={`min-w-0 rounded border p-4 transition-colors ${selectedJobId === job.id ? 'border-amber-400 bg-amber-950/30 ring-2 ring-amber-400/70 shadow-lg shadow-amber-950/30' : `bg-gray-800 ${job.status === 'unassigned' ? 'border-amber-700/70' : 'border-gray-700'}`}`}>
@@ -387,10 +479,10 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
         {job.notes && <p className="mt-2 whitespace-pre-wrap break-words text-gray-300">{job.notes}</p>}
       </details>}
       <div className="mt-2 text-sm text-amber-200">{jobCrew(job).length ? <><span className="font-medium">Drivers ({jobCrew(job).length})</span>
-        <div className="mt-2 grid w-full grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
+        <div className="mt-2 grid w-full grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-3">
           {(['day', 'night'] as const).map(shift => <div key={shift} role="region" aria-label={`${shift === 'day' ? 'Day' : 'Night'} Shift drivers`} className="min-w-0 rounded border border-gray-700 bg-gray-900/70 px-3 py-2">
             <div className="flex items-center justify-between gap-2 border-b border-gray-700 pb-1 text-xs font-semibold text-cyan-200"><span>{shift === 'day' ? 'Day Shift' : 'Night Shift'}</span><span aria-label={`${jobCrew(job).filter(driver => crewShift(driver) === shift).length} ${shift} shift drivers`}>{jobCrew(job).filter(driver => crewShift(driver) === shift).length}</span></div>
-            <div className="min-h-[4.75rem] max-h-[14.25rem] overflow-y-auto">{jobCrew(job).filter(driver => crewShift(driver) === shift).map(driver => crewRow(job, driver))}</div>
+            <div className="h-[19.5rem] overflow-y-auto">{jobCrew(job).filter(driver => crewShift(driver) === shift).map(driver => crewRow(job, driver))}</div>
           </div>)}
         </div>
         {jobCrew(job).some(driver => !crewShift(driver)) && <div className="mx-auto mt-2 w-full max-w-2xl text-xs text-gray-300">
@@ -398,26 +490,12 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
           {jobCrew(job).filter(driver => !crewShift(driver)).map(driver => crewRow(job, driver))}
         </div>}
       </> : 'Needs a driver'}</div>
-      {canWrite && canManageDrivers && ['unassigned', 'assigned', 'in_progress'].includes(job.status) && <div className="mt-3 rounded border border-cyan-900/60 bg-cyan-950/10 p-2">
-        <IndependentDriverPicker key={`${job.id}-${pickerEpochs[job.id] || 0}`} job={job} jobs={jobs} outside={drivers} linked={wbDrivers} profiles={driverProfiles}
-          now={availabilityNow} selected={assignments[job.id] || {}} disabled={busy}
-          onChange={next => setAssignments(current => ({ ...current, [job.id]: next }))} />
-        <div className="mt-2 flex justify-start">
-          <button disabled={busy || !canAddSelection(job)} className={buttonClass} onClick={() => {
-            const selected = Object.entries(assignments[job.id] || {}).map(([key, shift]) => ({ key, shift }));
-            if (!selected.length) return;
-            void run({ op: 'addDrivers', jobId: job.id, expectedRevision: job.revision, requestId: crypto.randomUUID(), drivers: selected },
-              () => {
-                setAssignments(current => ({ ...current, [job.id]: {} }));
-                setPickerEpochs(current => ({ ...current, [job.id]: (current[job.id] || 0) + 1 }));
-              });
-          }}>{jobCrew(job).length ? 'Add selected drivers' : 'Assign selected drivers'}</button>
-        </div>
-      </div>}
+      {canWrite && canManageDrivers && ['unassigned', 'assigned', 'in_progress'].includes(job.status) &&
+        <p className="mt-3 text-xs text-cyan-200">Use Edit job &amp; drivers to assign or change this crew.</p>}
       {jobActionError?.jobId === job.id && <p role="alert" className="mt-2 text-sm text-red-300">Assignment was not saved: {jobActionError.message}</p>}
       {canWrite && !['completed', 'cancelled'].includes(job.status) && <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-gray-600/80 pt-3">
-        {['unassigned', 'assigned'].includes(job.status) && <button className={buttonClass} disabled={busy} onClick={() => { if (isWaitingQueue) needsDriverDialog.current?.close(); edit(job); }}>Edit</button>}
-        {(job.status === 'assigned' || job.status === 'in_progress') && <button disabled={busy} className={buttonClass} onClick={() => void run({ op: 'status', jobId: job.id, expectedRevision: job.revision, requestId: crypto.randomUUID(), status: job.status === 'assigned' ? 'in_progress' : 'completed' })}>{job.status === 'assigned' ? 'Mark started' : 'Mark completed'}</button>}
+        <button className={buttonClass} disabled={busy} onClick={() => { if (isWaitingQueue) needsDriverDialog.current?.close(); edit(job); }}>Edit job &amp; drivers</button>
+        {(job.status === 'assigned' || job.status === 'in_progress') && <button disabled={busy || (job.status === 'assigned' && jobCrew(job).some(driver => !driverAvailability(job, driver.key, jobs, true, availabilityNow).available))} title={job.status === 'assigned' && jobCrew(job).some(driver => !driverAvailability(job, driver.key, jobs, true, availabilityNow).available) ? 'A driver is working on another job. Complete that job or move the driver before starting this one.' : undefined} className={buttonClass} onClick={() => void run({ op: 'status', jobId: job.id, expectedRevision: job.revision, requestId: crypto.randomUUID(), status: job.status === 'assigned' ? 'in_progress' : 'completed' })}>{job.status === 'assigned' ? 'Mark started' : 'Mark completed'}</button>}
         <button disabled={busy} className="ml-auto rounded border border-red-700 px-3 py-2 text-sm text-red-300" onClick={() => { if (window.confirm(`Cancel ${job.title}? Its history will be retained.`)) void run({ op: 'status', jobId: job.id, expectedRevision: job.revision, requestId: crypto.randomUUID(), status: 'cancelled' }); }}>Cancel job</button>
       </div>}
       <p className="mt-2 text-xs text-gray-500">Progress recorded by dispatch staff · last updated {new Date(job.updatedAt).toLocaleString()}</p>
@@ -464,7 +542,7 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
     </section>}
     {canWrite && <form id="independent-job-form" className={`rounded p-4 ${editing ? 'border-2 border-amber-400 bg-amber-950/30 ring-2 ring-amber-500/30 shadow-xl shadow-amber-950/30' : 'border border-gray-700 bg-gray-800'}`} onSubmit={event => {
       event.preventDefault();
-      if (!form.pickup.trim() && !form.destination.trim() && !(form.additionalStops || []).some(stop => stop.trim())) {
+      if (editing?.status !== 'in_progress' && !form.pickup.trim() && !form.destination.trim() && !(form.additionalStops || []).some(stop => stop.trim())) {
         setError('Enter at least one job location.'); return;
       }
       const job = { ...form, additionalStops: (form.additionalStops || []).map(stop => stop.trim()).filter(Boolean),
@@ -472,27 +550,20 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
         estimatedEndAt: estimatedEndLocal ? new Date(estimatedEndLocal).toISOString() : '',
         ...(sector ? { ...(customerId ? { customerId } : {}), sector, sectorFields } : {}),
         ...(customerId ? { categoryId, asset: categoryId ? asset.trim() : '' } : {}) };
-      void run({ op: editing ? 'update' : 'create', jobId: editing?.id || creation.current.jobId,
-        requestId: editing ? crypto.randomUUID() : creation.current.requestId,
-        ...(editing ? { expectedRevision: editing.revision } : {}),
-        ...(!editing && newCustomer && saveCustomer ? { saveCustomer: true } : {}),
-        ...(savePickup || saveDestination ? { saveLocations: { pickup: savePickup, destination: saveDestination } } : {}), job }, () => {
-          const editedJob = editing;
-          resetForm();
-          if (editedJob) returnToBoardJob(editedJob);
-          else requestAnimationFrame(() => document.getElementById('dispatch-board-title')?.scrollIntoView({ behavior: 'smooth' }));
-        });
+      void saveJobAndDrivers(job);
     }}>
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2"><div><h2 className={`text-lg font-semibold ${editing ? 'text-amber-200' : 'text-cyan-300'}`}>{editing ? `Editing job: ${editing.title}` : 'New Independent Dispatch job'}</h2>{editing && <p className="mt-1 text-sm text-amber-100">{editing.customer} · Review the details below, then Save changes.</p>}</div><button type="button" className="text-sm text-cyan-200 underline" onClick={editing ? leaveEdit : () => setIntakeOpen(false)}>{editing ? 'Cancel edit / back to board' : 'Hide intake'}</button></div>
-      <fieldset disabled={busy || !loaded} className="grid gap-3 md:grid-cols-2">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2"><div><h2 className={`text-lg font-semibold ${editing ? 'text-amber-200' : 'text-cyan-300'}`}>{editing ? `Editing job: ${editing.title}` : 'New Independent Dispatch job'}</h2>{editing && <p className="mt-1 text-sm text-amber-100">{editing.customer} · {editing.status === 'in_progress' ? 'Job details are locked while work is in progress. You can still manage its drivers below.' : 'Review the job and drivers below, then save.'}</p>}</div><button type="button" className="text-sm text-cyan-200 underline" onClick={editing ? leaveEdit : () => setIntakeOpen(false)}>{editing ? 'Cancel edit / back to board' : 'Hide intake'}</button></div>
+      <fieldset disabled={busy || !loaded || editing?.status === 'in_progress'} className="grid gap-3 md:grid-cols-2">
         {(!editing || editing.sector) ? <>
-          <div className="text-xs text-gray-300">Customer *<select aria-label="Customer" required value={newCustomer ? '__new__' : customerId} className={inputClass} onChange={event => {
+          <div className="text-xs text-gray-300">Customer *<div className="flex items-stretch gap-2"><select aria-label="Customer" required value={newCustomer ? '__new__' : customerId} className={inputClass} onChange={event => {
             if (event.target.value === '__new__') { setOperatorOverride(null); setNewCustomer(true); setSaveCustomer(false); setSavePickup(false); setSaveDestination(false); setCustomerId(''); setContactId('');
               setForm(current => ({ ...current, customer: parseReport?.customerLabel || '',
                 ...(parseReport ? {} : { jobContactName: '', jobContactRole: '', jobContactPhoneE164: '' }) }));
               setSector(parseReport?.sector || ''); setSectorFields(parseReport?.sectorFields || {}); setCategoryId(''); setAsset(''); return; }
             chooseSavedCustomer(event.target.value);
           }}><option value="">Choose customer…</option>{directory?.customers.map(customer => <option key={customer.id} value={customer.id}>{customer.name}</option>)}<option value="__new__">NEW customer…</option></select>
+            {canManageCustomers && <button type="button" aria-label="Quick add customer" title="Quick add a saved billing customer" className="shrink-0 rounded border border-cyan-700 px-3 text-lg text-cyan-200 hover:bg-cyan-900/40"
+              onClick={() => { setQuickAddOpen(true); setQuickCustomerError(''); setQuickCustomerSectors(sector ? [sector] : directory?.sectors.length === 1 ? [...directory.sectors] : []); }}>+</button>}</div>
             {newCustomer && <div className="mt-2 space-y-2"><label className="block">NEW customer · enter the official company name
               <input aria-label="New customer's official company name" required maxLength={180} value={form.customer}
                 onChange={event => setForm(current => ({ ...current, customer: event.target.value }))} className={inputClass} />
@@ -536,9 +607,11 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
             <option value="">No NDIC wells — saved locations and manual entry</option>
             {mappedOperators.length > 1 && <option value="__customer__">All {mappedOperators.length} sources saved for {selectedCustomer?.name}</option>}
             {operatorName && operatorName !== '__customer__' && !allowedOperators.some(operator => operator.name === operatorName) && <option value={operatorName}>{operatorName}</option>}
-            {allowedOperators.map(operator => <option key={operator.name} value={operator.name}>{operator.name}{operator.well_count != null ? ` · ${operator.well_count} wells` : ''}</option>)}
+            {allowedOperators.map(operator => <option key={operator.name} value={operator.name}>{operator.name}{operator.well_count != null ? ` · ${operator.well_count} wells` : ''}{operator.disposal_count ? ` · ${operator.disposal_count} SWDs` : ''}</option>)}
           </select>
           <p className="mt-1 text-gray-400">The paying customer stays {selectedCustomer?.name || form.customer || 'the chosen customer'}. This source controls which NDIC wells appear. Set its usual sources in that customer’s profile; saved locations and disposal sites remain available.</p>
+          <button type="button" className="mt-2 text-xs text-cyan-200 underline" aria-pressed={fullCatalogLocations}
+            onClick={() => setFullCatalogLocations(value => !value)}>{fullCatalogLocations ? 'Use associated locations first' : 'Search full catalog, including all SWDs'}</button>
           {catalogError && <p className="mt-1 text-amber-200">{catalogError}</p>}
         </div>
         {FIELDS.map(([key, label, max, required]) => key === 'pickup' || key === 'destination' ? <div key={key} className="relative text-xs text-gray-300">
@@ -589,11 +662,44 @@ export function IndependentDispatchBoard({ companyId, canWrite, canManageDrivers
         <label className="text-xs text-gray-300">Shift<select aria-label="Job shift" className={inputClass} value={form.shift || ''} onChange={e => setForm(current => ({ ...current, shift: e.target.value as IndependentJobDetails['shift'] }))}><option value="">Not specified</option><option value="day">Day shift</option><option value="night">Night shift</option><option value="both">Day and night shifts</option></select></label>
         <label className="text-xs text-gray-300">Drivers requested<input aria-label="Drivers requested" type="number" min={1} max={30} step={1} className={inputClass} value={form.requestedDriverCount ?? ''} onChange={e => setForm(current => ({ ...current, requestedDriverCount: e.target.value ? Number(e.target.value) : null }))} /></label>
         <label className="flex items-center gap-2 text-sm text-gray-200"><input type="checkbox" checked={form.ongoing || false} onChange={e => setForm(current => ({ ...current, ongoing: e.target.checked }))} />Ongoing / recurring work</label>
-        <p className="text-xs text-gray-400 md:col-span-2">If the finish is unknown, an assigned driver stays unavailable for other jobs until this job is completed or cancelled.</p>
-        <div className="flex items-end gap-2"><button disabled={!editing && ((!customerId && !newCustomer) || !sector || !form.customer.trim())} className={buttonClass}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Create job'}</button>
-          <button type="button" className="text-sm text-gray-300" onClick={resetForm}>Clear / new job</button></div>
+        <p className="text-xs text-gray-400 md:col-span-2">Assigned drivers remain selectable for planning. Once work starts, those drivers are unavailable for other jobs until this job is completed or cancelled.</p>
       </fieldset>
+      {canManageDrivers && <section aria-label="Drivers for this job" className="mt-5 space-y-3 rounded border border-cyan-900/60 bg-cyan-950/10 p-3">
+        <div><h3 className="font-semibold text-cyan-200">Drivers for this job</h3><p className="text-xs text-gray-300">Choose a crew now or leave this job unassigned. Set each driver’s shift here; the job is not sent to drivers automatically.</p></div>
+        {editing && jobCrew(editing).length > 0 && <div className="rounded border border-gray-700 bg-gray-900/70">
+          {jobCrew(editing).map(driver => crewRow(editing, driver, true))}
+        </div>}
+        <IndependentDriverPicker key={formJob.id} job={formJob} jobs={jobs} outside={drivers} linked={wbDrivers} profiles={driverProfiles}
+          now={availabilityNow} selected={assignments[formJob.id] || {}} disabled={busy || !loaded}
+          onChange={next => setAssignments(current => ({ ...current, [formJob.id]: next }))} />
+        {Object.keys(assignments[formJob.id] || {}).length > 0 && <p className="text-sm text-cyan-200">{Object.keys(assignments[formJob.id]).length} driver(s) will be added when you save.</p>}
+      </section>}
+      <div className="mt-4 flex items-center gap-3">
+        <button disabled={busy || !loaded || (editing?.status === 'in_progress' ? !canAddSelection(formJob) : !editing && ((!customerId && !newCustomer) || !sector || !form.customer.trim()))} className={buttonClass}>{busy ? 'Saving…' : editing?.status === 'in_progress' ? 'Add selected drivers' : editing ? 'Save job & drivers' : 'Create job'}</button>
+        <button type="button" className="text-sm text-gray-300" onClick={resetForm}>Clear / new job</button>
+      </div>
     </form>}
+    {quickAddOpen && canManageCustomers && <div role="dialog" aria-modal="true" aria-label="Quick add billing customer" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded border border-cyan-700 bg-gray-900 p-4 text-white">
+        <div className="flex items-center justify-between gap-3"><h2 className="font-semibold text-cyan-200">Quick add billing customer</h2><button type="button" aria-label="Close quick add customer" className="text-gray-300" onClick={() => setQuickAddOpen(false)}>✕</button></div>
+        <p className="mt-1 text-xs text-gray-400">Search exact catalog names or enter a manual customer. The billing customer remains independent from pickup and delivery operators.</p>
+        <label className="mt-3 block text-xs text-gray-300">Search master catalog
+          <input value={quickCustomerSearch} onChange={event => setQuickCustomerSearch(event.target.value)} placeholder="Search exact operator name" className={`${inputClass} mt-1`} />
+        </label>
+        {quickCustomerSearch.trim() && <div className="mt-1 max-h-32 overflow-y-auto rounded border border-gray-700 p-1">{catalogOperators
+          .filter(operator => operator.name.toLowerCase().includes(quickCustomerSearch.trim().toLowerCase())).slice(0, 20)
+          .map(operator => <button key={operator.name} type="button" className="block w-full p-1 text-left text-xs text-cyan-200 hover:bg-gray-800"
+            onClick={() => { setQuickCustomerName(operator.name); setQuickCustomerSearch(''); }}>Use {operator.name}</button>)}</div>}
+        <label className="mt-3 block text-xs text-gray-300">Official billing customer name
+          <input aria-label="Quick customer official name" maxLength={180} value={quickCustomerName} onChange={event => setQuickCustomerName(event.target.value)} className={`${inputClass} mt-1`} />
+        </label>
+        {quickDuplicate && <p className="mt-1 text-xs text-amber-200">Already saved as {quickDuplicate.name}. Choose it from the normal customer list.</p>}
+        <fieldset className="mt-3 rounded border border-gray-700 p-3"><legend className="px-1 text-xs text-gray-300">Customer sectors</legend><div className="grid gap-2 sm:grid-cols-2">{directory?.sectors.map(value => <label key={value} className="text-sm"><input type="checkbox" className="mr-2" checked={quickCustomerSectors.includes(value)} onChange={event => setQuickCustomerSectors(current => event.target.checked ? [...current, value] : current.filter(item => item !== value))} />{sectorLabel(value)}</label>)}</div></fieldset>
+        <fieldset className="mt-3 rounded border border-gray-700 p-3"><legend className="px-1 text-xs text-gray-300">Associated NDIC sources (optional)</legend><p className="mb-2 text-xs text-gray-400">Select exact source records only; add more than one when the customer uses multiple operators.</p><div className="max-h-36 overflow-y-auto">{catalogOperators.map(operator => <label key={operator.name} className="block py-0.5 text-xs"><input type="checkbox" className="mr-2" checked={quickCustomerOperators.includes(operator.name)} onChange={event => setQuickCustomerOperators(current => event.target.checked ? [...current, operator.name] : current.filter(name => name !== operator.name))} />{operator.name}</label>)}</div></fieldset>
+        {quickCustomerError && <p role="alert" className="mt-2 text-sm text-red-300">{quickCustomerError}</p>}
+        <div className="mt-4 flex justify-end gap-2"><button type="button" className="rounded border border-gray-600 px-3 py-2 text-sm" onClick={() => setQuickAddOpen(false)}>Cancel</button><button type="button" className={buttonClass} disabled={quickCustomerBusy || !normalizedQuickName || !quickCustomerSectors.length || !!quickDuplicate} onClick={() => void saveQuickCustomer()}>{quickCustomerBusy ? 'Saving…' : 'Save and select customer'}</button></div>
+      </div>
+    </div>}
     </div>
   </div>;
 }

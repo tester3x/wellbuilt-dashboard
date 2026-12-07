@@ -68,7 +68,7 @@ describe('Independent Dispatch callable boundaries', () => {
     await expect(call(assign)).resolves.toMatchObject({ job: { status: 'assigned', revision: 2 } });
     expect(requireTrustedCompanyCapability).toHaveBeenCalledWith('dispatcher', 'manageDrivers');
   });
-  it('blocks overlapping assignments, including ongoing shift work, until the open job is completed', async () => {
+  it('allows planning multiple assigned jobs but starts only one at a time for a driver', async () => {
     const shiftJob = { ...details, scheduledAt: '2026-11-23T08:00:00.000Z', estimatedEndAt: '2026-11-23T20:00:00.000Z', shift: 'day', ongoing: true };
     const nextJob = { ...details, scheduledAt: '2026-11-24T08:00:00.000Z', estimatedEndAt: '2026-11-24T20:00:00.000Z', shift: 'night' };
     records.set('companies/company-a/external_drivers/driver-a', { companyId: 'company-a', active: true, displayName: 'Driver' });
@@ -76,11 +76,13 @@ describe('Independent Dispatch callable boundaries', () => {
     await call({ ...create, jobId: 'job-b', requestId: 'create-b', job: nextJob });
     await call({ op: 'assign', jobId: 'job-a', requestId: 'assign-a', expectedRevision: 1, externalDriverId: 'driver-a' });
     const secondAssign = { op: 'assign', jobId: 'job-b', requestId: 'assign-b', expectedRevision: 1, externalDriverId: 'driver-a' };
-    await expect(call(secondAssign)).rejects.toThrow('driver_assignment_conflict');
+    await expect(call(secondAssign)).resolves.toMatchObject({ job: { status: 'assigned', revision: 2 } });
     await call({ op: 'status', jobId: 'job-a', requestId: 'started-a', expectedRevision: 2, status: 'in_progress' });
-    await expect(call(secondAssign)).rejects.toThrow('driver_assignment_conflict');
+    await expect(call({ op: 'status', jobId: 'job-b', requestId: 'started-b-early', expectedRevision: 2, status: 'in_progress' }))
+      .rejects.toThrow('driver_assignment_conflict');
     await call({ op: 'status', jobId: 'job-a', requestId: 'completed-a', expectedRevision: 3, status: 'completed' });
-    await expect(call(secondAssign)).resolves.toMatchObject({ job: { status: 'assigned', driverName: 'Driver' } });
+    await expect(call({ op: 'status', jobId: 'job-b', requestId: 'started-b', expectedRevision: 2, status: 'in_progress' }))
+      .resolves.toMatchObject({ job: { status: 'in_progress', driverName: 'Driver' } });
   });
   it('keeps a day and night crew on one job and audits a driver swap without losing the other shift', async () => {
     for (const id of ['day-a', 'night-a', 'day-b']) records.set(`companies/company-a/external_drivers/${id}`,
@@ -121,6 +123,9 @@ describe('Independent Dispatch callable boundaries', () => {
     await expect(call(mark)).resolves.toMatchObject({ idempotent: true });
     await expect(call({ ...mark, requestId: 'wrong-driver', expectedRevision: 3, driverKey: 'outside:driver-b' }))
       .rejects.toThrow('driver_not_on_active_job');
+    const edited = await call({ op: 'update', jobId: 'job-a', requestId: 'edit-after-send', expectedRevision: 3,
+      job: { ...details, title: 'Revised delivery' } });
+    expect(edited.job.whatsappSent).toEqual([]);
   });
   it('adds a checked crew atomically with one revision and rejects a partly unavailable selection', async () => {
     for (const id of ['outside-a', 'outside-b', 'outside-c']) records.set(`companies/company-a/external_drivers/${id}`,
@@ -141,10 +146,9 @@ describe('Independent Dispatch callable boundaries', () => {
     await expect(call(batch)).resolves.toMatchObject({ idempotent: true });
     expect(records.get('independent_dispatch_jobs/job-a/events/crew-a').afterDrivers).toHaveLength(2);
     await call({ ...create, jobId: 'job-b', requestId: 'create-b' });
-    await expect(call({ ...batch, jobId: 'job-b', requestId: 'blocked-b', drivers: [
+    await expect(call({ ...batch, jobId: 'job-b', requestId: 'planned-b', drivers: [
       { key: 'outside:outside-b', shift: 'day' }, { key: 'outside:outside-a', shift: 'night' },
-    ] })).rejects.toThrow('driver_assignment_conflict');
-    expect(records.get('independent_dispatch_jobs/job-b').revision).toBe(1);
+    ] })).resolves.toMatchObject({ job: { revision: 2 } });
     await expect(call({ ...batch, requestId: 'duplicate', expectedRevision: 2, drivers: [
       { key: 'outside:outside-c', shift: 'day' }, { key: 'outside:outside-c', shift: 'night' },
     ] })).rejects.toThrow('invalid_driver_selection');
@@ -161,6 +165,7 @@ describe('Independent Dispatch callable boundaries', () => {
     await call({ ...create, jobId: 'job-b', requestId: 'create-b' });
     await call({ op: 'addDriver', jobId: 'job-a', requestId: 'assign-day', expectedRevision: 1, externalDriverId: 'day-a', shift: 'day' });
     await call({ op: 'addDriver', jobId: 'job-a', requestId: 'assign-night', expectedRevision: 2, externalDriverId: 'night-a', shift: 'night' });
+    await call({ op: 'status', jobId: 'job-a', requestId: 'start-crew', expectedRevision: 3, status: 'in_progress' });
     await expect(call({ op: 'addDriver', jobId: 'job-b', requestId: 'overlap-night', expectedRevision: 1, externalDriverId: 'night-a', shift: 'night' }))
       .rejects.toThrow('driver_assignment_conflict');
   });

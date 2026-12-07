@@ -6,16 +6,16 @@ const current = { id: 'first', status: 'in_progress', externalDriverId: 'driver-
   scheduledAt: '2026-11-22T08:00:00.000Z', estimatedEndAt: '2026-11-23T07:00:00.000Z' };
 
 describe('Independent Dispatch driver assignment conflicts', () => {
-  it('allows a later job only after a known finish', () => {
-    expect(hasDriverAssignmentConflict(target, 'outside:driver-a', [current], now)).toBe(false);
+  it('protects a driver on an in-progress job regardless of planned times', () => {
+    expect(hasDriverAssignmentConflict(target, 'outside:driver-a', [current], now)).toBe(true);
     expect(hasDriverAssignmentConflict({ ...target, scheduledAt: '2026-11-23T06:00:00.000Z' }, 'outside:driver-a', [current], now)).toBe(true);
   });
-  it('allows planning after a known pending finish and blocks a known overlap', () => {
+  it('keeps an assigned driver selectable even when planned times overlap or the job is ongoing', () => {
     expect(hasDriverAssignmentConflict(target, 'outside:driver-a', [{ ...current, status: 'assigned' }], now)).toBe(false);
     expect(hasDriverAssignmentConflict({ ...target, scheduledAt: '2026-11-23T06:00:00.000Z' },
-      'outside:driver-a', [{ ...current, status: 'assigned' }], now)).toBe(true);
+      'outside:driver-a', [{ ...current, status: 'assigned' }], now)).toBe(false);
     expect(hasDriverAssignmentConflict(target, 'outside:driver-a', [{ ...current, status: 'assigned', estimatedEndAt: '' }], now)).toBe(false);
-    expect(hasDriverAssignmentConflict(target, 'outside:driver-a', [{ ...current, status: 'assigned', ongoing: true }], now)).toBe(true);
+    expect(hasDriverAssignmentConflict(target, 'outside:driver-a', [{ ...current, status: 'assigned', ongoing: true }], now)).toBe(false);
   });
   it('holds a driver with an unknown, passed, or ongoing finish until completion', () => {
     expect(hasDriverAssignmentConflict(target, 'outside:driver-a', [{ ...current, estimatedEndAt: '' }], now)).toBe(true);

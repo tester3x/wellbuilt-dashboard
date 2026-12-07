@@ -36,6 +36,8 @@ export interface NdicWell {
 export interface NdicOperator {
   name: string;
   well_count?: number;
+  disposal_count?: number;
+  catalog_sources?: Array<'wells' | 'disposals'>;
   search_name?: string;
   state?: string; // 'ND' | 'MT'
 }

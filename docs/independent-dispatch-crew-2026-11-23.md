@@ -16,13 +16,14 @@ separate badges with each driver's working shift. Add/Assign saves the selected 
 transaction and one job revision;
 if any selection is unavailable, none of the checked drivers is added.
 Assigned crews appear in equal-width Day Shift and Night Shift list boxes on the
-job card, with each box's count at the right of its header. Each list shows about
-three drivers before scrolling. An older assignment without a saved shift appears
+job card, with each box's count at the right of its header. Each list reserves
+space for three padded driver rows before scrolling. Long names, a linked
+company tag, and missing contact badges wrap inside a row. An older assignment without a saved shift appears
 under its driver's Day or Night profile preference with a review note. If no
 preference exists, it remains in a compact shift-review row outside the two lists.
 The picker spans the job card above a separate action button row. Its open list
 has a bounded scroll area, and availability details wrap in their own column
-beside each driver. The HOS notice sits above the picker. Opening the list moves
+beside each driver. Opening the list moves
 the action buttons down without stretching or covering them.
 Editing a job scrolls its amber form below the sticky board toolbar and names
 the job being edited. Cancel edit returns to the board without saving.
@@ -47,17 +48,18 @@ profile. A different shift preference never blocks an assignment.
 
 Driver profiles are under `/dispatch/independent/drivers/`, reached from the
 board toolbar. The same package and staff capabilities still guard the data.
-The board keeps the outside-driver roster controls.
+The outside-driver roster controls are on the Driver Profiles page.
 
-An assigned driver on a finite job may be planned on another job before work
-starts. Known overlapping time windows still block double booking; unknown
-timing shows a review warning and the existing assignment badge. An ongoing
-assigned job remains reserved. Once work is in progress, a later job may reserve
-the same driver only if a known finish shows the jobs do not overlap. Missing or
-passed finish times keep an in-progress driver unavailable until completion.
+An assigned driver remains selectable on another planned job, including when
+its times overlap or it is an ongoing job. The picker labels the existing
+assignment so dispatch can review it. Starting a job reserves every driver in
+its crew until that job is completed. The board disables Mark started if any
+crew member is already working on another job, and the server checks the same
+rule in the status transaction. Planned finish times do not release a driver
+from an in-progress job.
 A driver may stay on the same job alongside other
 drivers. Adding another crew member checks the new member's availability without
 rejecting the add because an older member already has conflicting historical work.
-HOS is shown as unverified because this Dashboard has no trusted HOS eligibility
-feed. It does not prevent assignment. No ID job is sent to the WB driver phone
+HOS is not shown because this Dashboard has no trusted HOS eligibility
+feed. No ID job is sent to the WB driver phone
 app or to SMS/WhatsApp by this change.

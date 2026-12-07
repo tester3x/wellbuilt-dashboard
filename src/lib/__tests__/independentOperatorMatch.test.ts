@@ -10,10 +10,11 @@ const operators = [
   { name: 'ROS TRANSPORT LLC' },
 ];
 
-test('matches customer names and common ExxonMobil abbreviation to unique catalog operators', () => {
+test('matches only exact or unambiguous legal-name prefixes', () => {
   assert.equal(matchIndependentOperator(['XTO'], operators), 'XTO ENERGY INC');
-  assert.equal(matchIndependentOperator(['Exmo'], operators), 'EXXONMOBIL OIL CORPORATION');
+  assert.equal(matchIndependentOperator(['ExxonMobil'], operators), 'EXXONMOBIL OIL CORPORATION');
   assert.equal(matchIndependentOperator(['Mongoose Service'], operators), 'MONGOOSE LLC');
+  assert.equal(matchIndependentOperator(['Exmo'], operators), '');
 });
 
 test('does not auto-select an ambiguous operator alias', () => {

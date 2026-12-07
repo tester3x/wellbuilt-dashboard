@@ -11,7 +11,7 @@ function chart(){
  svg.append(svgNode('text',{x:50,y:196},time(start,true)),svgNode('text',{x:940,y:196,'text-anchor':'end'},time(now,true)));
  const legend=$('legend');legend.replaceChildren();let samples=0;
  for(const key of keys){const metric=metrics[key],rows=points.filter(p=>Number.isFinite(p[key]));samples+=rows.length;const item=node('span',metric.label,legend);item.style.color=metric.color;
- let path='',last=null;const group=svgNode('g',{'data-metric':key});for(const p of rows){path+=(last&&p.at-last<=90000?'L':'M')+x(p.at).toFixed(2)+','+y(p[key]).toFixed(2);last=p.at;const dot=svgNode('circle',{cx:x(p.at),cy:y(p[key]),r:5,fill:metric.color});dot.append(svgNode('title',{},time(p.at,true)+' · '+number(p[key])+' '+metric.label.toLowerCase()+'/min'));group.append(dot);}group.prepend(svgNode('path',{d:path,stroke:metric.color}));svg.append(group);}
+ let path='',last=null;const group=svgNode('g',{'data-metric':key});for(const p of rows){path+=(last&&p.at-last<=90000?'L':'M')+x(p.at).toFixed(2)+','+y(p[key]).toFixed(2);last=p.at;const dot=svgNode('circle',{cx:x(p.at),cy:y(p[key]),r:5,fill:metric.color});dot.append(svgNode('title',{},time(p.at,true)+' Â· '+number(p[key])+' '+metric.label.toLowerCase()+'/min'));group.append(dot);}group.prepend(svgNode('path',{d:path,stroke:metric.color}));svg.append(group);}
  $('chartNote').textContent=samples?(selected==='all'?'All three metrics share the same per-minute scale. ': '')+'Hover a point for its value and time. Missing minutes remain gaps.':'No recorded minutes for these metrics yet.';
 }
 
