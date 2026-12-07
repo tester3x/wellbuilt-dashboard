@@ -3,6 +3,7 @@ import { canChooseHotWater, freshWaterFields } from '@/lib/freshWater';
 import { FreshWaterRate } from '@/components/FreshWaterRate';
 import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
 import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
+import { fillEmptyDraftField, parseJobRequest } from '@/lib/dispatchJobRequestParser';
 import { actualCompletedInvoiceBarrels, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, type BoardCrewMember, type BoardJob } from '@/lib/dispatchMakeover';
 
 import { useEffect, useState, useMemo, useCallback, useRef, Suspense, type ReactNode } from 'react';
@@ -764,6 +765,7 @@ function DispatchPageInner() {
   const [newProjectBarrels, setNewProjectBarrels] = useState('');
   const [newProjectPlannedLoads, setNewProjectPlannedLoads] = useState('');
   const [newProjectRequestedDrivers, setNewProjectRequestedDrivers] = useState('');
+  const [pastedJobRequest, setPastedJobRequest] = useState('');
   const [newProjectEndDate, setNewProjectEndDate] = useState('');
   const [newProjectDriverHashes, setNewProjectDriverHashes] = useState<Set<string>>(new Set());
   const [builderShiftDate, setBuilderShiftDate] = useState(() => {
@@ -776,6 +778,23 @@ function DispatchPageInner() {
   const [creatingProject, setCreatingProject] = useState(false);
   const [projectWorkflow, setProjectWorkflow] = useState<CreateProjectWorkflowState>(() => createProjectWorkflow());
   const [projectWellSearch, setProjectWellSearch] = useState('');
+  const requestSuggestions = useMemo(() => parseJobRequest(pastedJobRequest, {
+    wells: allOperatorWells.map(row => row.well_name),
+    disposals: allDisposals.map(row => row.well_name),
+    operators: allOperators.map(row => row.name),
+  }), [pastedJobRequest, allOperatorWells, allDisposals, allOperators]);
+
+  function applyJobRequestSuggestions() {
+    if (!pastedJobRequest.trim() || pastedJobRequest.length > 4000 || editingProject) return;
+    if (requestSuggestions.name) setNewProjectName(previous => fillEmptyDraftField(previous, requestSuggestions.name));
+    if (requestSuggestions.operator) setNewProjectOperator(previous => fillEmptyDraftField(previous, requestSuggestions.operator));
+    if (requestSuggestions.pickup && newProjectWells.length === 0) setNewProjectWells([requestSuggestions.pickup]);
+    if (requestSuggestions.requiredBarrels != null) setNewProjectBarrels(previous => fillEmptyDraftField(previous, requestSuggestions.requiredBarrels));
+    if (requestSuggestions.plannedLoads != null) setNewProjectPlannedLoads(previous => fillEmptyDraftField(previous, requestSuggestions.plannedLoads));
+    if (requestSuggestions.requestedDrivers != null) setNewProjectRequestedDrivers(previous => fillEmptyDraftField(previous, requestSuggestions.requestedDrivers));
+    if (requestSuggestions.endDate) setNewProjectEndDate(previous => fillEmptyDraftField(previous, requestSuggestions.endDate));
+    setMessage('Suggestions applied only to empty fields. Review all job details before creating.');
+  }
 
   function openProjectEditor(project: Project) {
     if (!project.id || !guardCreateDispatch()) return;
@@ -2368,6 +2387,8 @@ function DispatchPageInner() {
           setNewProjectNotes('');
           setNewProjectBarrels('');
           setNewProjectPlannedLoads('');
+          setNewProjectRequestedDrivers('');
+          setPastedJobRequest('');
           setNewProjectEndDate('');
           setNewProjectDriverHashes(new Set());
           setNewProjectDriverDisposals({});
@@ -2399,6 +2420,7 @@ function DispatchPageInner() {
     setNewProjectBarrels('');
     setNewProjectPlannedLoads('');
     setNewProjectRequestedDrivers('');
+    setPastedJobRequest('');
     setNewProjectEndDate('');
     setNewProjectDriverHashes(new Set());
     setNewProjectDriverDisposals({});
@@ -4057,6 +4079,22 @@ function DispatchPageInner() {
               {builderTab === 'projects' && (
                 <div className="flex flex-col">
                   {editingProject && <p role="status" className="mb-2 text-xs text-amber-200">Editing the existing job. Crew, starting location and service type are managed in their existing workflows. Saving these fields creates one revision and notifies assigned drivers.</p>}
+                  {!editingProject && <section className="mb-3 rounded border border-cyan-700/60 bg-cyan-950/20 p-3" aria-label="Paste job request">
+                    <label htmlFor="paste-job-request" className="block text-sm font-semibold text-cyan-100">Paste job request</label>
+                    <p className="mt-1 text-xs text-gray-300">Paste a company message here. Suggestions stay on this device until you review and manually create the job.</p>
+                    <textarea id="paste-job-request" value={pastedJobRequest} onChange={event => setPastedJobRequest(event.target.value)}
+                      rows={4} maxLength={4000} placeholder={'Job: Hydro Clear\nOperator: Example Energy\nPickup: Gunslinger\nNeed 500 BBL, 3 loads, 2 drivers\nDeadline: 2026-12-15'}
+                      className="mt-2 w-full rounded border border-gray-600 bg-gray-900 p-2 text-sm text-white" />
+                    {pastedJobRequest.trim() && <div className="mt-2 text-xs text-gray-200" aria-live="polite">
+                      <p>Suggested: {[requestSuggestions.name && `Job ${requestSuggestions.name}`, requestSuggestions.operator && `Operator ${requestSuggestions.operator}`,
+                        requestSuggestions.pickup && `Pickup ${requestSuggestions.pickup}`, requestSuggestions.requiredBarrels && `${requestSuggestions.requiredBarrels} required BBL`,
+                        requestSuggestions.plannedLoads && `${requestSuggestions.plannedLoads} estimated loads`, requestSuggestions.requestedDrivers && `${requestSuggestions.requestedDrivers} requested drivers`,
+                        requestSuggestions.endDate && `Deadline ${requestSuggestions.endDate}`].filter(Boolean).join(' · ') || 'No safe fields identified yet.'}</p>
+                      {requestSuggestions.disposal && <p>Suggested SWD: {requestSuggestions.disposal}. Choose the drop-off for each driver below; it is not assigned automatically.</p>}
+                      {[...requestSuggestions.review, ...requestSuggestions.unrecognized].length > 0 && <div className="mt-1 text-amber-200"><strong>Review manually:</strong><ul>{[...requestSuggestions.review, ...requestSuggestions.unrecognized].map((line, index) => <li key={index}>{line}</li>)}</ul></div>}
+                      <div className="mt-2 flex gap-2"><button type="button" onClick={applyJobRequestSuggestions} className="rounded bg-cyan-700 px-3 py-1 text-white">Apply to empty fields</button><button type="button" onClick={() => setPastedJobRequest('')} className="rounded border border-gray-500 px-3 py-1">Clear pasted text</button></div>
+                    </div>}
+                  </section>}
                   <div className="flex flex-col gap-4">
                   <div className="space-y-2">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
