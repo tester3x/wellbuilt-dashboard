@@ -66,7 +66,7 @@ service cloud.firestore {
               // authority-control: client-writable overrides would let a
               // low-privilege user self-grant manageDrivers and publish
               // immutable packet revisions.
-              'roleCapabilities', 'ticketCorrectionPolicy'];
+              'roleCapabilities', 'ticketCorrectionPolicy', 'ticketCorrectionPolicySetAt'];
     }
 
     // Platform admin records — server-owned. ALL direct client access
