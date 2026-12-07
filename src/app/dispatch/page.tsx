@@ -68,6 +68,7 @@ import { AddPullModal } from '@/components/AddPullModal';
 import { collection, addDoc, getDocs, getDoc, getDocFromServer, setDoc, query, where, orderBy, Timestamp, doc, updateDoc, onSnapshot, deleteDoc } from 'firebase/firestore';
 import { loadDisposals, searchDisposals, type NdicWell, loadOperators, searchOperators, type NdicOperator, loadWellsForOperator } from '@/lib/firestoreWells';
 import { loadCompanyById } from '@/lib/companySettings';
+import { listNumberSeries, type NumberSeriesRow } from '@/lib/numberSeries';
 import { trackJobTypeUsage } from '@/lib/jobTypeUsage';
 import { dismissDispatch as _dismissDispatch } from '@/lib/dismissDispatch';
 import { dispatchRemovalRequiresCancellation } from '@/lib/dismissDispatchCore';
@@ -125,6 +126,8 @@ interface ApprovedDriver {
 }
 
 interface DispatchJob {
+  ticketSeriesId?: string;
+  invoiceSeriesId?: string;
   reassignedTo?: string;
   id?: string;
   driverId?: string;
@@ -429,7 +432,12 @@ function DispatchPageInner() {
     // For platform admins, resolve the target from the selected roster driver.
     // The callable independently validates company, driver, well and packet.
     const target = dispatchCreateTargetForAssignment(isPlatformAdmin(user), record, drivers);
-    return _staffCreateDispatch({ ...record, ...target }, {
+    const newBuilderJob = options?.actionScope === 'assign-modal' || options?.actionScope === 'multi-assign-modal' || options?.actionScope === 'project-load';
+    const selectedSeries = newBuilderJob ? {
+      ...(ticketSeriesOverride ? {ticketSeriesId: ticketSeriesOverride} : {}),
+      ...(invoiceSeriesOverride ? {invoiceSeriesId: invoiceSeriesOverride} : {}),
+    } : {};
+    return _staffCreateDispatch({ ...record, ...selectedSeries, ...target }, {
       ...options,
       coordinator,
       tenantId: sessionTenantId,
@@ -565,6 +573,17 @@ function DispatchPageInner() {
   const [allOperatorWells, setAllOperatorWells] = useState<NdicWell[]>([]);
   const [assignedBuilderOperators, setAssignedBuilderOperators] = useState<string[]>([]);
   const [builderOperator, setBuilderOperator] = useState('');
+  const [managedSeries, setManagedSeries] = useState<NumberSeriesRow[]>([]);
+  const [ticketSeriesOverride, setTicketSeriesOverride] = useState('');
+  const [invoiceSeriesOverride, setInvoiceSeriesOverride] = useState('');
+  useEffect(() => {
+    let mounted = true;
+    setManagedSeries([]); setTicketSeriesOverride(''); setInvoiceSeriesOverride('');
+    if (!viewedCompanyId || isPlatformAdmin(user)) return () => { mounted = false; };
+    void listNumberSeries().then(result => { if (mounted && result.migrationReady) setManagedSeries(result.series.filter(row => row.active && row.companyId === viewedCompanyId)); })
+      .catch(() => { if (mounted) setManagedSeries([]); });
+    return () => { mounted = false; };
+  }, [viewedCompanyId, user]);
   const builderOperatorOptions = Array.from(new Set([
     ...assignedBuilderOperators,
     ...allOperatorWells.map(w => w.operator || ''),
@@ -2666,6 +2685,8 @@ function DispatchPageInner() {
 
       // Create a new dispatch with the same job details but new driver
       const newJob: Record<string, any> = {
+        ...(reassignJob.ticketSeriesId ? { ticketSeriesId: reassignJob.ticketSeriesId } : {}),
+        ...(reassignJob.invoiceSeriesId ? { invoiceSeriesId: reassignJob.invoiceSeriesId } : {}),
         // Canonical driver identity contract (driverId + canonical driverHash + real name).
         ...assignmentIdentityForDriver(driver),
         driverFirstName,
@@ -3053,6 +3074,8 @@ function DispatchPageInner() {
         // Create new dispatch docs for added drivers
         const addPromises = newDrivers.map(driver => {
           const job: Omit<DispatchJob, 'id'> = {
+            ...(editSwJob.ticketSeriesId ? { ticketSeriesId: editSwJob.ticketSeriesId } : {}),
+            ...(editSwJob.invoiceSeriesId ? { invoiceSeriesId: editSwJob.invoiceSeriesId } : {}),
             // Canonical driver identity contract (driverId + canonical driverHash + real name).
             ...assignmentIdentityForDriver(driver),
             ...(driver.legalName ? { driverFirstName: getFirstName(driver) } : {}),
@@ -3128,6 +3151,8 @@ function DispatchPageInner() {
       const loadsKept = remaining - loadsToGive;
 
       const newJob: Record<string, any> = {
+        ...(editSwJob.ticketSeriesId ? { ticketSeriesId: editSwJob.ticketSeriesId } : {}),
+        ...(editSwJob.invoiceSeriesId ? { invoiceSeriesId: editSwJob.invoiceSeriesId } : {}),
         // Canonical driver identity contract (driverId + canonical driverHash + real name).
         ...assignmentIdentityForDriver(driver),
         driverFirstName,
@@ -3311,6 +3336,8 @@ function DispatchPageInner() {
             const actionId = crewAddAttempts.current.get(attemptKey) || `active_crew_${crypto.randomUUID()}`;
             crewAddAttempts.current.set(attemptKey, actionId);
             const record: Record<string, unknown> = {
+              ...(source.ticketSeriesId ? { ticketSeriesId: source.ticketSeriesId } : {}),
+              ...(source.invoiceSeriesId ? { invoiceSeriesId: source.invoiceSeriesId } : {}),
               ...assignmentIdentityForDriver(driver),
               driverFirstName: driver.legalName ? driver.legalName.split(' ')[0] : driver.displayName,
               wellName: source.wellName, ndicWellName: source.ndicWellName || '',
@@ -3450,6 +3477,19 @@ function DispatchPageInner() {
                     <option value="">All operators</option>
                     {builderOperatorOptions.map(name => <option key={name} value={name}>{name}</option>)}
                   </select>
+                </div>
+              )}
+              {(builderTab === 'pw' || builderTab === 'sw') && managedSeries.length > 0 && (
+                <div className="mb-3 grid grid-cols-2 gap-2">
+                  {(['ticket', 'invoice'] as const).map(bookKind => <label key={bookKind} className="text-xs text-gray-400">
+                    {bookKind === 'ticket' ? 'White ticket series' : 'Gold invoice series'}
+                    <select value={bookKind === 'ticket' ? ticketSeriesOverride : invoiceSeriesOverride}
+                      onChange={e => bookKind === 'ticket' ? setTicketSeriesOverride(e.target.value) : setInvoiceSeriesOverride(e.target.value)}
+                      className="block w-full bg-gray-900 border border-gray-700 rounded text-white p-1.5">
+                      <option value="">Use customer / company default</option>
+                      {managedSeries.filter(row => row.kind === bookKind).map(row => <option value={row.id} key={row.id}>{row.prefix || '(no prefix)'}</option>)}
+                    </select>
+                  </label>)}
                 </div>
               )}
 

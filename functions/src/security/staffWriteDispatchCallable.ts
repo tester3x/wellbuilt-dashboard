@@ -1,6 +1,7 @@
 import * as httpsV2 from 'firebase-functions/v2/https';
 import * as admin from 'firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
+import { selectDispatchSeries } from './operational/numberSeriesSelection';
 import {
   requireTrustedCompanyCapability,
   TRUSTED_CAPABILITY_MANAGE_DRIVERS,
@@ -241,22 +242,23 @@ export const staffWriteDispatch = httpsV2.onCall(
       };
       const outcome = await fs.runTransaction(async (tx) => {
         const ref = fs.collection('dispatches').doc(id.dispatchId);
-        const snap = await tx.get(ref);
+        const [snap, companyCurrent] = await Promise.all([
+          tx.get(ref), tx.get(fs.collection('companies').doc(decided.companyId)),
+        ]);
+        const companySettings = companyCurrent.data() || {};
         for (const [key, kind] of [['ticketSeriesId', 'ticket'], ['invoiceSeriesId', 'invoice']] as const) {
-          if (fields[key] === undefined) continue;
-          const enabledField = kind === 'ticket' ? 'managedTicketSeriesEnabled' : 'managedInvoiceSeriesEnabled';
-          if (compData?.[enabledField] !== true) {
-            throw new httpsV2.HttpsError('failed-precondition', `${key}_not_enabled`);
-          }
-          const seriesId = fields[key];
-          if (typeof seriesId !== 'string' || !/^[a-f0-9]{64}$/.test(seriesId)) {
-            throw new httpsV2.HttpsError('invalid-argument', `${key}_invalid`);
-          }
+          let seriesId: string | null;
+          try { seriesId = selectDispatchSeries({kind, jobOverride: fields[key],
+            operator: typeof fields.operator === 'string' ? fields.operator : '', company: companySettings}); }
+          catch (error) { throw new httpsV2.HttpsError('failed-precondition',
+            error instanceof Error ? error.message : `${key}_unavailable`); }
+          if (!seriesId) continue;
           const seriesSnap = await tx.get(fs.collection('numberSeries').doc(seriesId));
           const series = seriesSnap.data();
           if (!seriesSnap.exists || series?.companyId !== decided.companyId || series.kind !== kind || series.active !== true) {
             throw new httpsV2.HttpsError('failed-precondition', `${key}_unavailable`);
           }
+          fields[key] = seriesId;
         }
         const existing = snap.exists ? (snap.data() as Record<string, unknown>) : null;
         const replay = evaluateCreateIfAbsent({ existing, expected: identity });

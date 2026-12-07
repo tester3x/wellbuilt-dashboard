@@ -226,7 +226,7 @@ function StandardSettingsPage() {
             </SettingsSection>
             <SettingsSection id="billing" active={activeSection === 'billing'} title="Billing & rates">
               <InvoiceConfigCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
-              <NumberSeriesCard canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+              <NumberSeriesCard canEdit={hasCapability(user, 'manageCompany', userCompany)} operators={company.assignedOperators || []} />
               <RateSheetsCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)}
               onCreateJobType={label => { setActiveSection('field'); setNewJobTypeRequest({ label, key: Date.now() }); }} />
               <BillingConfigCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'editBilling', userCompany)} />

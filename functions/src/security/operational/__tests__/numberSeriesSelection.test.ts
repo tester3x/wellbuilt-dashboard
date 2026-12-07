@@ -1,0 +1,19 @@
+import { customerSeriesKey, selectDispatchSeries } from '../numberSeriesSelection';
+
+const A = 'a'.repeat(64), B = 'b'.repeat(64), C = 'c'.repeat(64);
+test('job override beats customer and company defaults without changing old jobs', () => {
+  const company = {managedTicketSeriesEnabled: true, ticketDefaultSeriesId: A,
+    numberSeriesCustomerDefaults: {[customerSeriesKey(' Slawson  Exploration ')]: {ticket: B}}};
+  expect(selectDispatchSeries({kind: 'ticket', company, operator: 'SLAWSON EXPLORATION'})).toBe(B);
+  expect(selectDispatchSeries({kind: 'ticket', company, operator: 'SLAWSON EXPLORATION', jobOverride: C})).toBe(C);
+  expect(selectDispatchSeries({kind: 'ticket', company, operator: 'Other'})).toBe(A);
+});
+test('white and gold defaults are independent and disabled modes refuse overrides', () => {
+  const company = {managedTicketSeriesEnabled: true, managedInvoiceSeriesEnabled: true,
+    ticketDefaultSeriesId: A, invoiceDefaultSeriesId: B};
+  expect(selectDispatchSeries({kind: 'ticket', company})).toBe(A);
+  expect(selectDispatchSeries({kind: 'invoice', company})).toBe(B);
+  expect(selectDispatchSeries({kind: 'invoice', company: {}})).toBeNull();
+  expect(() => selectDispatchSeries({kind: 'invoice', company: {}, jobOverride: C})).toThrow('series_not_enabled');
+  expect(() => selectDispatchSeries({kind: 'ticket', company: {managedTicketSeriesEnabled: true}})).toThrow('series_default_missing');
+});
