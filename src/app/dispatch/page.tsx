@@ -163,6 +163,7 @@ interface DispatchJob {
   loadCount?: number;  // Number of loads for this well (default 1)
   loadsCompleted?: number;  // How many loads finished so far
   serviceGroupId?: string;  // Links multi-driver service work dispatches
+  staffBatchId?: string;  // One intentional multi-well assignment action
   assignedDrivers?: string[];  // Crew list for multi-driver service work (denormalized)
   // Load transfer fields
   type?: 'dispatch' | 'transfer';
@@ -2634,7 +2635,7 @@ function DispatchPageInner() {
       assertCanPredispatch(driver);
       const firestore = getFirestoreDb();
 
-      const batchActionId = `multi_assign_${driver.key}_${selectedWells.size}`;
+      const batchActionId = `multi_assign_${crypto.randomUUID()}`;
       beginAction('multi-assign-modal', batchActionId);
 
       const assignedAt = Timestamp.now();
@@ -2664,6 +2665,7 @@ function DispatchPageInner() {
           packageId: 'water-hauling',
           packetRevision: 4,
           status: 'pending',
+          staffBatchId: batchActionId,
           notes: assignNotes || '',
           priority: priority.sortOrder,
           assignedAt,

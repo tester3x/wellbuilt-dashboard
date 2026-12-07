@@ -63,6 +63,7 @@ export interface BoardDispatchSource {
   wellName: string; ndicWellName?: string; jobType?: string; jobTypeId?: string;
   serviceType?: string; operator?: string; disposal?: string; source?: string;
   projectId?: string; serviceGroupId?: string; splitGroupId?: string; invoiceDocId?: string;
+  builderOwnership?: { kind?: string }; driverCreateAssignedAt?: unknown;
   loadCount?: number; loadsCompleted?: number;
 }
 export interface BoardProjectSource { id?: string; name: string; requiredBarrels?: number; plannedLoads?: number }
@@ -83,6 +84,7 @@ export function projectActiveBoardDispatches(
   return [...byId.values()].map(job => {
     const name = dispatchDriverDisplayName(job, drivers);
     const project = job.projectId ? projectById.get(job.projectId) : undefined;
+    const driverCreated = job.builderOwnership?.kind === 'driver' || job.driverCreateAssignedAt != null || job.source === 'driver';
     return {
       id: `dispatch:${job.id}`,
       groupId: job.projectId ? `project:${job.projectId}` : job.serviceGroupId ? `service:${job.serviceGroupId}` : undefined,
@@ -93,8 +95,8 @@ export function projectActiveBoardDispatches(
       driver: name,
       crewMembers: [{ dispatchId: job.id!, driverKey: resolveDispatchDriver(job, drivers)?.key,
         name, removable: false,
-        reason: job.source === 'driver' ? 'Driver-created job is owned by its builder' : 'Safe after-load removal requires a WB-T ticket handoff' }],
-      assignable: job.jobType === 'service' && job.source !== 'driver' && !job.splitGroupId,
+        reason: driverCreated ? 'Driver-created job is owned by its builder' : 'Safe after-load removal requires a WB-T ticket handoff' }],
+      assignable: job.jobType === 'service' && !driverCreated && !job.splitGroupId,
       requiredBarrels: project?.requiredBarrels, estimatedLoads: project?.plannedLoads,
       loads: remainingDispatchLoads(job),
     };

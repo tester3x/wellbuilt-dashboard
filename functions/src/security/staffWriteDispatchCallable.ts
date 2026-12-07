@@ -254,6 +254,7 @@ export const staffWriteDispatch = httpsV2.onCall(
             dispatchId: id.dispatchId,
             source: 'staff',
             splitGroupId: typeof fields.splitGroupId === 'string' ? fields.splitGroupId : undefined,
+            staffBatchId: typeof fields.staffBatchId === 'string' ? fields.staffBatchId : undefined,
           });
           if (conflict) throw new httpsV2.HttpsError('failed-precondition', 'driver_commitment_conflict');
         }

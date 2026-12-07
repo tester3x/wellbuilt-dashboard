@@ -33,7 +33,7 @@ test('multi-driver project remains one job card with one crew and summed active 
 test('driver-created dispatch projects once by document ID and commits its driver in the roster', () => {
   const driver = { key: 'driver-1', driverId: 'driver-1', companyId: 'company-1', displayName: 'Mara Driver' };
   const birth = { id: 'driver-job-1', companyId: 'company-1', driverId: 'driver-1', driverHash: 'legacy-1',
-    driverName: 'login-alias', source: 'driver', status: 'in_progress', jobType: 'service',
+    driverName: 'login-alias', builderOwnership: { kind: 'driver' }, status: 'in_progress', jobType: 'service',
     wellName: 'North Pad', serviceType: 'Hot Oiler', invoiceDocId: 'invoice-1', loadCount: 2, loadsCompleted: 1 };
   const projected = projectActiveBoardDispatches([birth, { ...birth }], [], [driver]);
   assert.equal(projected.length, 1);
@@ -48,6 +48,7 @@ test('driver-created dispatch projects once by document ID and commits its drive
     { key: 'free', name: 'Free Driver', eligible: true, onShift: true, activeJobs: 0, queuedJobs: 0 },
   ])[0].key, 'free');
   assert.equal(projectActiveBoardDispatches([{ ...birth, status: 'completed' }], [], [driver]).length, 0);
+  assert.equal(projected[0].assignable, false, 'driver-built work cannot receive a staff crew by presentation alias');
 });
 
 test('fresh conflict check sees a driver-created commitment before staff adds a crew load', () => {

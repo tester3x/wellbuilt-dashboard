@@ -21,7 +21,11 @@ test('same dispatch replay and split siblings pass, different live job conflicts
   expect(conflictingCommitment([{ ...jobs[0], driverCreateAssignedAt: 'timestamp' }],
     { ...input, dispatchId: 'staff-b', source: 'staff' })).toBe('dispatch-a');
   expect(conflictingCommitment([{ ...jobs[0], builderOwnership: { kind: 'staff', actorId: 'staff-a' } }],
-    { ...input, dispatchId: 'staff-b', source: 'staff' })).toBeNull();
+    { ...input, dispatchId: 'staff-b', source: 'staff' })).toBe('dispatch-a');
+  expect(conflictingCommitment([{ ...jobs[0], staffBatchId: 'batch-1' }],
+    { ...input, dispatchId: 'staff-b', source: 'staff', staffBatchId: 'batch-1' })).toBeNull();
+  expect(conflictingCommitment([{ ...jobs[0], staffBatchId: 'batch-1' }],
+    { ...input, dispatchId: 'staff-b', source: 'staff', staffBatchId: 'batch-2' })).toBe('dispatch-a');
   expect(conflictingCommitment([{ ...jobs[0], splitGroupId: 'split-1' }],
     { ...input, dispatchId: 'split-b', splitGroupId: 'split-1' })).toBeNull();
 });

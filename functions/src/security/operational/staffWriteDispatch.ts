@@ -36,6 +36,7 @@ export const DISPATCH_CREATE_ALLOWLIST = [
   'loadCount',
   'loadsCompleted',
   'serviceGroupId',
+  'staffBatchId',
   'assignedDrivers',
   'type',
   'transferFromDriver',

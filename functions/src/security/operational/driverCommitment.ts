@@ -12,6 +12,7 @@ export interface CommitmentJob {
   driverId?: unknown;
   status?: unknown;
   splitGroupId?: unknown;
+  staffBatchId?: unknown;
   source?: unknown;
   builderOwnership?: unknown;
   driverCreateAssignedAt?: unknown;
@@ -22,7 +23,7 @@ export function commitmentDocumentId(companyId: string, driverId: string): strin
 }
 
 export function conflictingCommitment(
-  jobs: CommitmentJob[], input: { companyId: string; driverId: string; dispatchId: string; splitGroupId?: string; source: 'staff' | 'driver' },
+  jobs: CommitmentJob[], input: { companyId: string; driverId: string; dispatchId: string; splitGroupId?: string; staffBatchId?: string; source: 'staff' | 'driver' },
 ): string | null {
   const group = input.splitGroupId?.trim() || '';
   for (const job of jobs) {
@@ -31,13 +32,9 @@ export function conflictingCommitment(
     // Planned split stops are one job family. A different independent job is
     // never silently made current or queued behind it.
     if (group && job.splitGroupId === group) continue;
-    // Existing Dashboard multi-well and service batching intentionally creates
-    // several staff dispatch documents for one driver. Preserve that contract
-    // until an explicit ordered-queue migration replaces it. Driver self-birth
-    // may not race or overlap either side of that staff batch.
-    const ownership = job.builderOwnership as { kind?: unknown } | undefined;
-    const driverCreated = ownership?.kind === 'driver' || job.driverCreateAssignedAt != null || job.source === 'driver';
-    if (input.source === 'staff' && !driverCreated) continue;
+    // A declared staff multi-well action is one intentional commitment family.
+    // An unrelated staff create must conflict just like a driver create.
+    if (input.source === 'staff' && input.staffBatchId && job.staffBatchId === input.staffBatchId) continue;
     return job.id;
   }
   return null;
@@ -45,7 +42,7 @@ export function conflictingCommitment(
 
 export async function reserveDriverCommitment(
   tx: Transaction, fs: Firestore,
-  input: { companyId: string; driverId: string; dispatchId: string; splitGroupId?: string; source: 'staff' | 'driver' },
+  input: { companyId: string; driverId: string; dispatchId: string; splitGroupId?: string; staffBatchId?: string; source: 'staff' | 'driver' },
 ): Promise<string | null> {
   const guard = fs.collection(DRIVER_COMMITMENTS_COLLECTION).doc(commitmentDocumentId(input.companyId, input.driverId));
   await tx.get(guard);
