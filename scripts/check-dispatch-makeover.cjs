@@ -22,6 +22,10 @@ const { chromium } = require('playwright');
     await page.getByRole('button', { name: 'Assign now' }).click();
     if (await page.locator('[aria-label="Available work"] article').count() !== 1) throw Error('Assigned card remained Available');
     if (!(await page.locator('[aria-label="Active jobs"]').getByText('ICEMAN FED CTB').isVisible())) throw Error('Assigned card missing from Active');
+    if (await page.locator('[aria-label="Active jobs"] article').filter({ hasText: 'ICEMAN FED CTB' }).count() !== 1) throw Error('Assignment produced duplicate Active cards');
+    const assignedDriver = page.locator('[aria-label="Drivers"] article').filter({ hasText: 'Jordan Lee' });
+    if (!(await assignedDriver.getByText('WORKING').isVisible()) || !(await assignedDriver.getByText('ICEMAN FED CTB').isVisible())) throw Error('Assigned driver disappeared or did not update in roster');
+    await page.screenshot({ path: `${output}/2026-12-06-wbd-dispatch-board-assigned.png`, fullPage: true });
     await page.locator('[aria-label="Drivers"] article').filter({ hasText: 'Alex Morgan' }).dragTo(page.locator('[aria-label="Available work"] article').first());
     if (!(await page.getByText('This driver is busy. Queue next is not available', { exact: false }).isVisible())) throw Error('Busy driver was silently assigned');
     await page.getByRole('button', { name: 'Cancel' }).click();
@@ -29,6 +33,6 @@ const { chromium } = require('playwright');
     await page.screenshot({ path: `${output}/2026-12-06-wbd-dispatch-board-phone.png`, fullPage: true });
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     if (width > 390) throw Error(`Mobile horizontal overflow: ${width}`);
-    console.log('PASS: free driver ordering, Assign now moves card, busy driver cannot silently queue, phone has no horizontal overflow.');
+    console.log('PASS: free driver ordering; one Active card with assigned driver; roster driver remains Working; busy driver cannot silently queue; phone has no horizontal overflow.');
   } finally { await browser.close(); fs.unlinkSync(bundle); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
