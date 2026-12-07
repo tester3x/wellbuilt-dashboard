@@ -12,6 +12,8 @@ import { writeSecurityAudit } from '../audit';
 import { evaluateExistingDispatchDriverUpdate } from './dispatchPacketPin';
 import { evaluateSplitLoadBudget } from './splitLoadBudget';
 import { statusAfterClosedLoad } from './dispatchRemoval';
+import { decideResolve, shiftAuthorityPath, type ShiftAuthorityRecord } from './shiftAuthority';
+import { DEFAULT_TICKET_CORRECTION_POLICY, parseTicketCorrectionPolicy } from '../ticketCorrectionPolicy';
 
 const MAX_JSON = 400_000;
 
@@ -55,6 +57,8 @@ export const upsertDriverInvoice = httpsV2.onCall(
 
     const inv = { ...data.invoice };
     stripPrivilege(inv);
+    // A phone may carry the display copy, but only the server freezes authority.
+    delete inv.ticketCorrectionPolicySnapshot;
     inv.driverId = driver.driverId;
     if (driver.companyId) {
       inv.companyId = driver.companyId;
@@ -76,6 +80,12 @@ export const upsertDriverInvoice = httpsV2.onCall(
     await admin.firestore().runTransaction(async tx => {
       const ex = await tx.get(ref);
       const prev = ex.exists ? ex.data() || {} : {};
+      const policyRef = admin.firestore().collection('ticket_correction_policies').doc(invoiceId);
+      const [policySnap, companySnap, shiftSnap] = await Promise.all([
+        tx.get(policyRef),
+        driver.companyId ? tx.get(admin.firestore().collection('companies').doc(driver.companyId)) : Promise.resolve(null),
+        tx.get(admin.firestore().doc(shiftAuthorityPath(driver.driverId))),
+      ]);
       if (ex.exists) {
         const owner = prev.driverId ? prev.driverId === driver.driverId : prev.driverHash === driver.driverId || (!!data.driverHash && prev.driverHash === data.driverHash);
         if (!owner) {
@@ -97,6 +107,24 @@ export const upsertDriverInvoice = httpsV2.onCall(
       }
       Object.assign(inv, protectCorrectionPhotoAssociations(prev, inv));
       const merged = data.merge === false ? { ...inv } : { ...prev, ...inv };
+      let correctionPolicyToCreate: Record<string, unknown> | null = null;
+      const prevStatus = String(prev.status || '').toLowerCase();
+      const nextStatus = String(merged.status || '').toLowerCase();
+      if (!policySnap.exists && !TERMINAL_STATUSES.has(prevStatus) &&
+          ['closed', 'complete', 'completed'].includes(nextStatus)) {
+        const rawPolicy = companySnap?.data()?.ticketCorrectionPolicy;
+        const policy = rawPolicy === undefined ? DEFAULT_TICKET_CORRECTION_POLICY : parseTicketCorrectionPolicy(rawPolicy);
+        if (!policy) throw new httpsV2.HttpsError('failed-precondition', 'Company correction policy needs review.');
+        const resolved = decideResolve((shiftSnap.data() || null) as ShiftAuthorityRecord | null,
+          { companyId: driver.companyId || '', driverId: driver.driverId });
+        const snapshot = { ...policy, companyId: driver.companyId || '', driverId: driver.driverId,
+          invoiceId, shiftPeriodId: policy.mode === 'end_of_shift' && resolved.state === 'open' ? resolved.periodId : null,
+          closedAt: FieldValue.serverTimestamp() };
+        correctionPolicyToCreate = snapshot;
+        inv.ticketCorrectionPolicySnapshot = snapshot;
+      } else if (prev.ticketCorrectionPolicySnapshot) {
+        inv.ticketCorrectionPolicySnapshot = prev.ticketCorrectionPolicySnapshot;
+      }
       if (['closed', 'complete', 'completed'].includes(String(merged.status || '').toLowerCase()) && merged.dispatchId) {
         const dispatch = await tx.get(admin.firestore().collection('dispatches').doc(String(merged.dispatchId)));
         const job = dispatch.data();
@@ -135,6 +163,7 @@ export const upsertDriverInvoice = httpsV2.onCall(
         }
       }
       if (!ex.exists) inv.createdAt = FieldValue.serverTimestamp();
+      if (correctionPolicyToCreate) tx.create(policyRef, correctionPolicyToCreate);
       tx.set(ref, inv, { merge: ex.exists && data.merge !== false });
     });
 

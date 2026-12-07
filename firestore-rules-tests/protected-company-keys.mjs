@@ -51,6 +51,7 @@ export const PROTECTED_COMPANY_KEYS = Object.freeze([
   CANONICAL_PROTECTED_ROOT,
   ...RESERVED_COMPANY_KEYS,
   'roleCapabilities',
+  'ticketCorrectionPolicy',
 ]);
 
 export const PLATFORM_ADMINS_COLLECTION = 'platform_admins';

@@ -53,6 +53,7 @@ export { staffIndependentDispatchJobs } from './independentDispatchJobsCallable'
 export { staffIndependentDispatchDirectory } from './independentDispatchDirectoryCallable';
 export { staffIndependentDriverProfiles } from './independentDriverProfilesCallable';
 export { staffSetCompanyJobPackage } from './companyJobPackagesCallable';
+export { staffSetTicketCorrectionPolicy } from './staffTicketCorrectionPolicy';
 export { staffCreateExternalGuestLink, externalGuestAssignment } from './externalGuestAssignmentCallable';
 export { adminSetOutsideDriverAccess } from './externalDriverCompanyAccess';
 export { createDriverDispatchIfAbsent } from './createDriverDispatchCallable';

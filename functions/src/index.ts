@@ -3671,6 +3671,7 @@ export {
   staffIndependentDispatchDirectory,
   staffIndependentDriverProfiles,
   staffSetCompanyJobPackage,
+  staffSetTicketCorrectionPolicy,
   staffCreateExternalGuestLink,
   externalGuestAssignment,
   adminSetOutsideDriverAccess,

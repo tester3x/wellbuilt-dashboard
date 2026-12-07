@@ -1,7 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { deleteField } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import { getFirebaseFunctions } from '@/lib/firebase';
 import { type CompanyConfig, updateCompanyFields } from '@/lib/companySettings';
 import {
   buildBooleanToggle,
@@ -20,6 +22,27 @@ interface Props {
 export function OperationsCard({ company, onSave, canEdit }: Props) {
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [correctionMode, setCorrectionMode] = useState<'off' | 'hours' | 'end_of_shift'>(company.ticketCorrectionPolicy?.mode || 'hours');
+  const [correctionHours, setCorrectionHours] = useState(company.ticketCorrectionPolicy?.hours || 24);
+  useEffect(() => {
+    setCorrectionMode(company.ticketCorrectionPolicy?.mode || 'hours');
+    setCorrectionHours(company.ticketCorrectionPolicy?.hours || 24);
+  }, [company.ticketCorrectionPolicy?.mode, company.ticketCorrectionPolicy?.hours]);
+
+  const saveCorrectionPolicy = async () => {
+    if (!canEdit) return;
+    setSaving('ticketCorrectionPolicy');
+    setError(null);
+    try {
+      await httpsCallable(getFirebaseFunctions(), 'staffSetTicketCorrectionPolicy')({
+        companyId: company.id, policy: { mode: correctionMode, hours: correctionMode === 'hours' ? correctionHours : 24 },
+      });
+      onSave();
+    } catch (err) {
+      console.error('Failed to save ticket correction policy:', err);
+      setError('Could not save the correction policy. Please try again.');
+    } finally { setSaving(null); }
+  };
 
   // Single write path for every control in this card. Two invariants:
   //  1. Capability gate — a user without manageCompany can never write. The
@@ -64,6 +87,29 @@ export function OperationsCard({ company, onSave, canEdit }: Props) {
       )}
 
       <div className="p-4 space-y-3">
+        <div className="rounded-md border border-gray-600 p-3 space-y-2">
+          <div className="text-white text-sm">Driver ticket corrections after job close</div>
+          <div className="text-gray-400 text-xs">Closing a job does not wait for this window. The selected policy is frozen for each job at close.</div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Post-close correction policy">
+            {(['off', 'hours', 'end_of_shift'] as const).map(mode => (
+              <button key={mode} type="button" aria-pressed={correctionMode === mode}
+                disabled={locked || saving === 'ticketCorrectionPolicy'} onClick={() => setCorrectionMode(mode)}
+                className={`rounded px-3 py-1 text-xs ${correctionMode === mode ? 'bg-orange-500 text-black' : 'bg-gray-700 text-gray-200'}`}>
+                {mode === 'off' ? 'Off' : mode === 'hours' ? 'Hours' : 'Until end of shift'}
+              </button>
+            ))}
+          </div>
+          {correctionMode === 'hours' && <label className="block text-xs text-gray-200">
+            Hours after close: {correctionHours}
+            <input type="range" min="1" max="168" step="1" value={correctionHours}
+              onChange={event => setCorrectionHours(Number(event.target.value))}
+              disabled={locked || saving === 'ticketCorrectionPolicy'} className="w-full" />
+          </label>}
+          {correctionMode === 'end_of_shift' && <div className="text-xs text-gray-400">Requires the job to close during its recorded shift. A missing shift binding leaves correction unavailable.</div>}
+          <button type="button" onClick={saveCorrectionPolicy}
+            disabled={locked || saving === 'ticketCorrectionPolicy'}
+            className="rounded bg-orange-500 px-3 py-1 text-xs font-semibold text-black disabled:opacity-50">Save correction policy</button>
+        </div>
         {/* Split Tickets toggle */}
         <div className="flex items-center justify-between">
           <div>
