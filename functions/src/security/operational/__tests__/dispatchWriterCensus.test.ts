@@ -61,7 +61,8 @@ describe('dispatch writer census after C3 audit repair', () => {
     const src = readFileSync(join(FUNCTIONS_SRC, 'security', 'operational', 'invoiceOps.ts'), 'utf8');
     expect(src).toMatch(/mode: 'update_only'/);
     expect(src).toMatch(/evaluateExistingDispatchDriverUpdate/);
-    expect(src).toMatch(/ref\.update\(patch\)/);
+    expect(src).toMatch(/firestore\.runTransaction/);
+    expect(src).toMatch(/tx\.update\(ref, patch\)/);
     expect(src).not.toMatch(/set\(d, \{ merge: true \}\)/);
     expect(src).not.toMatch(/collection\('dispatches'\)\.add/);
   });

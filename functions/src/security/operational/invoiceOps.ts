@@ -11,6 +11,7 @@ import { requireSecureDriver, assertSameCompany } from '../requireDriverAuth';
 import { writeSecurityAudit } from '../audit';
 import { evaluateExistingDispatchDriverUpdate } from './dispatchPacketPin';
 import { evaluateSplitLoadBudget } from './splitLoadBudget';
+import { statusAfterClosedLoad } from './dispatchRemoval';
 
 const MAX_JSON = 400_000;
 
@@ -158,7 +159,7 @@ export const upsertDriverDispatch = httpsV2.onCall(
   async (request) => {
     const data = (request.data || {}) as {
       dispatchId?: string;
-      dispatch?: Record<string, unknown>;
+      dispatch: Record<string, unknown>;
       driverHash?: string;
     };
     if (!data.dispatch || typeof data.dispatch !== 'object' || Array.isArray(data.dispatch)) {
@@ -176,11 +177,19 @@ export const upsertDriverDispatch = httpsV2.onCall(
     }
     const firestore = admin.firestore();
     const ref = firestore.collection('dispatches').doc(dispatchId);
-    const ex = await ref.get();
+    const outcome = await firestore.runTransaction(async tx => {
+    const ex = await tx.get(ref);
     const prev = ex.exists ? (ex.data() || {}) : null;
+    const prevStatus = String((prev || {}).status || '').toLowerCase();
+    if (prevStatus === 'completed' && typeof data.dispatch.invoiceDocId === 'string' && !!data.dispatch.invoiceDocId
+      && prev?.removalConsumedInvoiceDocId === data.dispatch.invoiceDocId
+      && data.dispatch.status === 'pending' && prev?.companyId === driver.companyId
+      && prev?.driverId === driver.driverId) {
+      return { result: 'already_consumed' as const };
+    }
     const decided = evaluateExistingDispatchDriverUpdate({
       existing: prev,
-      caller: { driverId: driver.driverId, companyId: driver.companyId },
+      caller: { driverId: driver.driverId, companyId: driver.companyId as string },
       patch: data.dispatch,
     });
     if (!decided.ok) {
@@ -191,13 +200,12 @@ export const upsertDriverDispatch = httpsV2.onCall(
       }
       throw new httpsV2.HttpsError('failed-precondition', msg);
     }
-    const prevStatus = String((prev || {}).status || '').toLowerCase();
     if (TERMINAL_STATUSES.has(prevStatus)) {
       throw new httpsV2.HttpsError('failed-precondition', 'Cannot reopen terminal dispatch');
     }
     if (data.dispatch.status === 'pending') {
       const invoiceDocId = String(data.dispatch.invoiceDocId || '').trim();
-      const closedInvoice = await firestore.collection('invoices').doc(invoiceDocId).get();
+      const closedInvoice = await tx.get(firestore.collection('invoices').doc(invoiceDocId));
       const invoice = closedInvoice.data();
       if (!closedInvoice.exists || invoice?.companyId !== driver.companyId
         || invoice?.dispatchId !== dispatchId || invoice?.status !== 'closed') {
@@ -234,7 +242,13 @@ export const upsertDriverDispatch = httpsV2.onCall(
       if (next !== prevStatus && !allowed.includes(next)) {
         throw new httpsV2.HttpsError('failed-precondition', `invalid_transition:${prevStatus}->${next}`);
       }
-      patch.status = next;
+      const boundary = statusAfterClosedLoad(next, prev?.removalState);
+      patch.status = boundary.status;
+      if (boundary.consumeRemoval) {
+        patch.removalState = 'consumed';
+        patch.removalConsumedInvoiceDocId = data.dispatch.invoiceDocId;
+        patch.completedAt = Date.now();
+      }
       if (next === 'pending') {
         // The finished leg owns its invoice and location history. The shared
         // dispatch card is now the next, unstarted load.
@@ -252,14 +266,16 @@ export const upsertDriverDispatch = httpsV2.onCall(
     delete patch.policyHash;
     delete patch.companyId;
     delete patch.driverId;
-    await ref.update(patch);
+    tx.update(ref, patch);
+    return { result: patch.removalState === 'consumed' ? 'removal_consumed' as const : 'updated' as const };
+    });
     await writeSecurityAudit({
       action: 'upsertDriverDispatch',
       actorUid: driver.uid,
       driverId: driver.driverId,
       detail: { dispatchId, mode: 'update_only' },
     });
-    return { ok: true, dispatchId };
+    return { ok: true, dispatchId, ...outcome };
   },
 );
 

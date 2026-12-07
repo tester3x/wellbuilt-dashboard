@@ -35,6 +35,7 @@ import {
 import { packageIndexDocId } from './operational/jobPacketPublish';
 import { INDEX_COLLECTION } from './operational/jobPacketRevisionStore';
 import { reserveDriverCommitment } from './operational/driverCommitment';
+import { validStaffBatchUse } from './operational/staffBatch';
 
 const ALLOWED_KEYS = new Set(['op', 'dispatchId', 'record', 'packetRef']);
 
@@ -248,6 +249,16 @@ export const staffWriteDispatch = httpsV2.onCall(
         if (replay.result === 'already_exists') {
           return { result: 'already_exists' as const, dispatchId: id.dispatchId };
         }
+        const batchId = typeof fields.staffBatchId === 'string' ? fields.staffBatchId : '';
+        const batchRef = batchId ? fs.collection('staff_dispatch_batches').doc(batchId) : null;
+        const batchSnap = batchRef ? await tx.get(batchRef) : null;
+        const batch = batchSnap?.exists ? batchSnap.data() || {} : null;
+        const used = batch?.dispatchByWell && typeof batch.dispatchByWell === 'object'
+          ? batch.dispatchByWell as Record<string, string> : {};
+        if (batchId && !validStaffBatchUse(batch, { companyId: decided.companyId, actorUid: access.uid,
+          driverId: String(fields.driverId || ''), wellName, dispatchId: id.dispatchId, nowMs: Date.now() })) {
+          throw new httpsV2.HttpsError('failed-precondition', 'unissued_or_mismatched_staff_batch');
+        }
         if (typeof fields.driverId === 'string' && fields.driverId) {
           const conflict = await reserveDriverCommitment(tx, fs, {
             companyId: decided.companyId, driverId: fields.driverId,
@@ -258,6 +269,7 @@ export const staffWriteDispatch = httpsV2.onCall(
           });
           if (conflict) throw new httpsV2.HttpsError('failed-precondition', 'driver_commitment_conflict');
         }
+        if (batchRef) tx.update(batchRef, { dispatchByWell: { ...used, [wellName]: id.dispatchId } });
         tx.create(ref, {
           ...fields,
           ...binding,

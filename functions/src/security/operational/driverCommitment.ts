@@ -13,9 +13,46 @@ export interface CommitmentJob {
   status?: unknown;
   splitGroupId?: unknown;
   staffBatchId?: unknown;
+  projectId?: unknown;
   source?: unknown;
   builderOwnership?: unknown;
   driverCreateAssignedAt?: unknown;
+}
+
+export interface NextCommitment {
+  commitmentId: string;
+  jobKind: 'project';
+  jobId: string;
+  ordinal: number;
+}
+
+export function planNextCommitment(input: {
+  currentJobs: CommitmentJob[];
+  existingNext: NextCommitment[];
+  companyId: string;
+  driverId: string;
+  requestId: string;
+  jobId: string;
+  revision: number;
+  expectedRevision: number;
+}): { ok: true; result: 'queued' | 'already_queued'; next: NextCommitment[]; revision: number }
+  | { ok: false; reason: string } {
+  const { currentJobs, existingNext, companyId, driverId, requestId, jobId, revision, expectedRevision } = input;
+  const replay = existingNext.find(row => row.commitmentId === requestId);
+  if (replay) return replay.jobId === jobId
+    ? { ok: true, result: 'already_queued', next: existingNext, revision }
+    : { ok: false, reason: 'queue_request_reused' };
+  if (revision !== expectedRevision) return { ok: false, reason: 'stale_queue_revision' };
+  if (!currentJobs.some(job => job.companyId === companyId && job.driverId === driverId
+    && ACTIVE_STATUSES.has(String(job.status || '')))) return { ok: false, reason: 'no_current_commitment' };
+  if (currentJobs.some(job => job.companyId === companyId && job.driverId === driverId
+    && ACTIVE_STATUSES.has(String(job.status || '')) && job.projectId === jobId)) {
+    return { ok: false, reason: 'job_already_current' };
+  }
+  if (existingNext.length >= 20) return { ok: false, reason: 'queue_full' };
+  if (existingNext.some(row => row.jobKind === 'project' && row.jobId === jobId)) return { ok: false, reason: 'job_already_queued' };
+  return { ok: true, result: 'queued', revision: revision + 1,
+    next: [...existingNext, { commitmentId: requestId, jobKind: 'project', jobId, ordinal: existingNext.length + 1 }] };
 }
 
 export function commitmentDocumentId(companyId: string, driverId: string): string {

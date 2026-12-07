@@ -42,6 +42,10 @@ export {
 } from './adminDashboardCatalog';
 export { dismissDispatch } from './dismissDispatchCallable';
 export { staffWriteDispatch } from './staffWriteDispatchCallable';
+export { staffIssueDispatchBatch } from './staffIssueDispatchBatchCallable';
+export { staffReviseProject } from './staffReviseProjectCallable';
+export { staffSetDispatchRemoval } from './staffSetDispatchRemovalCallable';
+export { staffQueueNextProject } from './staffQueueNextProjectCallable';
 export { staffExternalAssignmentDelivery } from './externalAssignmentDeliveryCallable';
 export { staffIndependentDispatchJobs } from './independentDispatchJobsCallable';
 export { staffIndependentDispatchDirectory } from './independentDispatchDirectoryCallable';

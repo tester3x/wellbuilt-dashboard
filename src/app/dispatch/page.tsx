@@ -92,6 +92,7 @@ import {
   type CreateProjectWorkflowState,
   type FirestoreProjectWriter,
   type ProjectDataInput,
+  issueStaffDispatchBatch,
 } from '@/lib/staffWriteDispatch';
 import { hasCapability, isPlatformAdmin } from '@/lib/auth';
 import {
@@ -2655,6 +2656,11 @@ function DispatchPageInner() {
 
       const batchActionId = `multi_assign_${crypto.randomUUID()}`;
       beginAction('multi-assign-modal', batchActionId);
+      const batchId = selectedWells.size > 1 ? await issueStaffDispatchBatch({
+        actionId: batchActionId,
+        driverId: String(assignmentIdentityForDriver(driver).driverId || ''),
+        wellNames: [...selectedWells.keys()],
+      }) : '';
 
       const assignedAt = Timestamp.now();
       // Create one dispatch doc per well with loadCount from Action # boxes
@@ -2683,7 +2689,7 @@ function DispatchPageInner() {
           packageId: 'water-hauling',
           packetRevision: 4,
           status: 'pending',
-          staffBatchId: batchActionId,
+          ...(batchId ? { staffBatchId: batchId } : {}),
           notes: assignNotes || '',
           priority: priority.sortOrder,
           assignedAt,

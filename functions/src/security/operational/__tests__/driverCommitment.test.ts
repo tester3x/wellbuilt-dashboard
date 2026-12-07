@@ -1,4 +1,4 @@
-import { commitmentDocumentId, conflictingCommitment, reserveDriverCommitment } from '../driverCommitment';
+import { commitmentDocumentId, conflictingCommitment, reserveDriverCommitment, planNextCommitment } from '../driverCommitment';
 
 const input = { companyId: 'company-a', driverId: 'driver-a', dispatchId: 'dispatch-a', source: 'driver' as const };
 
@@ -53,4 +53,21 @@ test('two serialized births from staff and driver paths cannot both claim differ
   expect(await attempt('driver-job')).toBe('staff-job');
   expect(guards).toEqual(['staff-job']);
   expect(rows).toHaveLength(1);
+});
+
+test('ordered next project is distinct from current, retry stable, and company scoped', () => {
+  const base = { currentJobs: [{ id: 'current', companyId: 'company-a', driverId: 'driver-a', status: 'in_progress' }],
+    existingNext: [], companyId: 'company-a', driverId: 'driver-a', requestId: 'next-1', jobId: 'project-1',
+    revision: 0, expectedRevision: 0 };
+  const first = planNextCommitment(base);
+  expect(first).toMatchObject({ ok: true, result: 'queued', revision: 1,
+    next: [{ commitmentId: 'next-1', jobId: 'project-1', ordinal: 1 }] });
+  if (!first.ok) throw new Error('queue rejected');
+  expect(planNextCommitment({ ...base, existingNext: first.next, revision: 1 }))
+    .toMatchObject({ ok: true, result: 'already_queued', revision: 1 });
+  expect(planNextCommitment({ ...base, existingNext: first.next, revision: 1,
+    expectedRevision: 1, requestId: 'next-2', jobId: 'project-2' }))
+    .toMatchObject({ ok: true, revision: 2, next: [{ ordinal: 1 }, { ordinal: 2 }] });
+  expect(planNextCommitment({ ...base, companyId: 'company-b' }))
+    .toEqual({ ok: false, reason: 'no_current_commitment' });
 });

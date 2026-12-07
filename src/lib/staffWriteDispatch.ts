@@ -91,6 +91,16 @@ export async function staffCreateDispatch(
   return runCreateDispatch(invoker(), record, options?.coordinator, options);
 }
 
+export async function issueStaffDispatchBatch(input: {
+  actionId: string; driverId: string; wellNames: string[];
+}): Promise<string> {
+  const fn = httpsCallable(getFirebaseFunctions(), 'staffIssueDispatchBatch');
+  const response = await fn(input);
+  const data = response.data as { ok?: boolean; batchId?: string };
+  if (!data?.ok || typeof data.batchId !== 'string') throw new Error('Batch issuance failed');
+  return data.batchId;
+}
+
 export function clearRetainedCreation(unitKeyOrActionId?: string, coordinator?: DispatchCreationCoordinator): void {
   (coordinator || getGlobalCreationCoordinator()).clear(unitKeyOrActionId);
 }
