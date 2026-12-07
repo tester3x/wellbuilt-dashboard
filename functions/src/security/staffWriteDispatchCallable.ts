@@ -244,6 +244,10 @@ export const staffWriteDispatch = httpsV2.onCall(
         const snap = await tx.get(ref);
         for (const [key, kind] of [['ticketSeriesId', 'ticket'], ['invoiceSeriesId', 'invoice']] as const) {
           if (fields[key] === undefined) continue;
+          const enabledField = kind === 'ticket' ? 'managedTicketSeriesEnabled' : 'managedInvoiceSeriesEnabled';
+          if (compData?.[enabledField] !== true) {
+            throw new httpsV2.HttpsError('failed-precondition', `${key}_not_enabled`);
+          }
           const seriesId = fields[key];
           if (typeof seriesId !== 'string' || !/^[a-f0-9]{64}$/.test(seriesId)) {
             throw new httpsV2.HttpsError('invalid-argument', `${key}_invalid`);
