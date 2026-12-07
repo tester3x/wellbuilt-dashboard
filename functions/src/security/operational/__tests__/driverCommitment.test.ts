@@ -1,4 +1,4 @@
-import { commitmentDocumentId, conflictingCommitment, reserveDriverCommitment, planNextCommitment } from '../driverCommitment';
+import { commitmentDocumentId, conflictingCommitment, reserveDriverCommitment, planNextCommitment, parseQueuedProjectDraft } from '../driverCommitment';
 
 const input = { companyId: 'company-a', driverId: 'driver-a', dispatchId: 'dispatch-a', source: 'driver' as const };
 
@@ -56,18 +56,40 @@ test('two serialized births from staff and driver paths cannot both claim differ
 });
 
 test('ordered next project is distinct from current, retry stable, and company scoped', () => {
+  const draft = { pickup: 'Gunslinger', dropoff: 'Hydro Clear', bbls: 180, loadCount: 1,
+    jobTypeId: 'pw', projectRevision: 2,
+    packet: { packageId: 'water-hauling', packetRevision: 4, contentHash: 'content', policyHash: 'policy' } };
   const base = { currentJobs: [{ id: 'current', companyId: 'company-a', driverId: 'driver-a', status: 'in_progress' }],
     existingNext: [], companyId: 'company-a', driverId: 'driver-a', requestId: 'next-1', jobId: 'project-1',
-    revision: 0, expectedRevision: 0 };
+    draft, revision: 0, expectedRevision: 0 };
   const first = planNextCommitment(base);
   expect(first).toMatchObject({ ok: true, result: 'queued', revision: 1,
     next: [{ commitmentId: 'next-1', jobId: 'project-1', ordinal: 1 }] });
   if (!first.ok) throw new Error('queue rejected');
   expect(planNextCommitment({ ...base, existingNext: first.next, revision: 1 }))
     .toMatchObject({ ok: true, result: 'already_queued', revision: 1 });
+  expect(planNextCommitment({ ...base, existingNext: [{ ...first.next[0], draft: {
+    packet: { policyHash: 'policy', contentHash: 'content', packetRevision: 4, packageId: 'water-hauling' },
+    projectRevision: 2, jobTypeId: 'pw', loadCount: 1, bbls: 180, dropoff: 'Hydro Clear', pickup: 'Gunslinger',
+  } }], revision: 1 })).toMatchObject({ ok: true, result: 'already_queued' });
+  expect(planNextCommitment({ ...base, existingNext: first.next, revision: 1,
+    draft: { ...draft, pickup: 'Another site' } })).toEqual({ ok: false, reason: 'queue_request_reused' });
   expect(planNextCommitment({ ...base, existingNext: first.next, revision: 1,
     expectedRevision: 1, requestId: 'next-2', jobId: 'project-2' }))
     .toMatchObject({ ok: true, revision: 2, next: [{ ordinal: 1 }, { ordinal: 2 }] });
   expect(planNextCommitment({ ...base, companyId: 'company-b' }))
     .toEqual({ ok: false, reason: 'no_current_commitment' });
+});
+
+test('a queue draft needs the exact selected pickup, destination, quantity, load count and packet revision', () => {
+  const draft = { pickup: ' Gunslinger ', dropoff: ' Hydro Clear ', bbls: 180, loadCount: 2,
+    jobTypeId: 'pw', projectRevision: 3, packetRef: { packageId: 'water-hauling', revision: 4 } };
+  expect(parseQueuedProjectDraft(draft)).toMatchObject({ pickup: 'Gunslinger', dropoff: 'Hydro Clear',
+    bbls: 180, loadCount: 2, projectRevision: 3, packetRef: { revision: 4 } });
+  for (const invalid of [
+    { ...draft, pickup: '' }, { ...draft, dropoff: '' }, { ...draft, bbls: 0 },
+    { ...draft, loadCount: 0 }, { ...draft, projectRevision: -1 },
+    { ...draft, packetRef: { packageId: 'water-hauling', revision: 'latest' } },
+    { ...draft, extra: 'caller authority' },
+  ]) expect(parseQueuedProjectDraft(invalid)).toBeNull();
 });

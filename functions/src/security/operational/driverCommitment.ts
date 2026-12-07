@@ -24,6 +24,49 @@ export interface NextCommitment {
   jobKind: 'project';
   jobId: string;
   ordinal: number;
+  /** Complete intent, still planning-only until a governed server promotion exists. */
+  draft?: QueuedProjectDraft;
+}
+
+export interface QueuedProjectDraft {
+  pickup: string;
+  dropoff: string;
+  bbls: number;
+  loadCount: number;
+  jobTypeId: string;
+  projectRevision: number;
+  packet: { packageId: string; packetRevision: number; contentHash: string; policyHash: string };
+}
+
+/** Validate the selected load rather than treating a project ID as a ready job. */
+export function parseQueuedProjectDraft(raw: unknown): Omit<QueuedProjectDraft, 'packet'> &
+  { packetRef: { packageId: string; revision: number } } | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const row = raw as Record<string, unknown>;
+  if (Object.keys(row).some(key => !['pickup', 'dropoff', 'bbls', 'loadCount', 'jobTypeId', 'projectRevision', 'packetRef'].includes(key))) return null;
+  const pickup = typeof row.pickup === 'string' ? row.pickup.trim() : '';
+  const dropoff = typeof row.dropoff === 'string' ? row.dropoff.trim() : '';
+  const jobTypeId = typeof row.jobTypeId === 'string' ? row.jobTypeId.trim() : '';
+  const packetRef = row.packetRef as Record<string, unknown> | null;
+  if (!pickup || pickup.length > 200 || !dropoff || dropoff.length > 200
+    || !/^[A-Za-z0-9_-]{1,120}$/.test(jobTypeId)
+    || typeof row.bbls !== 'number' || !Number.isFinite(row.bbls) || row.bbls <= 0 || row.bbls > 1_000_000
+    || !Number.isInteger(row.loadCount) || Number(row.loadCount) < 1 || Number(row.loadCount) > 20
+    || !Number.isSafeInteger(row.projectRevision) || Number(row.projectRevision) < 0
+    || !packetRef || typeof packetRef !== 'object' || Array.isArray(packetRef)
+    || Object.keys(packetRef).some(key => !['packageId', 'revision'].includes(key))
+    || typeof packetRef.packageId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(packetRef.packageId)
+    || !Number.isSafeInteger(packetRef.revision) || Number(packetRef.revision) < 1) return null;
+  return { pickup, dropoff, bbls: row.bbls, loadCount: Number(row.loadCount), jobTypeId,
+    projectRevision: Number(row.projectRevision),
+    packetRef: { packageId: packetRef.packageId, revision: Number(packetRef.revision) } };
+}
+
+function sameQueuedDraft(a: QueuedProjectDraft | undefined, b: QueuedProjectDraft): boolean {
+  return !!a && a.pickup === b.pickup && a.dropoff === b.dropoff && a.bbls === b.bbls
+    && a.loadCount === b.loadCount && a.jobTypeId === b.jobTypeId && a.projectRevision === b.projectRevision
+    && a.packet?.packageId === b.packet.packageId && a.packet.packetRevision === b.packet.packetRevision
+    && a.packet.contentHash === b.packet.contentHash && a.packet.policyHash === b.packet.policyHash;
 }
 
 export function planNextCommitment(input: {
@@ -33,13 +76,14 @@ export function planNextCommitment(input: {
   driverId: string;
   requestId: string;
   jobId: string;
+  draft: QueuedProjectDraft;
   revision: number;
   expectedRevision: number;
 }): { ok: true; result: 'queued' | 'already_queued'; next: NextCommitment[]; revision: number }
   | { ok: false; reason: string } {
-  const { currentJobs, existingNext, companyId, driverId, requestId, jobId, revision, expectedRevision } = input;
+  const { currentJobs, existingNext, companyId, driverId, requestId, jobId, draft, revision, expectedRevision } = input;
   const replay = existingNext.find(row => row.commitmentId === requestId);
-  if (replay) return replay.jobId === jobId
+  if (replay) return replay.jobId === jobId && sameQueuedDraft(replay.draft, draft)
     ? { ok: true, result: 'already_queued', next: existingNext, revision }
     : { ok: false, reason: 'queue_request_reused' };
   if (revision !== expectedRevision) return { ok: false, reason: 'stale_queue_revision' };
@@ -52,7 +96,7 @@ export function planNextCommitment(input: {
   if (existingNext.length >= 20) return { ok: false, reason: 'queue_full' };
   if (existingNext.some(row => row.jobKind === 'project' && row.jobId === jobId)) return { ok: false, reason: 'job_already_queued' };
   return { ok: true, result: 'queued', revision: revision + 1,
-    next: [...existingNext, { commitmentId: requestId, jobKind: 'project', jobId, ordinal: existingNext.length + 1 }] };
+    next: [...existingNext, { commitmentId: requestId, jobKind: 'project', jobId, ordinal: existingNext.length + 1, draft }] };
 }
 
 export function commitmentDocumentId(companyId: string, driverId: string): string {
