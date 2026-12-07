@@ -24,8 +24,12 @@ export interface NextCommitment {
   jobKind: 'project';
   jobId: string;
   ordinal: number;
-  /** Complete intent, still planning-only until a governed server promotion exists. */
+  /** Complete selected load; promotion still requires a verified server close boundary. */
   draft?: QueuedProjectDraft;
+  afterDispatchId?: string;
+  dispatchId?: string;
+  queuedByUid?: string;
+  reviewReason?: string;
 }
 
 export interface QueuedProjectDraft {
@@ -77,30 +81,41 @@ export function planNextCommitment(input: {
   requestId: string;
   jobId: string;
   draft: QueuedProjectDraft;
+  queuedByUid: string;
   revision: number;
   expectedRevision: number;
 }): { ok: true; result: 'queued' | 'already_queued'; next: NextCommitment[]; revision: number }
   | { ok: false; reason: string } {
-  const { currentJobs, existingNext, companyId, driverId, requestId, jobId, draft, revision, expectedRevision } = input;
+  const { currentJobs, existingNext, companyId, driverId, requestId, jobId, draft, queuedByUid, revision, expectedRevision } = input;
   const replay = existingNext.find(row => row.commitmentId === requestId);
-  if (replay) return replay.jobId === jobId && sameQueuedDraft(replay.draft, draft)
+  if (replay) return replay.jobId === jobId && replay.queuedByUid === queuedByUid && sameQueuedDraft(replay.draft, draft)
     ? { ok: true, result: 'already_queued', next: existingNext, revision }
     : { ok: false, reason: 'queue_request_reused' };
   if (revision !== expectedRevision) return { ok: false, reason: 'stale_queue_revision' };
-  if (!currentJobs.some(job => job.companyId === companyId && job.driverId === driverId
-    && ACTIVE_STATUSES.has(String(job.status || '')))) return { ok: false, reason: 'no_current_commitment' };
+  const active = currentJobs.filter(job => job.companyId === companyId && job.driverId === driverId
+    && ACTIVE_STATUSES.has(String(job.status || '')));
+  if (!active.length) return { ok: false, reason: 'no_current_commitment' };
   if (currentJobs.some(job => job.companyId === companyId && job.driverId === driverId
     && ACTIVE_STATUSES.has(String(job.status || '')) && job.projectId === jobId)) {
     return { ok: false, reason: 'job_already_current' };
   }
   if (existingNext.length >= 20) return { ok: false, reason: 'queue_full' };
   if (existingNext.some(row => row.jobKind === 'project' && row.jobId === jobId)) return { ok: false, reason: 'job_already_queued' };
+  if (existingNext.length === 0 && active.length !== 1) return { ok: false, reason: 'current_family_requires_review' };
+  const afterDispatchId = existingNext.length ? existingNext[existingNext.length - 1].dispatchId : active[0].id;
+  if (!afterDispatchId) return { ok: false, reason: 'queue_predecessor_requires_review' };
   return { ok: true, result: 'queued', revision: revision + 1,
-    next: [...existingNext, { commitmentId: requestId, jobKind: 'project', jobId, ordinal: existingNext.length + 1, draft }] };
+    next: [...existingNext, { commitmentId: requestId, jobKind: 'project', jobId,
+      ordinal: existingNext.length + 1, draft, afterDispatchId,
+      dispatchId: queuedDispatchId(companyId, driverId, requestId), queuedByUid }] };
 }
 
 export function commitmentDocumentId(companyId: string, driverId: string): string {
   return createHash('sha256').update(`${companyId.length}:${companyId}${driverId.length}:${driverId}`).digest('hex');
+}
+
+export function queuedDispatchId(companyId: string, driverId: string, commitmentId: string): string {
+  return 'queue_' + createHash('sha256').update(`${companyId.length}:${companyId}${driverId.length}:${driverId}${commitmentId.length}:${commitmentId}`).digest('hex');
 }
 
 export function conflictingCommitment(

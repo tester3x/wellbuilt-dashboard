@@ -43,7 +43,9 @@ test('queue stores the selected load and verified packet pin, never a project ID
     requestId: 'next-1', expectedRevision: 0, draft } })).toMatchObject({ ok: true, result: 'queued', revision: 1 });
   expect(writes).toHaveLength(1);
   expect(writes[0].path).toMatch(/^driver_commitments\//);
+  expect(writes[0].value.lastDispatchId).toBe('current');
   expect(writes[0].value.next).toEqual([expect.objectContaining({ jobId: 'project-1', ordinal: 1,
+    afterDispatchId: 'current', queuedByUid: 'staff',
     draft: expect.objectContaining({ pickup: 'Gunslinger', dropoff: 'Hydro Clear', bbls: 180,
       packet: { packageId: 'water-hauling', packetRevision: 4, contentHash: 'content', policyHash: 'policy' } }) })]);
 });

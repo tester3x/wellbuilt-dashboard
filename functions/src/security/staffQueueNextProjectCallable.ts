@@ -58,12 +58,16 @@ export const staffQueueNextProject = httpsV2.onCall(
       const next = Array.isArray(prior.next) ? prior.next as NextCommitment[] : [];
       const decided = planNextCommitment({ currentJobs: current.docs.map(doc => ({ id: doc.id, ...doc.data() })),
         existingNext: next, companyId: trusted.companyId, driverId,
-        requestId, jobId: projectId, draft,
+        requestId, jobId: projectId, draft, queuedByUid: trusted.uid,
         revision: Number.isSafeInteger(prior.queueRevision) ? prior.queueRevision : 0,
         expectedRevision: Number(raw.expectedRevision) });
       if (!decided.ok) throw new httpsV2.HttpsError('failed-precondition', decided.reason);
       if (decided.result === 'queued') tx.set(guardRef, { companyId: trusted.companyId, driverId,
-        next: decided.next, queueRevision: decided.revision, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+        next: decided.next, queueRevision: decided.revision,
+        // Older active dispatches may predate the shared guard. Pin the exact
+        // predecessor when the first queued load is accepted in this transaction.
+        ...(next.length === 0 ? { lastDispatchId: decided.next[0].afterDispatchId } : {}),
+        updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       return { ok: true, result: decided.result, driverId,
         commitmentId: requestId, ordinal: decided.next.find(row => row.commitmentId === requestId)?.ordinal,
         revision: decided.revision };

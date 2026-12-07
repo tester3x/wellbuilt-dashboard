@@ -3662,6 +3662,8 @@ export {
   staffReviseProject,
   staffSetDispatchRemoval,
   staffQueueNextProject,
+  onQueueCurrentInvoiceWritten,
+  onQueueCurrentDispatchUpdated,
   readDriverCommitmentState,
   staffExternalAssignmentDelivery,
   staffIndependentDispatchJobs,

@@ -61,7 +61,7 @@ test('ordered next project is distinct from current, retry stable, and company s
     packet: { packageId: 'water-hauling', packetRevision: 4, contentHash: 'content', policyHash: 'policy' } };
   const base = { currentJobs: [{ id: 'current', companyId: 'company-a', driverId: 'driver-a', status: 'in_progress' }],
     existingNext: [], companyId: 'company-a', driverId: 'driver-a', requestId: 'next-1', jobId: 'project-1',
-    draft, revision: 0, expectedRevision: 0 };
+    draft, queuedByUid: 'staff', revision: 0, expectedRevision: 0 };
   const first = planNextCommitment(base);
   expect(first).toMatchObject({ ok: true, result: 'queued', revision: 1,
     next: [{ commitmentId: 'next-1', jobId: 'project-1', ordinal: 1 }] });
