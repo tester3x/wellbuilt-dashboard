@@ -3304,7 +3304,7 @@ function DispatchPageInner() {
             if (project) openProjectEditor(project);
             else { setMessage('This job uses its existing details editor.'); setBoardMode('detail'); setWorkspaceTab('jobs'); }
           }}
-          onCreate={() => { cancelProject(); setBoardMode('detail'); setWorkspaceTab('build'); }}
+          onCreate={() => { cancelProject(); handleBuilderTabChange('projects'); setBoardMode('detail'); setWorkspaceTab('build'); }}
           onCompleted={() => { setBoardMode('detail'); setWorkspaceTab('jobs'); setRightPanelTab('completed'); }}
         />}
         {boardMode === 'detail' && <><div className="dispatch-board-heading"><div><h1>Dispatch details</h1><p>Build assignments, review all wells, and manage job history.</p></div><div className="dispatch-board-summary" aria-label="Dispatch overview"><span>{queueReady?needsPullSplit.unassigned:'—'} ready · unassigned</span><button type="button" onClick={()=>{setRightPanelTab('cancelled');setWorkspaceTab('jobs');}}>{dispatches.filter(isCancelledDispatchCard).length} jobs need review</button></div></div>
