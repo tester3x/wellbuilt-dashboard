@@ -53,10 +53,18 @@ async function fixture({ invoiceStatus = 'closed', dispatchStatus = 'completed',
     fs.collection('driver_shift_authority').doc(driverId).set({ companyId, driverId, initialized: true,
       openPeriodId: '2026-12-07_070000', originLocalDate: '2026-12-07', version: 1 }),
     fs.collection('dispatches').doc(afterId).set({ companyId, driverId, status: dispatchStatus }),
-    fs.collection('invoices').doc(invoiceId).set({ companyId, driverId, dispatchId: afterId, status: invoiceStatus }),
+    fs.collection('invoices').doc(invoiceId).set({ companyId, driverId, dispatchId: afterId,
+      status: invoiceStatus, ticketSummaries: [{ docId: `ticket_${tag}`, ticketNumber: `T_${tag}` }] }),
     fs.collection('driver_commitments').doc(commitmentDocumentId(companyId, driverId)).set({
       companyId, driverId, next, lastDispatchId: afterId, queueRevision: 1 }),
   ]);
+  const submitBatch = fs.batch();
+  submitBatch.create(fs.collection('tickets').doc(`ticket_${tag}`), { companyId, driverId,
+    dispatchId: afterId, invoiceDocId: invoiceId, ticketNumber: `T_${tag}` });
+  submitBatch.create(fs.collection('ticket_submit_receipts').doc(`ticket_${tag}`), {
+    schemaVersion: 1, ticketId: `ticket_${tag}`, companyId, driverId,
+    dispatchId: afterId, invoiceDocId: invoiceId, ticketNumber: `T_${tag}` });
+  await submitBatch.commit();
   if (second) await fs.collection('projects').doc(`project2_${tag}`).set({
     companyId, status: 'active', jobType: 'pw', revision: 2 });
   const writeReceipt = async (id = invoiceId, dispatchId = afterId) => fs.collection('dispatch_close_receipts').doc(id)
@@ -64,6 +72,7 @@ async function fixture({ invoiceStatus = 'closed', dispatchStatus = 'completed',
       ticketVerified: true, jsaState: 'acknowledged' });
   if (receipt) await writeReceipt();
   return { companyId, driverId, afterId, invoiceId, projectId, nextId, secondId,
+    ticketId: `ticket_${tag}`,
     guardRef: fs.collection('driver_commitments').doc(commitmentDocumentId(companyId, driverId)), writeReceipt };
 }
 
@@ -110,7 +119,17 @@ async function fixture({ invoiceStatus = 'closed', dispatchStatus = 'completed',
   await fs.collection('dispatches').doc(chain.nextId).update({ status: 'completed' });
   const secondInvoiceId = `invoice2_${suffix}_${number}`;
   await fs.collection('invoices').doc(secondInvoiceId).set({ companyId: chain.companyId,
-    driverId: chain.driverId, dispatchId: chain.nextId, status: 'closed' });
+    driverId: chain.driverId, dispatchId: chain.nextId, status: 'closed',
+    ticketSummaries: [{ docId: `ticket2_${suffix}_${number}`, ticketNumber: `T2_${suffix}_${number}` }] });
+  const secondBatch = fs.batch();
+  secondBatch.create(fs.collection('tickets').doc(`ticket2_${suffix}_${number}`), {
+    companyId: chain.companyId, driverId: chain.driverId, dispatchId: chain.nextId,
+    invoiceDocId: secondInvoiceId, ticketNumber: `T2_${suffix}_${number}` });
+  secondBatch.create(fs.collection('ticket_submit_receipts').doc(`ticket2_${suffix}_${number}`), {
+    schemaVersion: 1, ticketId: `ticket2_${suffix}_${number}`, companyId: chain.companyId,
+    driverId: chain.driverId, dispatchId: chain.nextId,
+    invoiceDocId: secondInvoiceId, ticketNumber: `T2_${suffix}_${number}` });
+  await secondBatch.commit();
   await chain.writeReceipt(secondInvoiceId, chain.nextId);
   assert.equal((await promoteQueueAfterDispatch(chain.nextId)).state, 'promoted');
   assert.equal((await chain.guardRef.get()).data().next.length, 0);
@@ -125,6 +144,14 @@ async function fixture({ invoiceStatus = 'closed', dispatchStatus = 'completed',
     .doc(revisionDocId(stalePacket.companyId, 'water-hauling', 1)).update({ contentHash: 'invalid' });
   assert.deepEqual((await promoteQueueAfterDispatch(stalePacket.afterId)).reason, 'packet_changed');
   assert.equal((await fs.collection('dispatches').doc(stalePacket.nextId).get()).exists, false);
+  const directTicket = await fixture();
+  await fs.collection('ticket_submit_receipts').doc(directTicket.ticketId).delete();
+  assert.deepEqual((await promoteQueueAfterDispatch(directTicket.afterId)).reason, 'ticket_submit_unverified');
+  assert.equal((await fs.collection('dispatches').doc(directTicket.nextId).get()).exists, false);
+  const editedTicket = await fixture();
+  await fs.collection('tickets').doc(editedTicket.ticketId).update({ notes: 'corrected' });
+  assert.deepEqual((await promoteQueueAfterDispatch(editedTicket.afterId)).reason, 'ticket_submit_unverified');
+  assert.equal((await fs.collection('dispatches').doc(editedTicket.nextId).get()).exists, false);
   const competing = await fixture();
   await fs.collection('dispatches').doc(`competing_${suffix}_${number}`).set({
     companyId: competing.companyId, driverId: competing.driverId, status: 'pending' });
@@ -134,5 +161,5 @@ async function fixture({ invoiceStatus = 'closed', dispatchStatus = 'completed',
   assert.deepEqual((await promoteQueueAfterDispatch(offShift.afterId)).reason, 'driver_off_shift');
   const paused = await fixture({ dispatchStatus: 'paused' });
   assert.equal((await promoteQueueAfterDispatch(paused.afterId)).state, 'waiting');
-  console.log('PASS Firestore emulator: stale project/packet, competing job, off-shift and paused hold');
+  console.log('PASS Firestore emulator: stale project/packet, direct or edited ticket, competing job, off-shift and paused hold');
 })().then(() => process.exit(0)).catch(error => { console.error(error); process.exit(1); });

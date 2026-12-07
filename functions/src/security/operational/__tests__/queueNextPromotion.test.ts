@@ -28,9 +28,14 @@ const next = { commitmentId: 'next-1', jobKind: 'project', jobId: 'project-1', o
 function fixture() {
   const rows = new Map<string, Row>([
     ['dispatches/current', { companyId, driverId, status: 'completed' }],
-    ['invoices/closed-1', { companyId, driverId, dispatchId: currentId, status: 'closed' }],
+    ['invoices/closed-1', { companyId, driverId, dispatchId: currentId, status: 'closed',
+      ticketSummaries: [{ docId: 'ticket-1', ticketNumber: '101' }] }],
     ['dispatch_close_receipts/closed-1', { companyId, driverId, dispatchId: currentId,
       invoiceId: 'closed-1', status: 'verified', ticketVerified: true, jsaState: 'acknowledged' }],
+    ['tickets/ticket-1', { companyId, driverId, dispatchId: currentId,
+      invoiceDocId: 'closed-1', ticketNumber: '101' }],
+    ['ticket_submit_receipts/ticket-1', { schemaVersion: 1, ticketId: 'ticket-1',
+      companyId, driverId, dispatchId: currentId, invoiceDocId: 'closed-1', ticketNumber: '101' }],
     ['projects/project-1', { companyId, status: 'active', jobType: 'pw', revision: 2 }],
     ['driver_shift_authority/driver-1', { companyId, driverId, initialized: true,
       openPeriodId: '2026-12-07_070000', originLocalDate: '2026-12-07', version: 1 }],
@@ -41,6 +46,8 @@ function fixture() {
   const changes: string[] = [];
   const ref = (path: string) => ({ path, id: path.split('/').at(-1) });
   const snap = (path: string) => ({ exists: rows.has(path), id: path.split('/').at(-1),
+    createTime: { isEqual: (other: { value: number }) => other.value === 1, value: 1 },
+    updateTime: { value: rows.get(path)?.corrected ? 2 : 1 },
     data: () => rows.get(path) });
   let transactionChain = Promise.resolve();
   (admin.database as unknown as jest.Mock).mockReturnValue({ ref: () => ({ once: async () => ({
@@ -110,7 +117,8 @@ test('delayed offline close and open/paused current work cannot promote', async 
   rows.set('invoices/closed-1', { companyId, driverId, dispatchId: currentId, status: 'open' });
   expect(await promoteQueueAfterDispatch(currentId)).toMatchObject({ state: 'waiting', reason: 'current_invoice_not_closed' });
   expect(rows.has(`dispatches/${nextId}`)).toBe(false);
-  rows.set('invoices/closed-1', { companyId, driverId, dispatchId: currentId, status: 'closed' });
+  rows.set('invoices/closed-1', { companyId, driverId, dispatchId: currentId, status: 'closed',
+    ticketSummaries: [{ docId: 'ticket-1', ticketNumber: '101' }] });
   rows.set('dispatches/current', { companyId, driverId, status: 'paused' });
   expect(await promoteQueueAfterDispatch(currentId)).toMatchObject({ state: 'waiting', reason: 'current_dispatch_not_completed' });
   rows.set('dispatches/current', { companyId, driverId, status: 'completed' });
@@ -155,6 +163,19 @@ test('a receipt without confirmed JSA closure cannot authorize a successor', asy
   expect(rows.has(`dispatches/${nextId}`)).toBe(false);
 });
 
+test('direct or corrected ticket without a matching submit proof remains in review', async () => {
+  const { rows } = fixture();
+  rows.delete('ticket_submit_receipts/ticket-1');
+  expect(await promoteQueueAfterDispatch(currentId)).toMatchObject({
+    state: 'review', reason: 'ticket_submit_unverified' });
+  expect(rows.has(`dispatches/${nextId}`)).toBe(false);
+  rows.set('ticket_submit_receipts/ticket-1', { schemaVersion: 1, ticketId: 'ticket-1',
+    companyId, driverId, dispatchId: currentId, invoiceDocId: 'closed-1', ticketNumber: '101' });
+  rows.set('tickets/ticket-1', { ...rows.get('tickets/ticket-1'), corrected: true });
+  expect(await promoteQueueAfterDispatch(currentId)).toMatchObject({
+    state: 'review', reason: 'ticket_submit_unverified' });
+});
+
 test('two queued jobs promote in order only after each predecessor closes', async () => {
   const { rows } = fixture();
   const secondId = queuedDispatchId(companyId, driverId, 'next-2');
@@ -168,7 +189,12 @@ test('two queued jobs promote in order only after each predecessor closes', asyn
     commitmentId: 'next-2', ordinal: 1, afterDispatchId: nextId })]);
   expect(await promoteQueueAfterDispatch(nextId)).toMatchObject({ state: 'waiting' });
   rows.set(`dispatches/${nextId}`, { ...rows.get(`dispatches/${nextId}`), status: 'completed' });
-  rows.set('invoices/closed-2', { companyId, driverId, dispatchId: nextId, status: 'closed' });
+  rows.set('invoices/closed-2', { companyId, driverId, dispatchId: nextId, status: 'closed',
+    ticketSummaries: [{ docId: 'ticket-2', ticketNumber: '102' }] });
+  rows.set('tickets/ticket-2', { companyId, driverId, dispatchId: nextId,
+    invoiceDocId: 'closed-2', ticketNumber: '102' });
+  rows.set('ticket_submit_receipts/ticket-2', { schemaVersion: 1, ticketId: 'ticket-2',
+    companyId, driverId, dispatchId: nextId, invoiceDocId: 'closed-2', ticketNumber: '102' });
   rows.set('dispatch_close_receipts/closed-2', { companyId, driverId, dispatchId: nextId,
     invoiceId: 'closed-2', status: 'verified', ticketVerified: true, jsaState: 'not_required' });
   expect(await promoteQueueAfterDispatch(nextId)).toMatchObject({ state: 'promoted', dispatchId: secondId });

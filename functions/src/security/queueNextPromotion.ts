@@ -69,6 +69,40 @@ export async function promoteQueueAfterDispatch(afterDispatchId: string): Promis
         || proof.driverId !== driverId || proof.ticketVerified !== true
         || !['acknowledged', 'not_required'].includes(String(proof.jsaState || ''));
     })) return review('close_authority_unverified');
+    // A phone-writable ticket document is not proof of submission. WB-T's
+    // submitTicket callable creates the ticket and this server-only proof in
+    // one batch. Creation metadata must match, and any later ticket edit
+    // returns this queue to review until a governed correction contract exists.
+    const ticketLinks = sameCompanyInvoices.flatMap(invoice => {
+      const summaries = invoice.data().ticketSummaries;
+      if (!Array.isArray(summaries) || !summaries.length || summaries.length > 100) return [];
+      return summaries.map(summary => ({ invoiceId: invoice.id,
+        ticketId: String(summary?.docId || ''), ticketNumber: String(summary?.ticketNumber || '') }));
+    });
+    if (ticketLinks.length === 0 || sameCompanyInvoices.some(invoice =>
+      !Array.isArray(invoice.data().ticketSummaries) || !invoice.data().ticketSummaries.length
+      || invoice.data().ticketSummaries.length > 100)
+      || ticketLinks.some(link => !/^[A-Za-z0-9_-]{1,120}$/.test(link.ticketId) || !link.ticketNumber)
+      || new Set(ticketLinks.map(link => link.ticketId)).size !== ticketLinks.length)
+      return review('ticket_submit_unverified');
+    const submitted = await Promise.all(ticketLinks.map(async link => ({ link,
+      ticket: await tx.get(fs.collection('tickets').doc(link.ticketId)),
+      proof: await tx.get(fs.collection('ticket_submit_receipts').doc(link.ticketId)),
+    })));
+    if (submitted.some(({ link, ticket, proof }) => {
+      const t = ticket.data() || {}, p = proof.data() || {};
+      const createdTogether = ticket.createTime && proof.createTime
+        && ticket.createTime.isEqual(proof.createTime);
+      const unedited = ticket.createTime && ticket.updateTime
+        && ticket.createTime.isEqual(ticket.updateTime);
+      return !ticket.exists || !proof.exists || !createdTogether || !unedited
+        || p.schemaVersion !== 1 || p.ticketId !== link.ticketId
+        || p.ticketNumber !== link.ticketNumber || t.ticketNumber !== link.ticketNumber
+        || p.invoiceDocId !== link.invoiceId || t.invoiceDocId !== link.invoiceId
+        || p.dispatchId !== afterDispatchId || t.dispatchId !== afterDispatchId
+        || p.companyId !== companyId || t.companyId !== companyId
+        || p.driverId !== driverId || t.driverId !== driverId;
+    })) return review('ticket_submit_unverified');
     if (jobs.size > 500) return review('driver_dispatch_scan_limit');
     if (!first.draft || !first.dispatchId || !first.queuedByUid || first.jobKind !== 'project'
       || first.ordinal !== 1) return review('incomplete_queue_entry');
