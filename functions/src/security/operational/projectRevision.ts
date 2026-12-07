@@ -1,7 +1,7 @@
 /** Pure validation for a governed parent-job revision. The caller supplies only
  * changed fields; the server derives the diff and haul total. */
 export const PROJECT_EDIT_FIELDS = [
-  'name', 'notes', 'operatorName', 'projectedEndDate', 'requiredBarrels', 'plannedLoads',
+  'name', 'notes', 'operatorName', 'projectedEndDate', 'requiredBarrels', 'plannedLoads', 'requestedDrivers',
 ] as const;
 
 export type ProjectEditField = typeof PROJECT_EDIT_FIELDS[number];
@@ -35,7 +35,8 @@ export function decideProjectRevision(input: {
   for (const [key, value] of Object.entries(patch)) {
     if (key === 'requiredBarrels' && (!Number.isFinite(value) || Number(value) <= 0 || Number(value) > 1_000_000)) return { ok: false, reason: 'invalid_required_barrels' };
     if (key === 'plannedLoads' && (!Number.isSafeInteger(value) || Number(value) < 1 || Number(value) > 10_000)) return { ok: false, reason: 'invalid_planned_loads' };
-    if (key !== 'requiredBarrels' && key !== 'plannedLoads'
+    if (key === 'requestedDrivers' && (!Number.isSafeInteger(value) || Number(value) < 1 || Number(value) > 100)) return { ok: false, reason: 'invalid_requested_drivers' };
+    if (key !== 'requiredBarrels' && key !== 'plannedLoads' && key !== 'requestedDrivers'
       && value !== null && (typeof value !== 'string' || value.length > 2000 || (key === 'name' && !value.trim()))) return { ok: false, reason: 'invalid_text' };
   }
   const target = patch.requiredBarrels === undefined ? project.requiredBarrels : patch.requiredBarrels;

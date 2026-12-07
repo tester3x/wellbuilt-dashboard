@@ -61,6 +61,14 @@ body {
 .dispatch-makeover-card {border:1px solid #3e5367;border-radius:.6rem;background:#213245;padding:.85rem;margin-bottom:.6rem;box-shadow:inset 3px 0 #4f728a;}
 .dispatch-makeover-card[draggable=true] {cursor:grab;}
 .dispatch-makeover-card.driver-card {box-shadow:inset 3px 0 #5ac8c5;}
+.dispatch-makeover-card.driver-card.selected {border-color:#67e8f9;box-shadow:inset 3px 0 #67e8f9,0 0 0 2px #67e8f977;background:#284b62;}
+.dispatch-driver-select {display:block;width:100%;text-align:left;background:transparent;border:0;color:inherit;padding:0;cursor:pointer;}
+.dispatch-driver-select:focus-visible {outline:2px solid #a5f3fc;outline-offset:3px;}
+.dispatch-driver-select:disabled {cursor:default;}
+.dispatch-driver-selection-status {display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.72rem;color:#b9e7eb;padding:.3rem .2rem .7rem;}
+.dispatch-driver-selection-status button {color:#b9e7eb;text-decoration:underline;}
+.dispatch-makeover-card .dispatch-staffing {color:#a9e8ce;font-weight:650;}
+.dispatch-makeover-card .dispatch-staffing-short {color:#ffd18c;font-weight:700;}
 .dispatch-makeover-card.job-card {box-shadow:inset 3px 0 #edc14e;}
 .dispatch-makeover-card.active-card {box-shadow:inset 3px 0 #668ced;}
 .dispatch-makeover-card .card-top {display:flex;align-items:start;justify-content:space-between;gap:.5rem;}

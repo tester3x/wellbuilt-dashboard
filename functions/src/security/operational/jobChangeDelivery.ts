@@ -11,7 +11,7 @@ export type JobChangeEvent = {
 
 const labels: Record<string, string> = {
   name: 'Job name', notes: 'Notes', operatorName: 'Operator',
-  projectedEndDate: 'Deadline', requiredBarrels: 'Target BBL', plannedLoads: 'Estimated loads',
+  projectedEndDate: 'Deadline', requiredBarrels: 'Target BBL', plannedLoads: 'Estimated loads', requestedDrivers: 'Requested drivers',
 };
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,120}$/.test(value);
 

@@ -35,7 +35,7 @@ export interface BoardCrewMember { dispatchId: string; driverKey?: string; name:
 export interface BoardJob { id: string; title: string; kind: 'service' | 'production' | 'project';
   subtitle?: string; status?: string; driver?: string; crew?: string[]; crewMembers?: BoardCrewMember[]; groupId?: string;
   loads?: number; priority?: number; assignable?: boolean; requiredBarrels?: number; estimatedLoads?: number;
-  hauledBarrels?: number; remainingBarrels?: number; needsDriver?: boolean; coverageUnknown?: boolean; }
+  hauledBarrels?: number; remainingBarrels?: number; needsDriver?: boolean; coverageUnknown?: boolean; requestedDrivers?: number; }
 
 export function uniqueBoardJobs<T extends BoardJob>(jobs: T[]): T[] {
   return [...new Map(jobs.map(job => [job.id, job])).values()];
@@ -59,6 +59,27 @@ export function groupActiveBoardJobs(jobs: BoardJob[]): BoardJob[] {
   return [...groups.values()];
 }
 
+/** Staffing requests are advisory; never use this value to reject a crew add. */
+export function boardStaffing(job: BoardJob): { assigned: number; requested: number | null; belowTarget: boolean } {
+  const assigned = job.crewMembers?.length ?? job.crew?.length ?? (job.driver ? 1 : 0);
+  const requested = Number.isSafeInteger(job.requestedDrivers) && (job.requestedDrivers ?? 0) > 0 ? job.requestedDrivers! : null;
+  return { assigned, requested, belowTarget: requested !== null && assigned < requested };
+}
+
+/** Stop at the first uncertain write. A retry includes only unconfirmed drivers;
+ * the caller's governed per-driver operation ID makes an ambiguous retry safe. */
+export async function assignBoardCrew(
+  driverKeys: string[], save: (driverKey: string) => Promise<void>,
+): Promise<{ saved: string[]; remaining: string[]; error: unknown | null }> {
+  const keys = [...new Set(driverKeys)];
+  const saved: string[] = [];
+  for (const key of keys) {
+    try { await save(key); saved.push(key); }
+    catch (error) { return { saved, remaining: keys.filter(value => !saved.includes(value)), error }; }
+  }
+  return { saved, remaining: [], error: null };
+}
+
 export interface BoardDispatchSource {
   id?: string; status: string; reassignedTo?: string | null; companyId?: string;
   driverId?: string; driverHash?: string; driverName?: string; driverFirstName?: string;
@@ -69,7 +90,7 @@ export interface BoardDispatchSource {
   loadCount?: number; loadsCompleted?: number;
   bbls?: number; removalState?: string; removalRevision?: number;
 }
-export interface BoardProjectSource { id?: string; name: string; requiredBarrels?: number; plannedLoads?: number }
+export interface BoardProjectSource { id?: string; name: string; requiredBarrels?: number; plannedLoads?: number; requestedDrivers?: number }
 export interface BoardProjectHaul { hauled: number; complete: boolean }
 
 /** Recheck the canonical driver across staff and driver births before a UI
@@ -97,7 +118,8 @@ export function projectActiveBoardDispatches(
     const driverCreated = job.builderOwnership?.kind === 'driver' || job.driverCreateAssignedAt != null || job.source === 'driver';
     return {
       id: `dispatch:${job.id}`,
-      groupId: job.projectId ? `project:${job.projectId}` : job.serviceGroupId ? `service:${job.serviceGroupId}` : undefined,
+      groupId: job.projectId ? `project:${job.projectId}` : job.serviceGroupId ? `service:${job.serviceGroupId}`
+        : job.jobType === 'pw' ? `well:${job.wellName}` : undefined,
       title: project?.name || job.ndicWellName || job.wellName,
       kind: job.projectId ? 'project' : job.jobType === 'service' ? 'service' : 'production',
       subtitle: job.disposal ? `→ ${job.disposal}` : job.serviceType || job.operator || '',
@@ -111,7 +133,7 @@ export function projectActiveBoardDispatches(
         removalState: job.removalState }],
       assignable: job.jobType === 'service' && !driverCreated && !job.splitGroupId
         && !!job.wellName?.trim() && !!job.disposal?.trim() && !!job.jobTypeId && !!job.packageId,
-      requiredBarrels: project?.requiredBarrels, estimatedLoads: project?.plannedLoads,
+      requiredBarrels: project?.requiredBarrels, estimatedLoads: project?.plannedLoads, requestedDrivers: project?.requestedDrivers,
       hauledBarrels: progress?.hauled, remainingBarrels: progress?.remaining ?? undefined,
       needsDriver: progress?.remaining != null && progress.remaining > 0 && (futureJobs.length === 0 || futurePlannedBarrels != null && futurePlannedBarrels < progress.remaining),
       coverageUnknown: !!project?.requiredBarrels && (!haul?.complete || futurePlannedBarrels == null),

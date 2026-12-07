@@ -242,6 +242,7 @@ interface Project {
   notes?: string;              // Job description (editable)
   requiredBarrels?: number;    // Authoritative target; never inferred from load count
   plannedLoads?: number;       // Scheduling estimate only
+  requestedDrivers?: number;  // Staffing target, never an assignment cap
   updates?: ProjectUpdate[];   // Shift handoff log
   dayDriverHashes?: string[];  // Day shift drivers
   nightDriverHashes?: string[];// Night shift drivers
@@ -762,6 +763,7 @@ function DispatchPageInner() {
   const [newProjectNotes, setNewProjectNotes] = useState('');
   const [newProjectBarrels, setNewProjectBarrels] = useState('');
   const [newProjectPlannedLoads, setNewProjectPlannedLoads] = useState('');
+  const [newProjectRequestedDrivers, setNewProjectRequestedDrivers] = useState('');
   const [newProjectEndDate, setNewProjectEndDate] = useState('');
   const [newProjectDriverHashes, setNewProjectDriverHashes] = useState<Set<string>>(new Set());
   const [builderShiftDate, setBuilderShiftDate] = useState(() => {
@@ -784,6 +786,7 @@ function DispatchPageInner() {
     setNewProjectNotes(project.notes || '');
     setNewProjectBarrels(project.requiredBarrels == null ? '' : String(project.requiredBarrels));
     setNewProjectPlannedLoads(project.plannedLoads == null ? '' : String(project.plannedLoads));
+    setNewProjectRequestedDrivers(project.requestedDrivers == null ? '' : String(project.requestedDrivers));
     setNewProjectEndDate(project.projectedEndDate || '');
     setNewProjectWells(project.wellNames || []);
     setNewProjectServiceType(project.serviceType || '');
@@ -799,14 +802,19 @@ function DispatchPageInner() {
     }
     const requiredBarrels = newProjectBarrels.trim() ? Number(newProjectBarrels) : null;
     const plannedLoads = newProjectPlannedLoads.trim() ? Number(newProjectPlannedLoads) : null;
+    const requestedDrivers = newProjectRequestedDrivers.trim() ? Number(newProjectRequestedDrivers) : null;
     if (requiredBarrels !== null && (!Number.isFinite(requiredBarrels) || requiredBarrels <= 0 || requiredBarrels > 1000000)) {
       setMessage('Error: Enter a valid required barrel target.'); return;
     }
     if (plannedLoads !== null && (!Number.isInteger(plannedLoads) || plannedLoads < 1 || plannedLoads > 10000)) {
       setMessage('Error: Enter a valid estimated load count.'); return;
     }
+    if (requestedDrivers !== null && (!Number.isSafeInteger(requestedDrivers) || requestedDrivers < 1 || requestedDrivers > 100)) {
+      setMessage('Error: Enter a requested driver count from 1 to 100.'); return;
+    }
     if ((!newProjectBarrels.trim() && project.requiredBarrels != null)
-      || (!newProjectPlannedLoads.trim() && project.plannedLoads != null)) {
+      || (!newProjectPlannedLoads.trim() && project.plannedLoads != null)
+      || (!newProjectRequestedDrivers.trim() && project.requestedDrivers != null)) {
       setMessage('Error: Keep existing barrel and load values or enter replacements; clearing them is not supported.'); return;
     }
     // The governed callable accepts only these parent fields. Existing crew,
@@ -817,6 +825,7 @@ function DispatchPageInner() {
     };
     if (requiredBarrels !== null) patch.requiredBarrels = requiredBarrels;
     if (plannedLoads !== null) patch.plannedLoads = plannedLoads;
+    if (requestedDrivers !== null) patch.requestedDrivers = requestedDrivers;
     const attemptKey = JSON.stringify([editingProject.id, editingProject.revision, patch]);
     if (projectEditAttempt.current?.key !== attemptKey) {
       projectEditAttempt.current = { key: attemptKey, operationId: crypto.randomUUID() };
@@ -1699,7 +1708,7 @@ function DispatchPageInner() {
         return { id: `project:${project.id}`, title: project.name, kind: 'project' as const,
           subtitle: `${project.operatorName} · no current crew`, status: 'Needs assignment',
           crewMembers: [], loads: 0, assignable: false, requiredBarrels: project.requiredBarrels,
-          estimatedLoads: project.plannedLoads, hauledBarrels: progress?.hauled,
+          estimatedLoads: project.plannedLoads, requestedDrivers: project.requestedDrivers, hauledBarrels: progress?.hauled,
           remainingBarrels: progress?.remaining ?? undefined, needsDriver: (progress?.remaining ?? 0) > 0,
           coverageUnknown: !!project.requiredBarrels && !haul?.complete };
       });
@@ -2216,11 +2225,15 @@ function DispatchPageInner() {
     if (!newProjectName.trim()) return;
     const requiredBarrels = newProjectBarrels.trim() ? Number(newProjectBarrels) : null;
     const plannedLoads = newProjectPlannedLoads.trim() ? Number(newProjectPlannedLoads) : null;
+    const requestedDrivers = newProjectRequestedDrivers.trim() ? Number(newProjectRequestedDrivers) : null;
     if (requiredBarrels !== null && (!Number.isFinite(requiredBarrels) || requiredBarrels <= 0 || requiredBarrels > 1000000)) {
       setMessage('Enter a required barrel amount greater than zero.'); return;
     }
     if (plannedLoads !== null && (!Number.isInteger(plannedLoads) || plannedLoads < 1 || plannedLoads > 10000)) {
       setMessage('Enter a whole-number planned load estimate, or leave it blank.'); return;
+    }
+    if (requestedDrivers !== null && (!Number.isSafeInteger(requestedDrivers) || requestedDrivers < 1 || requestedDrivers > 100)) {
+      setMessage('Enter a requested driver count from 1 to 100, or leave it blank.'); return;
     }
     try { Array.from(newProjectDriverHashes).forEach(hash => {
       const driver = drivers.find(row => row.key === hash);
@@ -2277,6 +2290,7 @@ function DispatchPageInner() {
         notes: newProjectNotes.trim() || null,
         ...(requiredBarrels !== null ? { requiredBarrels } : {}),
         ...(plannedLoads !== null ? { plannedLoads } : {}),
+        ...(requestedDrivers !== null ? { requestedDrivers } : {}),
         driverSchedule: schedule,
         ...(dayHashes.length > 0 ? { dayDriverHashes: dayHashes } : {}),
         ...(nightHashes.length > 0 ? { nightDriverHashes: nightHashes } : {}),
@@ -2384,6 +2398,7 @@ function DispatchPageInner() {
     setNewProjectNotes('');
     setNewProjectBarrels('');
     setNewProjectPlannedLoads('');
+    setNewProjectRequestedDrivers('');
     setNewProjectEndDate('');
     setNewProjectDriverHashes(new Set());
     setNewProjectDriverDisposals({});
@@ -4132,6 +4147,11 @@ function DispatchPageInner() {
                           onChange={event => setNewProjectPlannedLoads(event.target.value)}
                           className="mt-1 w-full rounded border border-gray-700 bg-gray-900 px-3 py-1.5 text-sm text-white" />
                       </label>
+                      <label className="text-xs text-gray-300">Requested drivers (optional, not a limit)
+                        <input type="number" min="1" max="100" step="1" inputMode="numeric" value={newProjectRequestedDrivers}
+                          onChange={event => setNewProjectRequestedDrivers(event.target.value)}
+                          className="mt-1 w-full rounded border border-gray-700 bg-gray-900 px-3 py-1.5 text-sm text-white" />
+                      </label>
                     </div>
                     <p className="mt-2 text-xs text-gray-400">Barrels are the job target. Estimated loads help planning and do not complete the project; recorded hauled barrels and tickets determine progress.</p>
                   </div>
@@ -4740,7 +4760,7 @@ function DispatchPageInner() {
                     onUpdateProject={async (id, data) => {
                       if (!guardCreateDispatch()) return;
                       try {
-                        const governedFields = ['name', 'notes', 'operatorName', 'projectedEndDate', 'requiredBarrels', 'plannedLoads'] as const;
+                        const governedFields = ['name', 'notes', 'operatorName', 'projectedEndDate', 'requiredBarrels', 'plannedLoads', 'requestedDrivers'] as const;
                         const governedPatch = Object.fromEntries(Object.entries(data).filter(([key]) => governedFields.includes(key as typeof governedFields[number])));
                         const remaining = Object.fromEntries(Object.entries(data).filter(([key]) => !governedFields.includes(key as typeof governedFields[number])));
                         if (Object.keys(governedPatch).length) {

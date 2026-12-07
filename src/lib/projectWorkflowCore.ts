@@ -58,6 +58,7 @@ export interface ProjectDataInput {
   /** Contract quantity. Planned loads below are only a scheduling estimate. */
   requiredBarrels?: number;
   plannedLoads?: number;
+  requestedDrivers?: number;
   driverSchedule: Record<string, string[]>;
   dayDriverHashes?: string[];
   nightDriverHashes?: string[];
@@ -153,6 +154,7 @@ export function projectImmutableIdentityMatches(
   if (String(existing.operatorName || '').trim() !== String(input.operatorName || '').trim()) return false;
   if (Number(existing.requiredBarrels || 0) !== Number(input.requiredBarrels || 0)) return false;
   if (Number(existing.plannedLoads || 0) !== Number(input.plannedLoads || 0)) return false;
+  if (Number(existing.requestedDrivers || 0) !== Number(input.requestedDrivers || 0)) return false;
 
   const existingWells = Array.isArray(existing.wellNames)
     ? [...existing.wellNames].map(w => String(w).trim()).sort()

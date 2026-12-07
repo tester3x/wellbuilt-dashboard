@@ -25,3 +25,10 @@ test('unchanged values do not advance revision or require a notification', () =>
     revision: 2, changes: {}, remainingBbl: 1400 });
   expect(decideProjectRevision({ ...input, patch: { status: 'completed' } })).toEqual({ ok: false, reason: 'invalid_patch' });
 });
+
+test('requested staffing target can be revised and never caps actual crew', () => {
+  expect(decideProjectRevision({ ...input, patch: { requestedDrivers: 2 } })).toMatchObject({ ok: true,
+    revision: 3, changes: { requestedDrivers: { from: null, to: 2 } } });
+  expect(decideProjectRevision({ ...input, project: { ...project, requestedDrivers: 2, crew: ['a', 'b', 'c'] }, patch: { requestedDrivers: 3 } })).toMatchObject({ ok: true, revision: 3 });
+  expect(decideProjectRevision({ ...input, patch: { requestedDrivers: 0 } })).toEqual({ ok: false, reason: 'invalid_requested_drivers' });
+});

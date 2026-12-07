@@ -8,7 +8,7 @@ test('one active project card shows crew removal, undo and coverage without dupl
   const html = renderToStaticMarkup(createElement(DispatchMakeoverBoard, {
     drivers: [], available: [], loading: false, canAssign: false, canManageCrew: true,
     active: [
-      { id: 'dispatch:a', groupId: 'project:p', title: 'Project', kind: 'project', needsDriver: true,
+      { id: 'dispatch:a', groupId: 'project:p', title: 'Project', kind: 'project', needsDriver: true, requestedDrivers: 2,
         crewMembers: [{ dispatchId: 'a', name: 'Alex', removable: true, removalRevision: 1,
           removalState: 'after_current_load' }] },
       { id: 'dispatch:b', groupId: 'project:p', title: 'Project', kind: 'project',
@@ -22,4 +22,16 @@ test('one active project card shows crew removal, undo and coverage without dupl
   assert.match(html, /aria-label="Undo removal for Alex"/);
   assert.match(html, /aria-label="Remove Blair"/);
   assert.match(html, /Needs driver \/ replacement/);
+  assert.match(html, /2 assigned \/ 2 requested drivers/);
+});
+
+test('driver cards expose keyboard-operable selection without Assign work buttons', () => {
+  const html = renderToStaticMarkup(createElement(DispatchMakeoverBoard, {
+    drivers: [{ key: 'a', name: 'Alex', eligible: true, onShift: true, activeJobs: 0, queuedJobs: 0 }],
+    available: [], active: [], loading: false, canAssign: true,
+    onAssign: async () => {}, onOpen: () => {}, onCreate: () => {}, onCompleted: () => {},
+  }));
+  assert.match(html, /aria-label="Select Alex"/);
+  assert.match(html, /aria-pressed="false"/);
+  assert.doesNotMatch(html, /Assign work/);
 });

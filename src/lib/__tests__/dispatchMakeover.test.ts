@@ -1,6 +1,28 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { actualCompletedInvoiceBarrels, groupActiveBoardJobs, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, sortBoardDrivers, uniqueBoardJobs } from '../dispatchMakeover';
+import { actualCompletedInvoiceBarrels, assignBoardCrew, boardStaffing, groupActiveBoardJobs, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, sortBoardDrivers, uniqueBoardJobs } from '../dispatchMakeover';
+
+test('requested driver count is a warning, never an assignment cap', () => {
+  for (const [count, short] of [[0, true], [1, true], [2, false], [3, false]] as const) {
+    const crewMembers = Array.from({ length: count }, (_, index) => ({ dispatchId: String(index), name: String(index), removable: true, removalRevision: 0 }));
+    assert.deepEqual(boardStaffing({ id: 'project:p', title: 'P', kind: 'project', requestedDrivers: 2, crewMembers }),
+      { assigned: count, requested: 2, belowTarget: short });
+  }
+});
+
+test('three selected drivers save once each; partial failure retains only remaining drivers for retry', async () => {
+  const saved: string[] = [];
+  let fail = true;
+  const save = async (key: string) => { if (key === 'b' && fail) throw new Error('stale commitment'); saved.push(key); };
+  const first = await assignBoardCrew(['a', 'b', 'c', 'a'], save);
+  assert.deepEqual(first.saved, ['a']);
+  assert.deepEqual(first.remaining, ['b', 'c']);
+  assert.match(String(first.error), /stale commitment/);
+  fail = false;
+  const second = await assignBoardCrew(first.remaining, save);
+  assert.deepEqual(second.remaining, []);
+  assert.deepEqual(saved, ['a', 'b', 'c']);
+});
 
 test('free drivers lead, followed by projected return time and then off-shift drivers', () => {
   const rows = [
@@ -28,6 +50,16 @@ test('multi-driver project remains one job card with one crew and summed active 
   assert.equal(jobs[0].id, 'project:alpha');
   assert.deepEqual(jobs[0].crew, ['Jordan Lee', 'Alex Morgan']);
   assert.equal(jobs[0].loads, 5);
+});
+
+test('three production-water dispatches to one well appear on one active job card', () => {
+  const drivers = ['a', 'b', 'c'].map(key => ({ key, driverId: key, companyId: 'company', displayName: key }));
+  const source = drivers.map(driver => ({ id: `dispatch-${driver.key}`, companyId: 'company', driverId: driver.key,
+    wellName: 'Gunslinger', jobType: 'pw', status: 'pending', loadCount: 1 }));
+  const jobs = groupActiveBoardJobs(projectActiveBoardDispatches(source, [], drivers));
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].id, 'well:Gunslinger');
+  assert.equal(jobs[0].crewMembers?.length, 3);
 });
 
 test('driver-created dispatch projects once by document ID and commits its driver in the roster', () => {
