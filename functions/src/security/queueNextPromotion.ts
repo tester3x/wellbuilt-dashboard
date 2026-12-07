@@ -8,6 +8,7 @@ import { DISPATCH_CREATE_ALLOWLIST, evaluateStaffWriteDispatch, pickDispatchFiel
 import { dispatchBindingsEqual, loadVerifiedRevisionFromData, resolveCanonicalJobType,
   stampDispatchBinding } from './operational/dispatchPacketPin';
 import { REVISION_COLLECTION, revisionDocId } from './operational/jobPacketRevisionStore';
+import { hasGovernedTicketRevision } from './ticketCorrectionProof';
 
 type PromotionResult = { state: 'none' | 'waiting' | 'promoted' | 'review'; reason?: string; dispatchId?: string };
 /** Server-only collection. No producer exists yet: missing proof must hold. */
@@ -71,8 +72,8 @@ export async function promoteQueueAfterDispatch(afterDispatchId: string): Promis
     })) return review('close_authority_unverified');
     // A phone-writable ticket document is not proof of submission. WB-T's
     // submitTicket callable creates the ticket and this server-only proof in
-    // one batch. Creation metadata must match, and any later ticket edit
-    // returns this queue to review until a governed correction contract exists.
+    // one batch. A governed correction advances the server-only receipt in
+    // the same commit as the ticket; a direct ticket edit does not.
     const ticketLinks = sameCompanyInvoices.flatMap(invoice => {
       const summaries = invoice.data().ticketSummaries;
       if (!Array.isArray(summaries) || !summaries.length || summaries.length > 100) return [];
@@ -93,9 +94,8 @@ export async function promoteQueueAfterDispatch(afterDispatchId: string): Promis
       const t = ticket.data() || {}, p = proof.data() || {};
       const createdTogether = ticket.createTime && proof.createTime
         && ticket.createTime.isEqual(proof.createTime);
-      const unedited = ticket.createTime && ticket.updateTime
-        && ticket.createTime.isEqual(ticket.updateTime);
-      return !ticket.exists || !proof.exists || !createdTogether || !unedited
+      const governedRevision = hasGovernedTicketRevision(ticket, proof, p);
+      return !ticket.exists || !proof.exists || !createdTogether || !governedRevision
         || p.schemaVersion !== 1 || p.ticketId !== link.ticketId
         || p.ticketNumber !== link.ticketNumber || t.ticketNumber !== link.ticketNumber
         || p.invoiceDocId !== link.invoiceId || t.invoiceDocId !== link.invoiceId
