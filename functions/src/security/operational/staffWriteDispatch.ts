@@ -56,10 +56,12 @@ export const DISPATCH_CREATE_ALLOWLIST = [
   'onsiteBy',
   'hauledTo',
   'assignedAt',
+  'ticketSeriesId',
+  'invoiceSeriesId',
 ] as const;
 
 export const DISPATCH_UPDATE_ALLOWLIST = [
-  ...DISPATCH_CREATE_ALLOWLIST.filter((k) => k !== 'packageId'),
+  ...DISPATCH_CREATE_ALLOWLIST.filter((k) => k !== 'packageId' && k !== 'ticketSeriesId' && k !== 'invoiceSeriesId'),
   'totalBBL',
   'invoiceNumber',
   'reassignedTo',

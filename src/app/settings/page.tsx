@@ -15,6 +15,7 @@ import {
 import { CompanyProfileCard } from '@/components/settings/CompanyProfileCard';
 import { CompanyJoinCodeCard } from '@/components/admin/CompanyJoinCodeCard';
 import { InvoiceConfigCard } from '@/components/settings/InvoiceConfigCard';
+import { NumberSeriesCard } from '@/components/settings/NumberSeriesCard';
 import { OperationsCard } from '@/components/settings/OperationsCard';
 import { OilCompaniesCard } from '@/components/settings/OilCompaniesCard';
 import { RateSheetsCard } from '@/components/settings/RateSheetsCard';
@@ -225,6 +226,7 @@ function StandardSettingsPage() {
             </SettingsSection>
             <SettingsSection id="billing" active={activeSection === 'billing'} title="Billing & rates">
               <InvoiceConfigCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)} />
+              <NumberSeriesCard canEdit={hasCapability(user, 'manageCompany', userCompany)} />
               <RateSheetsCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'manageCompany', userCompany)}
               onCreateJobType={label => { setActiveSection('field'); setNewJobTypeRequest({ label, key: Date.now() }); }} />
               <BillingConfigCard company={company} onSave={handleRefresh} canEdit={hasCapability(user, 'editBilling', userCompany)} />

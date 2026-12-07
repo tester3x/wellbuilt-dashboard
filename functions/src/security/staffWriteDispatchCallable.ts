@@ -242,6 +242,18 @@ export const staffWriteDispatch = httpsV2.onCall(
       const outcome = await fs.runTransaction(async (tx) => {
         const ref = fs.collection('dispatches').doc(id.dispatchId);
         const snap = await tx.get(ref);
+        for (const [key, kind] of [['ticketSeriesId', 'ticket'], ['invoiceSeriesId', 'invoice']] as const) {
+          if (fields[key] === undefined) continue;
+          const seriesId = fields[key];
+          if (typeof seriesId !== 'string' || !/^[a-f0-9]{64}$/.test(seriesId)) {
+            throw new httpsV2.HttpsError('invalid-argument', `${key}_invalid`);
+          }
+          const seriesSnap = await tx.get(fs.collection('numberSeries').doc(seriesId));
+          const series = seriesSnap.data();
+          if (!seriesSnap.exists || series?.companyId !== decided.companyId || series.kind !== kind || series.active !== true) {
+            throw new httpsV2.HttpsError('failed-precondition', `${key}_unavailable`);
+          }
+        }
         const existing = snap.exists ? (snap.data() as Record<string, unknown>) : null;
         const replay = evaluateCreateIfAbsent({ existing, expected: identity });
         if (!replay.ok) {
