@@ -6,6 +6,8 @@ import type { BoardDriver, BoardJob } from '../src/lib/dispatchMakeover';
 const initialDrivers: BoardDriver[] = [
   { key: 'busy', name: 'Alex Morgan', eligible: true, onShift: true, activeJobs: 1, queuedJobs: 0, currentWork: 'GABRIEL 1-36', nextAvailableAt: Date.now() + 50 * 60000 },
   { key: 'free', name: 'Jordan Lee', eligible: true, onShift: true, activeJobs: 0, queuedJobs: 0 },
+  { key: 'crew', name: 'Casey Doe', eligible: true, onShift: true, activeJobs: 1, queuedJobs: 0, currentWork: 'Field campaign' },
+  { key: 'crew2', name: 'Sam Rivera', eligible: true, onShift: true, activeJobs: 1, queuedJobs: 0, currentWork: 'Field campaign' },
   { key: 'off', name: 'Riley Smith', eligible: false, onShift: false, activeJobs: 0, queuedJobs: 0 },
 ];
 const initialAvailable: BoardJob[] = [
@@ -14,7 +16,8 @@ const initialAvailable: BoardJob[] = [
 ];
 const initialActive: BoardJob[] = [
   { id: 'dispatch:service', title: 'Rig cleanout', kind: 'service', subtitle: 'North pad → disposal', status: 'In progress', driver: 'Alex Morgan', loads: 2 },
-  { id: 'dispatch:project', title: 'Field campaign', kind: 'project', subtitle: 'Three-day project', status: 'Assigned · waiting', driver: 'Casey Doe' },
+  { id: 'dispatch:project-one', groupId: 'project:field', title: 'Field campaign', kind: 'project', subtitle: 'Three-day project', status: 'Assigned · waiting', driver: 'Casey Doe', loads: 2 },
+  { id: 'dispatch:project-two', groupId: 'project:field', title: 'Field campaign', kind: 'project', subtitle: 'Three-day project', status: 'Assigned · waiting', driver: 'Sam Rivera', loads: 3 },
 ];
 function Fixture() {
   const [drivers, setDrivers] = useState(initialDrivers);

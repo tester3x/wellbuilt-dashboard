@@ -69,6 +69,8 @@ body {
 .dispatch-makeover-card .card-top span.good {color:#6ce3bd;}
 .dispatch-makeover-card p {font-size:.77rem;color:#b9c7d5;margin:.55rem 0;overflow-wrap:anywhere;}
 .dispatch-makeover-card small {display:block;color:#8fa9bd;font-size:.7rem;margin-bottom:.65rem;}
+.dispatch-makeover-crew {display:flex;flex-wrap:wrap;gap:.3rem;margin:.45rem 0;}
+.dispatch-makeover-crew span {border:1px solid #52748d;border-radius:999px;padding:.12rem .45rem;background:#2b455a;color:#dcebf6;font-size:.69rem;}
 .dispatch-makeover-card .card-actions {display:flex;gap:.45rem;justify-content:flex-end;}
 .dispatch-makeover .empty {color:#99adbc;font-size:.82rem;padding:2rem .5rem;text-align:center;}
 .dispatch-assign-overlay {position:fixed;inset:0;z-index:80;background:#050b12c9;display:grid;place-items:center;padding:1rem;}

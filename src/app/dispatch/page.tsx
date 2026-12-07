@@ -1568,13 +1568,15 @@ function DispatchPageInner() {
       priority: classifyWell(well, asOfMs).sortOrder })),
   ], [routeWells, asOfMs, pwAssignmentByWell, pwCompletedByWell, projects, dispatches]);
   const makeoverActive = useMemo<BoardJob[]>(() => dispatches.filter(isActiveDispatchCard).map(job => ({
-    id: `dispatch:${job.id}`, title: job.ndicWellName || job.wellName,
+    id: `dispatch:${job.id}`,
+    groupId: job.projectId ? `project:${job.projectId}` : job.serviceGroupId ? `service:${job.serviceGroupId}` : undefined,
+    title: job.projectId ? projects.find(project => project.id === job.projectId)?.name || job.ndicWellName || job.wellName : job.ndicWellName || job.wellName,
     kind: job.projectId ? 'project' : job.jobType === 'service' ? 'service' : 'production',
     subtitle: `${job.disposal ? `→ ${job.disposal}` : job.serviceType || job.operator || ''}`,
     status: job.status === 'pending' ? 'Assigned · waiting' : job.status.replace(/_/g, ' '),
     driver: job.driverFirstName || job.driverName,
     loads: remainingDispatchLoads(job),
-  })), [dispatches]);
+  })), [dispatches, projects]);
 
 
   // ─── Assign PW Job ─────────────────────────────────────────────────────────

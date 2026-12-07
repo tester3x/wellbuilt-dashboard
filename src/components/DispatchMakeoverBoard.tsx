@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type DragEvent } from 'react';
-import { sortBoardDrivers, uniqueBoardJobs, type BoardDriver, type BoardJob } from '@/lib/dispatchMakeover';
+import { groupActiveBoardJobs, sortBoardDrivers, uniqueBoardJobs, type BoardDriver, type BoardJob } from '@/lib/dispatchMakeover';
 
 interface Props {
   drivers: BoardDriver[];
@@ -23,6 +23,7 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
   const [error, setError] = useState('');
   const orderedDrivers = sortBoardDrivers(drivers);
   const work = uniqueBoardJobs(available).sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99) || a.title.localeCompare(b.title));
+  const activeJobs = groupActiveBoardJobs(active);
   const selectedDriver = orderedDrivers.find(driver => driver.key === selection?.driverKey);
   const selectedJob = work.find(job => job.id === selection?.jobId);
 
@@ -68,8 +69,8 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
             : <button type="button" disabled={!canAssign || !orderedDrivers.some(row => row.eligible && row.onShift)} onClick={() => { const free = orderedDrivers.find(row => row.eligible && row.onShift && !row.activeJobs); const first = free || orderedDrivers.find(row => row.eligible && row.onShift); if (first) select(job.id, first.key); }}>Assign</button>}</div>
         </article>) : <p className="empty">No work waiting for a driver.</p>}
       </section>
-      <section className="dispatch-makeover-panel active" aria-label="Active jobs"><header><h2>Active jobs</h2><span>{active.length} commitments</span></header>
-        {loading ? <p role="status">Loading active jobs…</p> : active.length ? uniqueBoardJobs(active).map(job => <article key={job.id} className="dispatch-makeover-card active-card"><div className="card-top"><strong>{job.title}</strong><span>{job.status || 'Assigned'}</span></div><p>{job.subtitle}</p><small>{job.driver || 'Driver pending'}{job.loads ? ` · ${job.loads} loads remaining` : ''}</small><button type="button" onClick={() => onOpen(job.id)}>Open job</button></article>) : <p className="empty">Assigned work appears here.</p>}
+      <section className="dispatch-makeover-panel active" aria-label="Active jobs"><header><h2>Active jobs</h2><span>{activeJobs.length} jobs</span></header>
+        {loading ? <p role="status">Loading active jobs…</p> : activeJobs.length ? activeJobs.map(job => <article key={job.id} className="dispatch-makeover-card active-card"><div className="card-top"><strong>{job.title}</strong><span>{job.status || 'Assigned'}</span></div><p>{job.subtitle}</p><div className="dispatch-makeover-crew" aria-label="Assigned crew">{job.crew?.length ? job.crew.map(name => <span key={name}>{name}</span>) : <span>Driver pending</span>}</div><small>{job.loads ? `${job.loads} dispatched loads remaining` : 'Open for job progress'}</small><button type="button" onClick={() => onOpen(job.id)}>Open job</button></article>) : <p className="empty">Assigned work appears here.</p>}
       </section>
     </div>
     {selection && selectedJob && selectedDriver && <div className="dispatch-assign-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setSelection(null); }}><div role="dialog" aria-modal="true" aria-labelledby="dispatch-assign-title" className="dispatch-assign-dialog">

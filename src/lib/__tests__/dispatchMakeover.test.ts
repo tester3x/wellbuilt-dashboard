@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { projectBarrelProgress, sortBoardDrivers, uniqueBoardJobs } from '../dispatchMakeover';
+import { groupActiveBoardJobs, projectBarrelProgress, sortBoardDrivers, uniqueBoardJobs } from '../dispatchMakeover';
 
 test('free drivers lead, followed by projected return time and then off-shift drivers', () => {
   const rows = [
@@ -17,6 +17,17 @@ test('free drivers lead, followed by projected return time and then off-shift dr
 test('one dispatch identity produces one board card', () => {
   const job = { id: 'dispatch:one', title: 'Well', kind: 'production' as const };
   assert.deepEqual(uniqueBoardJobs([job, job]), [job]);
+});
+
+test('multi-driver project remains one job card with one crew and summed active loads', () => {
+  const jobs = groupActiveBoardJobs([
+    { id: 'dispatch:one', groupId: 'project:alpha', title: 'Alpha', kind: 'project', driver: 'Jordan Lee', loads: 2 },
+    { id: 'dispatch:two', groupId: 'project:alpha', title: 'Alpha', kind: 'project', driver: 'Alex Morgan', loads: 3 },
+  ]);
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].id, 'project:alpha');
+  assert.deepEqual(jobs[0].crew, ['Jordan Lee', 'Alex Morgan']);
+  assert.equal(jobs[0].loads, 5);
 });
 
 test('barrels, not planned load count, determine project target progress', () => {

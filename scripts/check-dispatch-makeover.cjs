@@ -18,6 +18,10 @@ const { chromium } = require('playwright');
     await page.screenshot({ path: `${output}/2026-12-06-wbd-dispatch-board-desktop.png`, fullPage: true });
     const order = await page.locator('[aria-label="Drivers"] article strong').allTextContents();
     if (order[0] !== 'Jordan Lee') throw Error(`Available driver not first: ${order.join(', ')}`);
+    const projectCard = page.locator('[aria-label="Active jobs"] article').filter({ hasText: 'Field campaign' });
+    if (await projectCard.count() !== 1) throw Error('Multi-driver project produced multiple Active cards');
+    if (!(await projectCard.getByText('Casey Doe').isVisible()) || !(await projectCard.getByText('Sam Rivera').isVisible())) throw Error('Project crew is missing from the job card');
+    if (!(await page.locator('[aria-label="Drivers"] article').filter({ hasText: 'Casey Doe' }).getByText('WORKING').isVisible())) throw Error('Project driver disappeared from roster');
     await page.locator('[aria-label="Available work"] article').first().getByRole('button', { name: 'Assign' }).click();
     await page.getByRole('button', { name: 'Assign now' }).click();
     if (await page.locator('[aria-label="Available work"] article').count() !== 1) throw Error('Assigned card remained Available');
@@ -33,6 +37,6 @@ const { chromium } = require('playwright');
     await page.screenshot({ path: `${output}/2026-12-06-wbd-dispatch-board-phone.png`, fullPage: true });
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     if (width > 390) throw Error(`Mobile horizontal overflow: ${width}`);
-    console.log('PASS: free driver ordering; one Active card with assigned driver; roster driver remains Working; busy driver cannot silently queue; phone has no horizontal overflow.');
+    console.log('PASS: free driver ordering; one Active card per multi-driver project with crew; roster drivers remain Working; busy driver cannot silently queue; phone has no horizontal overflow.');
   } finally { await browser.close(); fs.unlinkSync(bundle); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
