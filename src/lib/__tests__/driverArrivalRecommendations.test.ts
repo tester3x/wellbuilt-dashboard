@@ -33,6 +33,21 @@ test('GPS freshness and unavailable job feeds never fabricate availability', asy
     assert.equal(rows.length, 2, 'everyone remains in the advisory result');
   }
 });
+test('idle travel can use a recent confirmed completed-job location as a labeled proxy', async () => {
+  const invoice: ArrivalInvoice = { id: 'closed-1', companyId: 'test-company', driverId: 'free',
+    status: 'closed', hauledTo: 'Hydro Clear', timeline: [{ type: 'close',
+      timestamp: new Date(now - 30 * 60000).toISOString(), locationName: 'Hydro Clear' }] };
+  const rows = await run({ drivers: [driver('free')], invoices: [invoice],
+    jobs: [job({ driverId: 'free', driverHash: 'free', status: 'completed', driverGpsAt: new Date(now - 30 * 60000).toISOString() })],
+    locate: name => name === 'Hydro Clear' ? drop : null,
+    roadTime: async from => ({ minutes: from === drop ? 17 : 40, source: 'road' }) });
+  assert.equal(rows[0].travelMinutes, 17);
+  assert.match(rows[0].reasons.join(' '), /Last confirmed job ended at Hydro Clear.*proxy, not live GPS/);
+  const stale = await run({ drivers: [driver('free')], invoices: [{ ...invoice,
+    timeline: [{ ...invoice.timeline![0], timestamp: new Date(now - 25 * 60 * 60000).toISOString() }] }],
+    jobs: [job({ driverId: 'free', driverHash: 'free', status: 'completed', driverGpsAt: new Date(now - 30 * 60000).toISOString() })] });
+  assert.equal(stale[0].arrivalMinutes, null);
+});
 test('only confirmed account logout excludes a calculation; shift start is not required', async () => {
   let calls = 0;
   const rows = await run({ accountPresence: () => 'logged_out',

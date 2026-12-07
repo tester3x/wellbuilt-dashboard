@@ -25,6 +25,7 @@ export type ArrivalRecommendation = {
   workState?: 'idle' | 'busy' | 'paused' | 'unknown';
 };
 export const DRIVER_GPS_MAX_AGE_MS = 15 * 60000;
+export const LAST_COMPLETED_LOCATION_MAX_AGE_MS = 24 * 60 * 60000;
 const finishedDispatchStates = new Set(['completed','cancelled','declined','dismissed']);
 /** An open billing draft is not active physical work when its own dispatch ended. */
 export function hasUnresolvedOpenWork(driver:DriverIdentity,jobs:readonly ArrivalJob[],invoices:readonly ArrivalInvoice[],drivers:readonly DriverIdentity[],companyId:string){
@@ -195,9 +196,22 @@ export async function recommendDriverArrivals(input: {
       const latest = jobs.filter(j => arrivalPoint(j.driverLat, j.driverLng))
         .sort((a, b) => arrivalTimestampMs(b.driverGpsAt) - arrivalTimestampMs(a.driverGpsAt))[0];
       const gpsAge = nowMs - arrivalTimestampMs(latest?.driverGpsAt);
-      if (!latest || gpsAge < -60000 || gpsAge > DRIVER_GPS_MAX_AGE_MS) return unknown('No current job, but no fresh driver location; cannot estimate arrival');
-      origin = arrivalPoint(latest.driverLat, latest.driverLng);
-      reasons.push(`No active job; GPS ${Math.max(0, Math.floor(gpsAge / 60000))}m old`);
+      if (latest && gpsAge >= -60000 && gpsAge <= DRIVER_GPS_MAX_AGE_MS) {
+        origin = arrivalPoint(latest.driverLat, latest.driverLng);
+        reasons.push(`No active job; GPS ${Math.max(0, Math.floor(gpsAge / 60000))}m old`);
+      } else {
+        const lastClose = input.invoices.filter(i => i.companyId === companyId
+          && ['closed', 'submitted', 'approved', 'paid'].includes(i.status || '')
+          && resolveDispatchDriver(i, [...input.drivers])?.key === driver.key)
+          .flatMap(i => (i.timeline || []).filter(e => e.type === 'close' && key(e.locationName) === key(i.hauledTo) && key(i.hauledTo))
+            .map(e => ({ event: e, at: arrivalTimestampMs(e.timestamp) })))
+          .filter(x => x.at <= nowMs && nowMs - x.at <= LAST_COMPLETED_LOCATION_MAX_AGE_MS)
+          .sort((a, b) => b.at - a.at)[0];
+        if (!lastClose) return unknown('No fresh GPS or confirmed completed-job location; travel estimate unknown');
+        origin = arrivalPoint(lastClose.event.lat, lastClose.event.lng) || input.locate(lastClose.event.locationName || '');
+        if (!origin) return unknown('Last completed-job location has no unambiguous coordinates');
+        reasons.push(`Last confirmed job ended at ${lastClose.event.locationName} ${Math.ceil((nowMs - lastClose.at) / 60000)}m ago; location is a proxy, not live GPS`);
+      }
     }
     if (!origin) return unknown('Release location unavailable');
     const onward = await travel(origin, input.target!);
