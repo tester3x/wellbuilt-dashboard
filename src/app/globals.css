@@ -480,4 +480,8 @@ body {
   background: #6d262633;
   color: #ffd1d1;
   font-weight: 650;
+  animation: dispatch-coverage-heartbeat 2.8s ease-in-out infinite;
 }
+@keyframes dispatch-coverage-heartbeat { 50% { background: #a8424255; border-color: #f1a0a0; } }
+@media (prefers-reduced-motion: reduce) { .dispatch-coverage-warning { animation: none; border-width: 2px; } }
+.dispatch-makeover-crew em { margin-left: .35rem; color: #ffcab8; font-size: .66rem; font-style: normal; }

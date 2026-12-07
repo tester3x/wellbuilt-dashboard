@@ -49,6 +49,7 @@ test('driver-created dispatch projects once by document ID and commits its drive
   ])[0].key, 'free');
   assert.equal(projectActiveBoardDispatches([{ ...birth, status: 'completed' }], [], [driver]).length, 0);
   assert.equal(projected[0].assignable, false, 'driver-built work cannot receive a staff crew by presentation alias');
+  assert.equal(projected[0].crewMembers?.[0].removable, false);
 });
 
 test('fresh conflict check sees a driver-created commitment before staff adds a crew load', () => {
@@ -90,7 +91,23 @@ test('one project card uses actual remaining BBL and future crew capacity withou
   const departing = groupActiveBoardJobs(projectActiveBoardDispatches([{ ...source[0], removalState: 'after_current_load' }, source[1]],
     project, drivers, { p: { hauled: 400, complete: true } }));
   assert.equal(departing[0].needsDriver, true, 'outgoing driver is excluded from future coverage');
+  assert.equal(departing[0].crewMembers?.[0].removable, true);
+  assert.equal(departing[0].crewMembers?.[0].removalState, 'after_current_load');
+  assert.equal(departing[0].crewMembers?.[0].removalRevision, 0);
+  const stillCovered = groupActiveBoardJobs(projectActiveBoardDispatches([{ ...source[0], removalState: 'after_current_load' },
+    { ...source[1], bbls: 400 }], project, drivers, { p: { hauled: 400, complete: true } }));
+  assert.equal(stillCovered[0].needsDriver, false, 'covered multi-driver work does not false-alarm');
   const unknown = groupActiveBoardJobs(projectActiveBoardDispatches(source, project, drivers, { p: { hauled: 0, complete: false } }));
   assert.equal(unknown[0].remainingBarrels, undefined);
   assert.equal(unknown[0].needsDriver, false, 'failed invoice read must not fabricate a shortage');
+});
+
+test('replacement action requires a complete staff service load, not an invented destination', () => {
+  const driver = [{ key: 'd', driverId: 'd', companyId: 'c', displayName: 'Driver' }];
+  const base = { id: 'a', status: 'accepted', companyId: 'c', driverId: 'd', wellName: 'Pickup',
+    jobType: 'service', jobTypeId: 'service-work', packageId: 'water-hauling', projectId: 'p' };
+  const project = [{ id: 'p', name: 'Project' }];
+  assert.equal(projectActiveBoardDispatches([base], project, driver)[0].assignable, false);
+  assert.equal(projectActiveBoardDispatches([{ ...base, disposal: 'Disposal' }], project, driver)[0].assignable, true);
+  assert.equal(projectActiveBoardDispatches([{ ...base, disposal: 'Disposal', splitGroupId: 'split' }], project, driver)[0].assignable, false);
 });

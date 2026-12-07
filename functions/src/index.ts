@@ -2617,6 +2617,7 @@ async function sendLevelToChat(
 export { onShiftCreate, onShiftUpdate } from './security/shiftDispatchChat';
 export { onJobChangeOutboxCreate, reconcilePendingJobChangeChat } from './security/jobChangeChat';
 export { onAssignmentChatOutboxCreate, reconcilePendingAssignmentChat } from './security/assignmentChat';
+export { onCrewChangeOutboxCreate, reconcilePendingCrewChangeChat } from './security/crewChangeChat';
 
 // ── onDispatchCreate: maintain legacy well/group threads; assignment notice
 //    comes from the canonical staff-dispatch outbox above. ────────────────

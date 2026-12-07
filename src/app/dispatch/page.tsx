@@ -3,7 +3,7 @@ import { canChooseHotWater, freshWaterFields } from '@/lib/freshWater';
 import { FreshWaterRate } from '@/components/FreshWaterRate';
 import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
 import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
-import { actualCompletedInvoiceBarrels, projectActiveBoardDispatches, projectBarrelProgress, type BoardJob } from '@/lib/dispatchMakeover';
+import { actualCompletedInvoiceBarrels, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, type BoardCrewMember, type BoardJob } from '@/lib/dispatchMakeover';
 
 import { useEffect, useState, useMemo, useCallback, useRef, Suspense, type ReactNode } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
@@ -197,7 +197,10 @@ interface DispatchJob {
   totalBBL?: number;  // Total BBLs hauled (written on job complete)
   // Driver-initiated job tracking (liveDispatchSync)
   source?: 'driver';  // Present when driver started the job (not dispatched)
+  builderOwnership?: { kind?: string };
   invoiceDocId?: string;  // Firestore invoice doc ID
+  removalRevision?: number;
+  removalState?: string;
   // Project link
   projectId?: string;  // Links this dispatch to a project
   // Split ticket fields
@@ -437,6 +440,34 @@ function DispatchPageInner() {
   const staffCancelDispatch = (dispatchId: string) => {
     ensureCanCreateDispatch();
     return _staffCancelDispatch(dispatchId);
+  };
+  const toggleBoardCrew = async (member: BoardCrewMember) => {
+    ensureCanCreateDispatch();
+    if (user?.role === 'demo_viewer' || !member.removable) throw new Error(member.reason || 'This crew assignment cannot be changed here.');
+    const current = dispatches.find(job => job.id === member.dispatchId);
+    if (!current || !isActiveDispatchCard(current) || current.companyId !== viewedCompanyId)
+      throw new Error('This assignment changed. Refresh the board before changing its crew.');
+    const revision = Number.isSafeInteger(current.removalRevision) ? current.removalRevision! : 0;
+    if (revision !== member.removalRevision) throw new Error('Crew state changed. Refresh before retrying.');
+    const retained = crewRemovalAttempts.current.get(member.dispatchId);
+    const attempt = retained?.revision === revision ? retained : { revision, operationId: crypto.randomUUID() };
+    crewRemovalAttempts.current.set(member.dispatchId, attempt);
+    try {
+      const call = httpsCallable<{ dispatchId: string; expectedRevision: number; operationId: string },
+        { result: 'cancelled' | 'after_current_load' | 'undone' | 'already_applied'; revision: number }>(getFirebaseFunctions(), 'staffSetDispatchRemoval');
+      const result = (await call({ dispatchId: member.dispatchId, expectedRevision: revision, operationId: attempt.operationId })).data;
+      crewRemovalAttempts.current.delete(member.dispatchId);
+      setMessage(result.result === 'cancelled' ? 'Untouched crew assignment cancelled.'
+        : result.result === 'after_current_load' ? 'Driver will finish the current load, then leave this job.'
+          : result.result === 'undone' ? 'Crew removal undone.' : 'Crew change already saved.');
+    } catch (error) {
+      const text = error instanceof Error ? error.message : 'Crew change failed.';
+      if (/stale_removal_revision|boundary_already_passed|terminal_dispatch|removal_family_contract_required/.test(text)) {
+        crewRemovalAttempts.current.delete(member.dispatchId);
+        throw new Error('Crew or ticket state changed. Refresh the board and review this job.');
+      }
+      throw error;
+    }
   };
   const dismissDispatch = (dispatchId: string, reason?: string) => {
     ensureCanCreateDispatch();
@@ -717,6 +748,8 @@ function DispatchPageInner() {
   useEffect(() => { setSelectedProject(null); }, [viewedCompanyId]);
   const [projectInvoices, setProjectInvoices] = useState<ProjectInvoice[]>([]);
   const [boardProjectHauls, setBoardProjectHauls] = useState<Record<string, { hauled: number; complete: boolean }>>({});
+  const crewRemovalAttempts = useRef(new Map<string, { revision: number; operationId: string }>());
+  const crewAddAttempts = useRef(new Map<string, string>());
   const boardProjectIdsKey = JSON.stringify(projects.filter(project => project.status === 'active' && project.id).map(project => project.id).sort());
   const [projectDispatches, setProjectDispatches] = useState<DispatchJob[]>([]);
   const [newProjectName, setNewProjectName] = useState('');
@@ -1644,7 +1677,7 @@ function DispatchPageInner() {
 
   const makeoverAvailable = useMemo<BoardJob[]>(() => [
     ...projects.filter(project => project.status === 'active' && project.id
-      && !dispatches.some(job => job.projectId === project.id && isActiveDispatchCard(job)))
+      && !dispatches.some(job => job.projectId === project.id))
       .map(project => ({ id: `project:${project.id}`, title: project.name, kind: 'project' as const,
         subtitle: `${project.operatorName} · crew and load planning`, priority: 0, assignable: false })),
     ...routeWells.filter(well => classifyWell(well, asOfMs).state === 'pull-now'
@@ -1655,7 +1688,23 @@ function DispatchPageInner() {
       kind: 'production' as const, subtitle: `${well.route || 'No route'} · ${formatTTP(well, asOfMs)}`,
       priority: classifyWell(well, asOfMs).sortOrder })),
   ], [routeWells, asOfMs, pwAssignmentByWell, pwCompletedByWell, projects, dispatches]);
-  const makeoverActive = useMemo<BoardJob[]>(() => projectActiveBoardDispatches(dispatches, projects, drivers, boardProjectHauls), [dispatches, projects, drivers, boardProjectHauls]);
+  const makeoverActive = useMemo<BoardJob[]>(() => {
+    const current = projectActiveBoardDispatches(dispatches, projects, drivers, boardProjectHauls);
+    const represented = new Set(current.map(job => job.groupId || job.id));
+    const uncovered = projects.filter(project => project.status === 'active' && project.id
+      && !represented.has(`project:${project.id}`) && dispatches.some(job => job.projectId === project.id))
+      .map(project => {
+        const haul = boardProjectHauls[project.id!];
+        const progress = haul?.complete ? projectBarrelProgress(project.requiredBarrels, [haul.hauled]) : null;
+        return { id: `project:${project.id}`, title: project.name, kind: 'project' as const,
+          subtitle: `${project.operatorName} · no current crew`, status: 'Needs assignment',
+          crewMembers: [], loads: 0, assignable: false, requiredBarrels: project.requiredBarrels,
+          estimatedLoads: project.plannedLoads, hauledBarrels: progress?.hauled,
+          remainingBarrels: progress?.remaining ?? undefined, needsDriver: (progress?.remaining ?? 0) > 0,
+          coverageUnknown: !!project.requiredBarrels && !haul?.complete };
+      });
+    return [...current, ...uncovered];
+  }, [dispatches, projects, drivers, boardProjectHauls]);
 
 
   // ─── Assign PW Job ─────────────────────────────────────────────────────────
@@ -3143,6 +3192,8 @@ function DispatchPageInner() {
           available={makeoverAvailable} active={makeoverActive}
           loading={driversLoading || !dispatchesLoaded || dataLoading}
           canAssign={canCreateDispatch && !statusUnavailable && !readErrors.wells && !dataLoading}
+          canAddCrew={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' && canCreateDispatch && user?.role !== 'demo_viewer'}
+          canManageCrew={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' && canCreateDispatch && user?.role !== 'demo_viewer'}
           onAssign={async (jobId, driverKey, loads) => {
             if (statusUnavailable || readErrors.wells || dataLoading) throw new Error('Current well status is unavailable. Wait for a fresh reading before assigning.');
             const well = routeWells.find(row => `well:${row.wellName}` === jobId);
@@ -3155,8 +3206,52 @@ function DispatchPageInner() {
             if (user?.role === 'demo_viewer' && loads !== 1) throw new Error('Demo dispatch supports one load at a time.');
             await submitPWDispatch({ well, driverKey, loads });
           }}
-          // Active crew writes stay closed until staff and driver births share a
-          // server-side commitment guard and WB-T can honor after-load removal.
+          onAssignActive={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' && user?.role !== 'demo_viewer' ? async (jobId, driverKey, loads) => {
+            if (user?.role === 'demo_viewer') throw new Error('Demo crew changes are unavailable.');
+            const driver = drivers.find(row => row.key === driverKey);
+            if (!driver || driverShiftDot(driver).title !== 'On shift' || preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title))
+              throw new Error('This driver is not currently eligible for dispatch.');
+            if (hasActiveDriverCommitment(dispatches, drivers, driverKey))
+              throw new Error('This driver has another active job. Refresh and review their current work.');
+            const sourceRows = dispatches.filter(row => isActiveDispatchCard(row)
+              && (jobId.startsWith('project:') ? row.projectId === jobId.slice(8)
+                : jobId.startsWith('service:') ? row.serviceGroupId === jobId.slice(8) : false));
+            const source = sourceRows[0];
+            if (!source || source.companyId !== viewedCompanyId || source.jobType !== 'service'
+              || source.builderOwnership?.kind === 'driver' || source.source === 'driver' || source.splitGroupId
+              || !source.wellName?.trim() || !source.disposal?.trim() || !source.jobTypeId || !source.packageId
+              || sourceRows.some(row => row.companyId !== viewedCompanyId || row.wellName !== source.wellName
+                || row.disposal !== source.disposal || row.serviceType !== source.serviceType
+                || row.jobTypeId !== source.jobTypeId || row.packageId !== source.packageId || !!row.splitGroupId)) {
+              throw new Error('This job has multiple or incomplete load details. Open the job and plan the replacement pickup and destination.');
+            }
+            const attemptKey = JSON.stringify([jobId, driver.key, loads, source.wellName, source.disposal,
+              source.serviceType, source.jobTypeId, source.packageId, source.bbls]);
+            const actionId = crewAddAttempts.current.get(attemptKey) || `active_crew_${crypto.randomUUID()}`;
+            crewAddAttempts.current.set(attemptKey, actionId);
+            const record: Record<string, unknown> = {
+              ...assignmentIdentityForDriver(driver),
+              driverFirstName: driver.legalName ? driver.legalName.split(' ')[0] : driver.displayName,
+              wellName: source.wellName, ndicWellName: source.ndicWellName || '',
+              jobType: 'service', jobTypeId: source.jobTypeId, packageId: source.packageId,
+              serviceType: source.serviceType || '', disposal: source.disposal,
+              ...(source.operator ? { operator: source.operator } : {}),
+              ...(source.route ? { route: source.route } : {}),
+              ...(source.projectId ? { projectId: source.projectId } : {}),
+              ...(source.serviceGroupId ? { serviceGroupId: source.serviceGroupId } : {}),
+              ...(source.bbls != null ? { bbls: source.bbls } : {}),
+              ...(source.onsiteBy ? { onsiteBy: source.onsiteBy } : {}),
+              ...(source.notes ? { notes: source.notes } : {}),
+              ...(loads > 1 ? { loadCount: loads } : {}),
+              status: 'pending', priority: source.priority ?? 5,
+              assignedAt: Timestamp.now(), assignedBy: user?.email || 'dashboard',
+            };
+            const created = await staffCreateDispatch(record, { actionId, actionScope: 'active-crew', unitId: `${jobId}::${driver.key}` });
+            finalizeAction(actionId);
+            crewAddAttempts.current.delete(attemptKey);
+            setMessage(`Added ${driver.legalName || driver.displayName} to ${source.wellName}. Dispatch ${created.dispatchId} was saved for the driver's job drawer.`);
+          } : undefined}
+          onCrewToggle={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' ? toggleBoardCrew : undefined}
           onOpen={jobId => {
             if (jobId.startsWith('well:')) {
               const well = routeWells.find(row => `well:${row.wellName}` === jobId);

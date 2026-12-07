@@ -29,6 +29,9 @@ const deployedSet = new Set(DEPLOYED.names);
  * deploys one, this list must shrink (a test below enforces that).
  */
 const KNOWN_BLOCKED_MISSING: Record<string, string> = {
+  staffSetDispatchRemoval: 'BLOCKED: crew lifecycle callable is source-only; NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED stays off until coordinated Functions/WB-T release.',
+  staffIssueDispatchBatch: 'BLOCKED: source-only intentional multi-well batch authority awaits coordinated Functions release.',
+  staffReviseProject: 'BLOCKED: source-only revisioned project edit authority awaits coordinated Functions release.',
   listEquipmentInspectionReports: 'BLOCKED: full DVIR viewer is disabled by NEXT_PUBLIC_DVIR_FULL_REPORTS_ENABLED; backend rollout is pending.',
   getEquipmentInspectionReport: 'BLOCKED: full DVIR viewer is disabled by NEXT_PUBLIC_DVIR_FULL_REPORTS_ENABLED; backend rollout is pending.',
   getEquipmentInspectionEvidenceReadUrl: 'BLOCKED: full DVIR viewer is disabled by NEXT_PUBLIC_DVIR_FULL_REPORTS_ENABLED; evidence rollout is pending.',

@@ -21,7 +21,7 @@ export function decideDispatchRemoval(input: {
   if (!['pending', 'pending_approval', 'accepted', 'in_progress', 'paused'].includes(status)) {
     return { ok: false, reason: 'invalid_dispatch_status' };
   }
-  return { ok: true, result: hasOpenInvoice || ['in_progress', 'paused'].includes(status)
+  return { ok: true, result: hasOpenInvoice || ['accepted', 'in_progress', 'paused'].includes(status)
     ? 'after_current_load' : 'cancelled', nextRevision: revision + 1 };
 }
 
@@ -30,6 +30,6 @@ export function decideDispatchRemoval(input: {
 export function statusAfterClosedLoad(requestedStatus: string, removalState: unknown): {
   status: string; consumeRemoval: boolean;
 } {
-  const consumeRemoval = requestedStatus === 'pending' && removalState === 'after_current_load';
+  const consumeRemoval = ['pending', 'completed'].includes(requestedStatus) && removalState === 'after_current_load';
   return { status: consumeRemoval ? 'completed' : requestedStatus, consumeRemoval };
 }

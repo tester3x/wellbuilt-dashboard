@@ -30,7 +30,8 @@ export function sortBoardDrivers<T extends BoardDriver>(rows: T[]): T[] {
   });
 }
 
-export interface BoardCrewMember { dispatchId: string; driverKey?: string; name: string; removable: boolean; reason?: string }
+export interface BoardCrewMember { dispatchId: string; driverKey?: string; name: string; removable: boolean; reason?: string;
+  removalRevision: number; removalState?: string }
 export interface BoardJob { id: string; title: string; kind: 'service' | 'production' | 'project';
   subtitle?: string; status?: string; driver?: string; crew?: string[]; crewMembers?: BoardCrewMember[]; groupId?: string;
   loads?: number; priority?: number; assignable?: boolean; requiredBarrels?: number; estimatedLoads?: number;
@@ -61,12 +62,12 @@ export function groupActiveBoardJobs(jobs: BoardJob[]): BoardJob[] {
 export interface BoardDispatchSource {
   id?: string; status: string; reassignedTo?: string | null; companyId?: string;
   driverId?: string; driverHash?: string; driverName?: string; driverFirstName?: string;
-  wellName: string; ndicWellName?: string; jobType?: string; jobTypeId?: string;
+  wellName: string; ndicWellName?: string; jobType?: string; jobTypeId?: string; packageId?: string;
   serviceType?: string; operator?: string; disposal?: string; source?: string;
   projectId?: string; serviceGroupId?: string; splitGroupId?: string; invoiceDocId?: string;
   builderOwnership?: { kind?: string }; driverCreateAssignedAt?: unknown;
   loadCount?: number; loadsCompleted?: number;
-  bbls?: number; removalState?: string;
+  bbls?: number; removalState?: string; removalRevision?: number;
 }
 export interface BoardProjectSource { id?: string; name: string; requiredBarrels?: number; plannedLoads?: number }
 export interface BoardProjectHaul { hauled: number; complete: boolean }
@@ -103,9 +104,13 @@ export function projectActiveBoardDispatches(
       status: job.status === 'pending' ? 'Assigned · waiting' : job.status.replace(/_/g, ' '),
       driver: name,
       crewMembers: [{ dispatchId: job.id!, driverKey: resolveDispatchDriver(job, drivers)?.key,
-        name, removable: false,
-        reason: driverCreated ? 'Driver-created job is owned by its builder' : 'Safe after-load removal requires a WB-T ticket handoff' }],
-      assignable: job.jobType === 'service' && !driverCreated && !job.splitGroupId,
+        name, removable: !driverCreated && !job.splitGroupId && !!job.driverId && job.removalState !== 'consumed',
+        reason: driverCreated ? 'Driver-created job is owned by its builder' : job.splitGroupId ? 'Split-ticket crew changes require a separate contract'
+          : !job.driverId ? 'Canonical driver identity is needed before crew removal' : undefined,
+        removalRevision: Number.isSafeInteger(job.removalRevision) ? job.removalRevision! : 0,
+        removalState: job.removalState }],
+      assignable: job.jobType === 'service' && !driverCreated && !job.splitGroupId
+        && !!job.wellName?.trim() && !!job.disposal?.trim() && !!job.jobTypeId && !!job.packageId,
       requiredBarrels: project?.requiredBarrels, estimatedLoads: project?.plannedLoads,
       hauledBarrels: progress?.hauled, remainingBarrels: progress?.remaining ?? undefined,
       needsDriver: progress?.remaining != null && progress.remaining > 0 && (futureJobs.length === 0 || futurePlannedBarrels != null && futurePlannedBarrels < progress.remaining),

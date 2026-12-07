@@ -203,8 +203,10 @@ export const upsertDriverDispatch = httpsV2.onCall(
     if (TERMINAL_STATUSES.has(prevStatus)) {
       throw new httpsV2.HttpsError('failed-precondition', 'Cannot reopen terminal dispatch');
     }
-    if (data.dispatch.status === 'pending') {
+    if (data.dispatch.status === 'pending'
+      || (data.dispatch.status === 'completed' && prev?.removalState === 'after_current_load')) {
       const invoiceDocId = String(data.dispatch.invoiceDocId || '').trim();
+      if (!invoiceDocId) throw new httpsV2.HttpsError('failed-precondition', 'closed_invoice_required_for_removal');
       const closedInvoice = await tx.get(firestore.collection('invoices').doc(invoiceDocId));
       const invoice = closedInvoice.data();
       if (!closedInvoice.exists || invoice?.companyId !== driver.companyId
