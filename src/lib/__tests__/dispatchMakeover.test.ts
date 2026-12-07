@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { groupActiveBoardJobs, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, sortBoardDrivers, uniqueBoardJobs } from '../dispatchMakeover';
+import { actualCompletedInvoiceBarrels, groupActiveBoardJobs, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, sortBoardDrivers, uniqueBoardJobs } from '../dispatchMakeover';
 
 test('free drivers lead, followed by projected return time and then off-shift drivers', () => {
   const rows = [
@@ -65,4 +65,32 @@ test('barrels, not planned load count, determine project target progress', () =>
   assert.equal(met.targetMet, true);
   assert.equal(met.remaining, 0);
   assert.deepEqual(projectBarrelProgress(undefined, [200]), { required: null, hauled: 200, remaining: null, targetMet: false });
+});
+
+test('only final actual invoice BBL reduces project target, with legacy fallback', () => {
+  const completed = actualCompletedInvoiceBarrels({ status: 'closed', totalBBL: 185, totalBarrels: 370 });
+  const draft = actualCompletedInvoiceBarrels({ status: 'open', totalBBL: 400 });
+  const legacy = actualCompletedInvoiceBarrels({ status: 'approved', totalBarrels: 40 });
+  assert.deepEqual(projectBarrelProgress(1000, [completed, draft, legacy]),
+    { required: 1000, hauled: 225, remaining: 775, targetMet: false });
+});
+
+test('one project card uses actual remaining BBL and future crew capacity without multiplying target', () => {
+  const drivers = [{ key: 'd1', driverId: 'd1', companyId: 'c', displayName: 'One' },
+    { key: 'd2', driverId: 'd2', companyId: 'c', displayName: 'Two' }];
+  const source = [
+    { id: 'a', status: 'accepted', companyId: 'c', driverId: 'd1', wellName: 'Pad', projectId: 'p', bbls: 200, loadCount: 2, loadsCompleted: 0 },
+    { id: 'b', status: 'pending', companyId: 'c', driverId: 'd2', wellName: 'Pad', projectId: 'p', bbls: 200, loadCount: 2, loadsCompleted: 0 },
+  ];
+  const project = [{ id: 'p', name: 'Project', requiredBarrels: 1000, plannedLoads: 3 }];
+  const enough = groupActiveBoardJobs(projectActiveBoardDispatches(source, project, drivers, { p: { hauled: 400, complete: true } }));
+  assert.equal(enough.length, 1);
+  assert.equal(enough[0].remainingBarrels, 600);
+  assert.equal(enough[0].needsDriver, false);
+  const departing = groupActiveBoardJobs(projectActiveBoardDispatches([{ ...source[0], removalState: 'after_current_load' }, source[1]],
+    project, drivers, { p: { hauled: 400, complete: true } }));
+  assert.equal(departing[0].needsDriver, true, 'outgoing driver is excluded from future coverage');
+  const unknown = groupActiveBoardJobs(projectActiveBoardDispatches(source, project, drivers, { p: { hauled: 0, complete: false } }));
+  assert.equal(unknown[0].remainingBarrels, undefined);
+  assert.equal(unknown[0].needsDriver, false, 'failed invoice read must not fabricate a shortage');
 });

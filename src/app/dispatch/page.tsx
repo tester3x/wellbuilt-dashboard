@@ -3,7 +3,7 @@ import { canChooseHotWater, freshWaterFields } from '@/lib/freshWater';
 import { FreshWaterRate } from '@/components/FreshWaterRate';
 import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
 import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
-import { projectActiveBoardDispatches, projectBarrelProgress, type BoardJob } from '@/lib/dispatchMakeover';
+import { actualCompletedInvoiceBarrels, projectActiveBoardDispatches, projectBarrelProgress, type BoardJob } from '@/lib/dispatchMakeover';
 
 import { useEffect, useState, useMemo, useCallback, useRef, Suspense, type ReactNode } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
@@ -714,6 +714,8 @@ function DispatchPageInner() {
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   useEffect(() => { setSelectedProject(null); }, [viewedCompanyId]);
   const [projectInvoices, setProjectInvoices] = useState<ProjectInvoice[]>([]);
+  const [boardProjectHauls, setBoardProjectHauls] = useState<Record<string, { hauled: number; complete: boolean }>>({});
+  const boardProjectIdsKey = JSON.stringify(projects.filter(project => project.status === 'active' && project.id).map(project => project.id).sort());
   const [projectDispatches, setProjectDispatches] = useState<DispatchJob[]>([]);
   const [newProjectName, setNewProjectName] = useState('');
   const [newProjectWells, setNewProjectWells] = useState<string[]>([]);
@@ -1234,6 +1236,20 @@ function DispatchPageInner() {
 
   // Load project dispatches + invoices when a project is selected
   useEffect(() => {
+    setBoardProjectHauls({});
+    if (!viewedCompanyId) return;
+    const ids = JSON.parse(boardProjectIdsKey) as string[];
+    const firestore = getFirestoreDb();
+    const unsubs = ids.map(projectId => onSnapshot(query(collection(firestore, 'invoices'), where('projectId', '==', projectId)), snap => {
+      const hauled = snap.docs.filter(row => docBelongsToTenant(row.data().companyId, viewedCompanyId))
+        .reduce((sum, row) => sum + actualCompletedInvoiceBarrels(row.data()), 0);
+      setBoardProjectHauls(prev => ({ ...prev, [projectId]: { hauled, complete: true } }));
+    }, () => setBoardProjectHauls(prev => ({ ...prev, [projectId]: { hauled: 0, complete: false } }))));
+    return () => unsubs.forEach(unsub => unsub());
+  }, [boardProjectIdsKey, viewedCompanyId]);
+
+  // Load project dispatches + invoices when a project is selected
+  useEffect(() => {
     if (!selectedProject?.id) {
       setProjectDispatches([]);
       setProjectInvoices([]);
@@ -1276,7 +1292,9 @@ function DispatchPageInner() {
           invoiceNumber: data.invoiceNumber,
           driverName: data.driverName || data.driver,
           wellName: data.wellName,
-          totalBarrels: data.totalBarrels,
+          // WB-T closes an invoice with actual ticket-derived totalBBL.
+          // Open drafts are not completed hauled barrels.
+          totalBarrels: actualCompletedInvoiceBarrels(data),
           createdAt: data.createdAt,
           status: data.status,
           ticketCount: data.tickets?.length || data.ticketCount || 0,
@@ -1568,7 +1586,7 @@ function DispatchPageInner() {
       kind: 'production' as const, subtitle: `${well.route || 'No route'} · ${formatTTP(well, asOfMs)}`,
       priority: classifyWell(well, asOfMs).sortOrder })),
   ], [routeWells, asOfMs, pwAssignmentByWell, pwCompletedByWell, projects, dispatches]);
-  const makeoverActive = useMemo<BoardJob[]>(() => projectActiveBoardDispatches(dispatches, projects, drivers), [dispatches, projects, drivers]);
+  const makeoverActive = useMemo<BoardJob[]>(() => projectActiveBoardDispatches(dispatches, projects, drivers, boardProjectHauls), [dispatches, projects, drivers, boardProjectHauls]);
 
 
   // ─── Assign PW Job ─────────────────────────────────────────────────────────

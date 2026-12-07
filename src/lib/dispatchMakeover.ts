@@ -33,7 +33,8 @@ export function sortBoardDrivers<T extends BoardDriver>(rows: T[]): T[] {
 export interface BoardCrewMember { dispatchId: string; driverKey?: string; name: string; removable: boolean; reason?: string }
 export interface BoardJob { id: string; title: string; kind: 'service' | 'production' | 'project';
   subtitle?: string; status?: string; driver?: string; crew?: string[]; crewMembers?: BoardCrewMember[]; groupId?: string;
-  loads?: number; priority?: number; assignable?: boolean; requiredBarrels?: number; estimatedLoads?: number; }
+  loads?: number; priority?: number; assignable?: boolean; requiredBarrels?: number; estimatedLoads?: number;
+  hauledBarrels?: number; remainingBarrels?: number; needsDriver?: boolean; coverageUnknown?: boolean; }
 
 export function uniqueBoardJobs<T extends BoardJob>(jobs: T[]): T[] {
   return [...new Map(jobs.map(job => [job.id, job])).values()];
@@ -65,8 +66,10 @@ export interface BoardDispatchSource {
   projectId?: string; serviceGroupId?: string; splitGroupId?: string; invoiceDocId?: string;
   builderOwnership?: { kind?: string }; driverCreateAssignedAt?: unknown;
   loadCount?: number; loadsCompleted?: number;
+  bbls?: number; removalState?: string;
 }
 export interface BoardProjectSource { id?: string; name: string; requiredBarrels?: number; plannedLoads?: number }
+export interface BoardProjectHaul { hauled: number; complete: boolean }
 
 /** Recheck the canonical driver across staff and driver births before a UI
  * submission. The server must still serialize both writers for a race-proof gate. */
@@ -78,12 +81,18 @@ export function hasActiveDriverCommitment(dispatches: BoardDispatchSource[], dri
  * identity. A repeated listener event cannot multiply the same job or loads. */
 export function projectActiveBoardDispatches(
   dispatches: BoardDispatchSource[], projects: BoardProjectSource[], drivers: DriverIdentity[],
+  projectHauls: Record<string, BoardProjectHaul> = {},
 ): BoardJob[] {
   const projectById = new Map(projects.filter(project => project.id).map(project => [project.id!, project]));
   const byId = new Map(dispatches.filter(job => job.id && isActiveDispatchCard(job)).map(job => [job.id!, job]));
   return [...byId.values()].map(job => {
     const name = dispatchDriverDisplayName(job, drivers);
     const project = job.projectId ? projectById.get(job.projectId) : undefined;
+    const haul = job.projectId ? projectHauls[job.projectId] : undefined;
+    const progress = haul?.complete ? projectBarrelProgress(project?.requiredBarrels, [haul.hauled]) : null;
+    const futureJobs = job.projectId ? [...byId.values()].filter(row => row.projectId === job.projectId && row.removalState !== 'after_current_load') : [job];
+    const plannedCapacityKnown = futureJobs.every(row => typeof row.bbls === 'number' && row.bbls > 0 && Number.isFinite(row.bbls));
+    const futurePlannedBarrels = plannedCapacityKnown ? futureJobs.reduce((sum, row) => sum + row.bbls! * remainingDispatchLoads(row), 0) : null;
     const driverCreated = job.builderOwnership?.kind === 'driver' || job.driverCreateAssignedAt != null || job.source === 'driver';
     return {
       id: `dispatch:${job.id}`,
@@ -98,6 +107,9 @@ export function projectActiveBoardDispatches(
         reason: driverCreated ? 'Driver-created job is owned by its builder' : 'Safe after-load removal requires a WB-T ticket handoff' }],
       assignable: job.jobType === 'service' && !driverCreated && !job.splitGroupId,
       requiredBarrels: project?.requiredBarrels, estimatedLoads: project?.plannedLoads,
+      hauledBarrels: progress?.hauled, remainingBarrels: progress?.remaining ?? undefined,
+      needsDriver: progress?.remaining != null && progress.remaining > 0 && (futureJobs.length === 0 || futurePlannedBarrels != null && futurePlannedBarrels < progress.remaining),
+      coverageUnknown: !!project?.requiredBarrels && (!haul?.complete || futurePlannedBarrels == null),
       loads: remainingDispatchLoads(job),
     };
   });
@@ -107,4 +119,13 @@ export function projectBarrelProgress(requiredBarrels: number | null | undefined
   const required = Number.isFinite(requiredBarrels) && (requiredBarrels ?? 0) > 0 ? requiredBarrels! : null;
   const hauled = recordedBarrels.reduce((sum, value) => sum + (Number.isFinite(value) && value > 0 ? value : 0), 0);
   return { required, hauled, remaining: required === null ? null : Math.max(0, required - hauled), targetMet: required !== null && hauled >= required };
+}
+
+/** Only final invoice totals, derived by WB-T from tickets, reduce the target.
+ * Legacy totalBarrels is accepted when the authoritative field is absent. */
+export function actualCompletedInvoiceBarrels(invoice: { status?: unknown; totalBBL?: unknown; totalBarrels?: unknown }): number {
+  if (!['closed', 'submitted', 'approved', 'paid'].includes(String(invoice.status || ''))) return 0;
+  const value = typeof invoice.totalBBL === 'number' && Number.isFinite(invoice.totalBBL)
+    ? invoice.totalBBL : invoice.totalBarrels;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 }
