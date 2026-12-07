@@ -67,7 +67,7 @@ check('1c. cancelPWDispatch helper defined in page',
 // 1d. cancelPWDispatch resets single and multi well state
 const cancelPWSlice = dispatchPageSrc.slice(
   dispatchPageSrc.indexOf('function cancelPWDispatch() {'),
-  dispatchPageSrc.indexOf('async function submitPWDispatch()')
+  dispatchPageSrc.indexOf('function stopDemoDispatchTour()')
 );
 
 check('1d-1. cancelPWDispatch resets selectedWells (multi-well mode)',
@@ -112,8 +112,7 @@ const projectsBlockSlice = dispatchPageSrc.slice(
 check('1f. Projects details, drivers, and notes share one form',
   !projectsBlockSlice.includes('npbTab') &&
   projectsBlockSlice.includes('Starting well / location (optional)') &&
-  projectsBlockSlice.includes('Day Shift') &&
-  projectsBlockSlice.includes('Night Shift') &&
+  projectsBlockSlice.includes('DispatchDriverPicker title="Project drivers"') &&
   projectsBlockSlice.includes('Job Description & Instructions')
 );
 
@@ -124,7 +123,7 @@ check('1g-1. Projects tab has bottom action row with Clear button',
   dispatchPageSrc.includes('className="px-3 py-1.5 border border-gray-600 hover:border-gray-500 text-gray-300 text-xs rounded transition-colors"')
 );
 check('1g-2. Projects tab has flexible Create Project button',
-  dispatchPageSrc.includes('onClick={createProject}') &&
+  dispatchPageSrc.includes('onClick={editingProject ? saveProjectEdit : createProject}') &&
   dispatchPageSrc.includes('disabled={!newProjectName.trim() || creatingProject}') &&
   dispatchPageSrc.includes('className="flex-1 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-gray-600 disabled:cursor-not-allowed text-white text-xs font-medium rounded transition-colors"')
 );
@@ -149,7 +148,7 @@ check('1j-1. PW single-well submit guard preserved',
   dispatchPageSrc.includes('disabled={!assignTarget || !assignDriverHash || assigning}')
 );
 check('1j-2. PW bulk submit guard preserved',
-  dispatchPageSrc.includes('disabled={!assignDriverHash || assigning}')
+  dispatchPageSrc.includes("disabled={!assignDriverHash || assigning || user?.role === 'demo_viewer'}")
 );
 check('1j-3. SW submit requires every split destination and valid BBLs',
   dispatchPageSrc.includes('disabled={!swWellName.trim() || !swServiceType || swDriverHashes.size === 0 || swSubmitting || (swSplitTicket && (!swDropoff.trim() || swExtraSplitLegs.some(leg => !leg.disposal.trim()) || !!swBblPlan.error || !!swSplitRepeatError))}')
@@ -168,10 +167,10 @@ check('1j-4. Projects require a name and allow per-load sites',
   dispatchPageSrc.includes('autoDispatchInitial: false')
 );
 
-check('1k. Dispatch has Build Job, Well Queue, and Jobs workspace tabs',
-  dispatchPageSrc.includes("['build', 'Build Job']") &&
-  dispatchPageSrc.includes("['queue', 'Well Queue']") &&
-  dispatchPageSrc.includes("['jobs', 'Jobs']") &&
+check('1k. Dispatch details retain assignment, wells, and jobs workspace tabs',
+  dispatchPageSrc.includes("['build', 'Assignment']") &&
+  dispatchPageSrc.includes("['queue', 'Wells to pull']") &&
+  dispatchPageSrc.includes("['jobs', 'Drivers & jobs']") &&
   dispatchPageSrc.includes('aria-pressed={workspaceTab === tab}')
 );
 check('1l. Priority views and their counts live in Well Queue',

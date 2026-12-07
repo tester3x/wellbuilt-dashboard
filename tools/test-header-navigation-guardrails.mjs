@@ -87,8 +87,10 @@ export function validateHeaderSource(headerSource) {
     throw new Error('FAIL: Compact centered tool wrapper missing from AppHeader.tsx.');
   }
 
-  if (!headerSource.includes('order-3 flex w-full min-w-0 flex-wrap justify-center')) {
-    throw new Error('FAIL: Compact centered navigation wrapper missing from AppHeader.tsx.');
+  if (!headerSource.includes('dashboard-global-nav order-3 w-full min-w-0') ||
+      !headerSource.includes('dashboard-primary-tabs') ||
+      !headerSource.includes('dashboard-more-nav')) {
+    throw new Error('FAIL: Primary tabs or the accessible More navigation is missing from AppHeader.tsx.');
   }
 }
 
@@ -209,7 +211,7 @@ export async function runHeaderNavigationGuardrails() {
   // Step D: Source AST / layout contract inspection
   const headerSource = fs.readFileSync('src/components/AppHeader.tsx', 'utf8');
   validateHeaderSource(headerSource);
-  console.log('✓ AppHeader source verified: legacy 3-column grid absent; compact centered wrappers present.');
+  console.log('✓ AppHeader source verified: compact tools, primary tabs, and More navigation present.');
 
   // Step E: Playwright Headless Layout Proof across viewports
   let headerMode = 'full';
@@ -313,7 +315,10 @@ export async function runHeaderNavigationGuardrails() {
       if (metrics.navOffset > 1.5) {
         throw new Error(`FAIL at ${width}px: Header nav is off-center by ${metrics.navOffset.toFixed(1)}px.`);
       }
-      if (await page.getByRole('link', { name: 'Admin', exact: true }).count() || await page.locator('details summary').count() || await page.getByRole('link', { name: 'Location Review' }).count()) throw new Error('Administration controls must live in Settings, not the header.');
+      if (await page.locator('nav[aria-label="Main navigation"] .dashboard-more-nav > summary').count() !== 1)
+        throw new Error('Authorized destinations need an accessible More menu.');
+      if (await page.locator('nav[aria-label="Main navigation"] .dashboard-primary-tabs a').count() !== 4)
+        throw new Error('The four primary work areas must stay directly reachable.');
       console.log(`✓ Viewport ${width}px passed (height: ${metrics.headerHeight.toFixed(0)}px, titleLeft: ${metrics.titleLeft.toFixed(1)}px, overflow: false).`);
     }
 
