@@ -2615,6 +2615,7 @@ async function sendLevelToChat(
 
 // Shift start/end share the governed driver/dispatch conversation across shifts.
 export { onShiftCreate, onShiftUpdate } from './security/shiftDispatchChat';
+export { onJobChangeOutboxCreate, reconcilePendingJobChangeChat } from './security/jobChangeChat';
 
 // ── onDispatchCreate: Post to shift thread + create well/group threads ─────
 export const onDispatchCreate = functionsV1.firestore
@@ -3675,6 +3676,7 @@ export {
   staffReviseProject,
   staffSetDispatchRemoval,
   staffQueueNextProject,
+  readDriverCommitmentState,
   staffExternalAssignmentDelivery,
   staffIndependentDispatchJobs,
   staffIndependentDispatchDirectory,

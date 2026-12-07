@@ -95,6 +95,35 @@ function boundJob(rev: { packageId: string; revision: number; contentHash: strin
 }
 
 describe('F1 acceptDriverDispatch provenance', () => {
+  it('serializes removal with accept: no new load, only same paused invoice resumes', async () => {
+    const store = new MemoryStore();
+    const rev = await publishRevision(store);
+    const caller = { driverId: DRIVER, companyId: COMPANY };
+    const base = boundJob(rev, { removalState: 'after_current_load', invoiceDocId: 'open-invoice',
+      loadCount: 3, loadsCompleted: 1 });
+    const pending = evaluateAcceptDriverDispatch({ dispatchId: 'd1', caller,
+      existing: { ...base, status: 'pending' }, invoiceDocId: 'next-invoice',
+      previousInvoice: { status: 'closed', companyId: COMPANY, dispatchId: 'd1' } });
+    expect(pending).toEqual({ ok: false, reason: 'finishing_last_load' });
+    expect(evaluateAcceptDriverDispatch({ dispatchId: 'd1', caller,
+      existing: { ...base, status: 'paused' }, invoiceDocId: 'other-invoice' }))
+      .toEqual({ ok: false, reason: 'finishing_last_load' });
+    const resumed = evaluateAcceptDriverDispatch({ dispatchId: 'd1', caller,
+      existing: { ...base, status: 'paused' }, invoiceDocId: 'open-invoice', targetStatus: 'in_progress' });
+    expect(resumed.ok).toBe(true);
+    if (resumed.ok) expect(resumed.invoiceDocId).toBe('open-invoice');
+    expect(evaluateAcceptDriverDispatch({ dispatchId: 'd1', caller,
+      existing: { ...base, status: 'pending', removalState: 'none' }, invoiceDocId: 'next-invoice',
+      previousInvoice: { status: 'closed', companyId: COMPANY, dispatchId: 'd1' } }).ok).toBe(true);
+    const writes: unknown[] = [];
+    const rejected = await runAcceptDriverDispatch({ dispatchId: 'd1', caller, invoiceDocId: 'next-invoice',
+      getDispatch: async () => ({ ...base, status: 'pending' }),
+      getInvoice: async () => ({ status: 'closed', companyId: COMPANY, dispatchId: 'd1' }),
+      getRevision: async id => ({ exists: true, data: store.revisions.get(id) }),
+      applyUpdate: (_id, patch) => { writes.push(patch); } });
+    expect(rejected).toEqual({ ok: false, reason: 'finishing_last_load' });
+    expect(writes).toEqual([]);
+  });
   it('links the next invoice only after the previous load is closed for this dispatch', async () => {
     const store = new MemoryStore();
     const rev = await publishRevision(store);

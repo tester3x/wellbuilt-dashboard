@@ -34,6 +34,16 @@ function isTarget(v: unknown): v is 'accepted' | 'in_progress' {
   return v === 'accepted' || v === 'in_progress';
 }
 
+/** Invoked after the dispatch is read in the accept transaction. */
+export function removalBlocksAccept(existing: Record<string, unknown>, requestedInvoiceId: unknown): boolean {
+  if (existing.removalState !== 'after_current_load') return false;
+  const from = str(existing.status).toLowerCase() || 'pending';
+  const currentInvoice = str(existing.invoiceDocId);
+  const requestedInvoice = str(requestedInvoiceId);
+  return from === 'pending' || (from === 'paused'
+    && (!currentInvoice || (!!requestedInvoice && requestedInvoice !== currentInvoice)));
+}
+
 export function evaluateAcceptDriverDispatch(input: {
   dispatchId: unknown;
   caller: { driverId: string; companyId: string } | null;
@@ -58,6 +68,11 @@ export function evaluateAcceptDriverDispatch(input: {
 
   const from = str(input.existing.status).toLowerCase() || 'pending';
   if (!(ACCEPTABLE_FROM as readonly string[]).includes(from)) return fail('invalid_status', from);
+
+  // This decision runs inside the same Firestore transaction as staff undo
+  // and the closed-invoice removal boundary. A stale client cannot start the
+  // next load after Dispatch marks this assignment for removal.
+  if (removalBlocksAccept(input.existing, input.invoiceDocId)) return fail('finishing_last_load');
 
   const requested = isTarget(input.targetStatus) ? input.targetStatus : 'accepted';
   let status: 'accepted' | 'in_progress' = requested;

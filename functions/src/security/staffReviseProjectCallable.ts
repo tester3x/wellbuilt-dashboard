@@ -9,8 +9,8 @@ const validId = (value: unknown): value is string => typeof value === 'string' &
 const eventId = (companyId: string, projectId: string, operationId: string) => createHash('sha256')
   .update(JSON.stringify([companyId, projectId, operationId])).digest('hex');
 
-/** Server foundation only. The Dashboard edit control and WB Chat worker stay
- * gated until their recipient/ack contracts are implemented. */
+/** Governed parent edit. The Dashboard edit control stays gated until the
+ * driver ticket-row subscription and full release contract are verified. */
 export const staffReviseProject = httpsV2.onCall(
   { timeoutSeconds: 30, memory: '256MiB', enforceAppCheck: false },
   async (request) => {
@@ -51,13 +51,17 @@ export const staffReviseProject = httpsV2.onCall(
       if (!decided.ok) throw new httpsV2.HttpsError('failed-precondition', decided.reason);
       if (!Object.keys(decided.changes).length) return { ok: true, result: 'unchanged', projectId: raw.projectId,
         revision: decided.revision, remainingBbl: decided.remainingBbl };
-      // Recipients are captured at the accepted revision. Delivery remains a
-      // separate idempotent worker; the event itself never means "chat sent".
+      // Recipients are captured at the accepted revision. The separate
+      // idempotent worker marks delivery after every captured driver is sent;
+      // event creation alone never means "chat sent".
       const dispatches = await tx.get(fs.collection('dispatches').where('projectId', '==', raw.projectId).limit(501));
       if (dispatches.size > 500) throw new httpsV2.HttpsError('resource-exhausted', 'project_dispatch_scan_limit');
-      const recipients = [...new Set(dispatches.docs.map(doc => doc.data())
-        .filter(row => row.companyId === companyId && !['cancelled', 'completed', 'declined', 'dismissed'].includes(String(row.status)))
-        .map(row => row.driverId).filter((id): id is string => typeof id === 'string' && id.length > 0))];
+      const activeCrew = dispatches.docs.map(doc => doc.data())
+        .filter(row => row.companyId === companyId && !['cancelled', 'completed', 'declined', 'dismissed'].includes(String(row.status)));
+      if (activeCrew.some(row => !validId(row.driverId))) {
+        throw new httpsV2.HttpsError('failed-precondition', 'assigned_driver_identity_missing');
+      }
+      const recipients = [...new Set(activeCrew.map(row => row.driverId as string))];
       tx.update(projectRef, { ...patch, revision: decided.revision, updatedAt: FieldValue.serverTimestamp(), updatedBy: trusted.uid });
       tx.create(eventRef, { companyId, projectId: raw.projectId, operationId: raw.operationId,
         expectedRevision: raw.expectedRevision, revision: decided.revision, patchHash,

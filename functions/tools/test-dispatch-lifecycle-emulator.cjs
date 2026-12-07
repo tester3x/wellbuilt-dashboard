@@ -7,6 +7,7 @@ const admin = require('firebase-admin');
 const { reserveDriverCommitment, commitmentDocumentId, planNextCommitment } = require('../lib/security/operational/driverCommitment');
 const { decideProjectRevision, completedProjectBarrels } = require('../lib/security/operational/projectRevision');
 const { decideDispatchRemoval, statusAfterClosedLoad } = require('../lib/security/operational/dispatchRemoval');
+const { removalBlocksAccept } = require('../lib/security/operational/acceptDriverDispatch');
 
 admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'demo-wbd-lifecycle' });
 const fs = admin.firestore();
@@ -84,7 +85,7 @@ async function birth(companyId, driverId, dispatchId, source, staffBatchId) {
     });
   }
   const editRace = await Promise.all([edit('edit1', 1000), edit('edit2', 1200)]);
-  assert.deepEqual(editRace.sort(), ['revised', 'stale_revision']);
+  assert.deepEqual([...editRace].sort(), ['revised', 'stale_revision']);
   assert.equal(await edit(editRace[0] === 'revised' ? 'edit1' : 'edit2', editRace[0] === 'revised' ? 1000 : 1200), 'replay');
   assert.equal((await fs.collection('job_change_outbox').where('projectId', '==', projectRef.id).get()).size, 1);
   console.log('PASS emulator: competing revisions, one durable event, retry dedup');
@@ -117,5 +118,31 @@ async function birth(companyId, driverId, dispatchId, source, staffBatchId) {
   assert.ok((finalBoundary.status === 'completed' && (boundaryRace.includes('boundary_already_passed') || boundaryRace.includes('terminal_dispatch')))
     || (finalBoundary.status === 'pending' && boundaryRace.includes('undone')), JSON.stringify(boundaryRace));
   console.log('PASS emulator: close versus undo serializes on one dispatch document');
+
+  const acceptRef = fs.collection('dispatches').doc(`accept_removal_${suffix}`);
+  await acceptRef.create({ companyId: company, driverId: driver, status: 'pending',
+    removalState: 'after_current_load', invoiceDocId: 'closed_invoice', removalRevision: 1 });
+  async function acceptNext() {
+    return fs.runTransaction(async tx => {
+      const snap = await tx.get(acceptRef);
+      if (removalBlocksAccept(snap.data(), 'new_invoice')) return 'finishing_last_load';
+      tx.update(acceptRef, { status: 'in_progress', invoiceDocId: 'new_invoice' });
+      return 'accepted';
+    });
+  }
+  async function undoBeforeAccept() {
+    return fs.runTransaction(async tx => {
+      const snap = await tx.get(acceptRef);
+      if (snap.get('status') !== 'pending') return 'already_started';
+      tx.update(acceptRef, { removalState: 'none', removalRevision: 2 });
+      return 'undone';
+    });
+  }
+  const acceptRace = await Promise.all([acceptNext(), undoBeforeAccept()]);
+  const afterAcceptRace = (await acceptRef.get()).data();
+  assert.ok(acceptRace[0] === 'finishing_last_load' || acceptRace[0] === 'accepted');
+  assert.equal(afterAcceptRace.status === 'in_progress', acceptRace[0] === 'accepted');
+  if (acceptRace[0] === 'accepted') assert.equal(afterAcceptRace.removalState, 'none');
+  console.log('PASS emulator: next-load accept and removal undo serialize on one dispatch document');
   await admin.app().delete();
 })().catch(async error => { console.error(error); await admin.app().delete(); process.exitCode = 1; });
