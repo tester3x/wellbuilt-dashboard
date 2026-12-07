@@ -25,6 +25,63 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+.dashboard-global-header {flex-shrink:0;background:linear-gradient(100deg,#111e2d,#1c3144 65%,#172536);border-bottom:1px solid #45647b;box-shadow:0 5px 18px #06101b77;}
+.dashboard-global-header>div {padding-bottom:.35rem;}
+.dashboard-global-nav {display:flex;align-items:stretch;justify-content:center;gap:.4rem;position:relative;}
+.dashboard-primary-tabs {display:flex;min-width:0;gap:.2rem;overflow-x:auto;scrollbar-width:thin;}
+.dashboard-nav-link,.dashboard-more-nav>summary {display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;padding:.58rem .85rem;border-radius:.45rem .45rem 0 0;border-bottom:3px solid transparent;color:#b9cbd9;font-size:.83rem;font-weight:650;cursor:pointer;}
+.dashboard-nav-link:hover,.dashboard-more-nav>summary:hover {color:#fff;background:#ffffff14;}
+.dashboard-nav-link.is-active,.dashboard-nav-link[aria-current=page] {background:#24628755;border-bottom-color:#6ed8f0;color:#fff;}
+.dashboard-nav-link:focus-visible,.dashboard-more-nav>summary:focus-visible {outline:2px solid #f1c452;outline-offset:-2px;}
+.dashboard-more-nav {flex-shrink:0;}
+.dashboard-more-nav>summary {list-style:none;gap:.35rem;}
+.dashboard-more-nav>summary::-webkit-details-marker {display:none;}
+.dashboard-more-menu {position:absolute;right:0;top:100%;z-index:60;width:min(22rem,calc(100vw - 1rem));max-height:min(65vh,34rem);overflow-y:auto;padding:.45rem;background:#172b3d;border:1px solid #58778d;border-radius:.55rem;box-shadow:0 14px 40px #020914d9;display:grid;grid-template-columns:1fr 1fr;gap:.2rem;}
+.dashboard-more-menu .dashboard-nav-link {justify-content:flex-start;border-radius:.3rem;border-bottom-width:0;white-space:normal;text-align:left;}
+@media (max-width:620px) {.dashboard-global-nav {justify-content:space-between;}.dashboard-primary-tabs {flex:1;justify-content:flex-start;}.dashboard-nav-link,.dashboard-more-nav>summary {font-size:.75rem;padding:.5rem .58rem;}.dashboard-more-menu {grid-template-columns:1fr;}}
+
+/* Dispatch command board: one persistent operational surface. */
+.dispatch-makeover {display:flex;flex-direction:column;min-height:0;flex:1;color:#e6eef7;}
+.dispatch-makeover-title {display:flex;justify-content:space-between;align-items:end;gap:1rem;padding:.4rem .3rem 1rem;}
+.dispatch-eyebrow {font-size:.67rem;font-weight:800;letter-spacing:.18em;color:#65d5e8;}
+.dispatch-makeover-title h1 {font-size:clamp(1.4rem,2vw,2rem);font-weight:750;line-height:1.15;}
+.dispatch-makeover-title p:last-child {color:#a7b7c7;font-size:.85rem;margin-top:.3rem;}
+.dispatch-makeover-actions {display:flex;gap:.5rem;flex-wrap:wrap;}
+.dispatch-makeover button {border:1px solid #53677b;border-radius:.45rem;padding:.48rem .75rem;color:#e9f3f9;background:#26394b;font-size:.8rem;font-weight:650;}
+.dispatch-makeover button:hover:not(:disabled) {background:#34526b;border-color:#75b6d2;}
+.dispatch-makeover button:focus-visible {outline:2px solid #f5c64f;outline-offset:2px;}
+.dispatch-makeover button:disabled {opacity:.45;cursor:not-allowed;}
+.dispatch-makeover button.primary {background:#eabf3b;color:#182130;border-color:#f9dd77;}
+.dispatch-makeover button.primary:hover:not(:disabled) {background:#f7d35f;}
+.dispatch-makeover-columns {display:grid;grid-template-columns:minmax(230px,24fr) minmax(250px,25fr) minmax(380px,51fr);gap:.75rem;min-height:0;flex:1;}
+.dispatch-makeover-panel {min-width:0;min-height:0;overflow-y:auto;border:1px solid #3b5369;border-radius:.75rem;background:linear-gradient(155deg,#162638,#101c2b);padding:.8rem;box-shadow:0 8px 26px #070d1788;}
+.dispatch-makeover-panel header {display:flex;align-items:center;justify-content:space-between;gap:.5rem;position:sticky;top:-.8rem;z-index:2;padding:.7rem .25rem 1rem;background:#152537;border-bottom:1px solid #334c62;margin-bottom:.75rem;}
+.dispatch-makeover-panel header h2 {font-size:1rem;font-weight:750;}
+.dispatch-makeover-panel header span {font-size:.7rem;color:#a9c3d4;white-space:nowrap;}
+.dispatch-makeover-card {border:1px solid #3e5367;border-radius:.6rem;background:#213245;padding:.85rem;margin-bottom:.6rem;box-shadow:inset 3px 0 #4f728a;}
+.dispatch-makeover-card[draggable=true] {cursor:grab;}
+.dispatch-makeover-card.driver-card {box-shadow:inset 3px 0 #5ac8c5;}
+.dispatch-makeover-card.job-card {box-shadow:inset 3px 0 #edc14e;}
+.dispatch-makeover-card.active-card {box-shadow:inset 3px 0 #668ced;}
+.dispatch-makeover-card .card-top {display:flex;align-items:start;justify-content:space-between;gap:.5rem;}
+.dispatch-makeover-card .card-top strong {font-size:.86rem;overflow-wrap:anywhere;}
+.dispatch-makeover-card .card-top span {font-size:.65rem;color:#edcf83;text-transform:uppercase;white-space:nowrap;}
+.dispatch-makeover-card .card-top span.good {color:#6ce3bd;}
+.dispatch-makeover-card p {font-size:.77rem;color:#b9c7d5;margin:.55rem 0;overflow-wrap:anywhere;}
+.dispatch-makeover-card small {display:block;color:#8fa9bd;font-size:.7rem;margin-bottom:.65rem;}
+.dispatch-makeover-card .card-actions {display:flex;gap:.45rem;justify-content:flex-end;}
+.dispatch-makeover .empty {color:#99adbc;font-size:.82rem;padding:2rem .5rem;text-align:center;}
+.dispatch-assign-overlay {position:fixed;inset:0;z-index:80;background:#050b12c9;display:grid;place-items:center;padding:1rem;}
+.dispatch-assign-dialog {background:#192b3e;border:1px solid #7990a4;border-radius:.8rem;width:min(100%,26rem);padding:1.25rem;box-shadow:0 18px 70px #000b;}
+.dispatch-assign-dialog h2 {font-size:1.2rem;font-weight:750;}
+.dispatch-assign-dialog p {font-size:.85rem;color:#bbcad7;margin:.55rem 0 1rem;}
+.dispatch-assign-dialog label {display:flex;align-items:center;justify-content:space-between;gap:1rem;margin:1rem 0;font-size:.82rem;}
+.dispatch-assign-dialog input {width:5rem;border:1px solid #7890a2;border-radius:.3rem;background:#0e1c2b;padding:.35rem;color:white;}
+.dispatch-assign-dialog .warning {color:#ffd18c;}
+.dispatch-assign-dialog .dialog-actions {display:flex;justify-content:flex-end;gap:.5rem;margin-top:1rem;}
+@media (max-width: 1050px) {.dispatch-makeover-columns {grid-template-columns:minmax(220px,1fr) minmax(250px,1fr);overflow-y:auto;}.dispatch-makeover-panel.active {grid-column:1/-1;min-height:16rem;}}
+@media (max-width: 620px) {.dispatch-makeover-title {align-items:start;flex-direction:column;}.dispatch-makeover-columns {display:flex;flex-direction:column;overflow-y:auto;}.dispatch-makeover-panel {min-height:14rem;overflow:visible;}}
+
 /* Viewport shell for Admin / Dispatch: 100vh fallback, 100dvh when supported.
    Header/subheader stay in the flex column; main (or inner panes) own scrolling. */
 .dashboard-viewport-shell {

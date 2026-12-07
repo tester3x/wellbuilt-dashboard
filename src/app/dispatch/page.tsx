@@ -2,6 +2,8 @@
 import { canChooseHotWater, freshWaterFields } from '@/lib/freshWater';
 import { FreshWaterRate } from '@/components/FreshWaterRate';
 import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
+import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
+import { projectBarrelProgress, type BoardJob } from '@/lib/dispatchMakeover';
 
 import { useEffect, useState, useMemo, useCallback, useRef, Suspense, type ReactNode } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
@@ -232,6 +234,8 @@ interface Project {
   jobType?: 'service' | 'pw';  // Default: 'service' (99% of projects are SW)
   serviceType?: string;        // e.g. 'Flowback', 'Rig Move', 'Mud Move'
   notes?: string;              // Job description (editable)
+  requiredBarrels?: number;    // Authoritative target; never inferred from load count
+  plannedLoads?: number;       // Scheduling estimate only
   updates?: ProjectUpdate[];   // Shift handoff log
   dayDriverHashes?: string[];  // Day shift drivers
   nightDriverHashes?: string[];// Night shift drivers
@@ -619,6 +623,7 @@ function DispatchPageInner() {
     return tab === 'jobs' || tab === 'completed' || tab === 'cancelled' || tab === 'projects' ? 'jobs'
       : tab === 'queue' ? 'queue' : 'build';
   });
+  const [boardMode, setBoardMode] = useState<'overview' | 'detail'>(() => readInitialParam('tab') ? 'detail' : 'overview');
   const [expandedBuilder,setExpandedBuilder]=useState(false);
   const [showBoardExceptions,setShowBoardExceptions]=useState(false);
   const [demoTourTarget, setDemoTourTarget] = useState<string | null>(null);
@@ -689,6 +694,7 @@ function DispatchPageInner() {
   useEffect(() => {
     const tab = searchParams.get('tab');
     const highlight = searchParams.get('highlight');
+    if (tab) setBoardMode('detail');
     if (tab === 'jobs' || tab === 'completed' || tab === 'cancelled' || tab === 'projects') setWorkspaceTab('jobs');
     else if (tab === 'queue') setWorkspaceTab('queue');
     if (tab === 'completed') {
@@ -714,6 +720,8 @@ function DispatchPageInner() {
   const [allOperators, setAllOperators] = useState<NdicOperator[]>([]);
   const [operatorSuggestions, setOperatorSuggestions] = useState<NdicOperator[]>([]);
   const [newProjectNotes, setNewProjectNotes] = useState('');
+  const [newProjectBarrels, setNewProjectBarrels] = useState('');
+  const [newProjectPlannedLoads, setNewProjectPlannedLoads] = useState('');
   const [newProjectEndDate, setNewProjectEndDate] = useState('');
   const [newProjectDriverHashes, setNewProjectDriverHashes] = useState<Set<string>>(new Set());
   const [builderShiftDate, setBuilderShiftDate] = useState(() => {
@@ -1546,6 +1554,28 @@ function DispatchPageInner() {
   const queueRows = showingSearchHits ? searchHits : pwQueue;
   const searchActive = wellQueueSearchActive(search);
 
+  const makeoverAvailable = useMemo<BoardJob[]>(() => [
+    ...projects.filter(project => project.status === 'active' && project.id
+      && !dispatches.some(job => job.projectId === project.id && isActiveDispatchCard(job)))
+      .map(project => ({ id: `project:${project.id}`, title: project.name, kind: 'project' as const,
+        subtitle: `${project.operatorName} · crew and load planning`, priority: 0, assignable: false })),
+    ...routeWells.filter(well => classifyWell(well, asOfMs).state === 'pull-now'
+      && !pwAssignmentByWell.has(well.wellName)
+      && !(well.ndicName && pwAssignmentByWell.has(well.ndicName))
+      && !suppressCompletedReentry(well))
+      .map(well => ({ id: `well:${well.wellName}`, title: well.ndicName || well.wellName,
+      kind: 'production' as const, subtitle: `${well.route || 'No route'} · ${formatTTP(well, asOfMs)}`,
+      priority: classifyWell(well, asOfMs).sortOrder })),
+  ], [routeWells, asOfMs, pwAssignmentByWell, pwCompletedByWell, projects, dispatches]);
+  const makeoverActive = useMemo<BoardJob[]>(() => dispatches.filter(isActiveDispatchCard).map(job => ({
+    id: `dispatch:${job.id}`, title: job.ndicWellName || job.wellName,
+    kind: job.projectId ? 'project' : job.jobType === 'service' ? 'service' : 'production',
+    subtitle: `${job.disposal ? `→ ${job.disposal}` : job.serviceType || job.operator || ''}`,
+    status: job.status === 'pending' ? 'Assigned · waiting' : job.status.replace(/_/g, ' '),
+    driver: job.driverFirstName || job.driverName,
+    loads: remainingDispatchLoads(job),
+  })), [dispatches]);
+
 
   // ─── Assign PW Job ─────────────────────────────────────────────────────────
 
@@ -1705,49 +1735,54 @@ function DispatchPageInner() {
     }
   }
 
-  async function submitPWDispatch() {
-    if (!assignTarget || !assignDriverHash) return;
+  async function submitPWDispatch(quick?: { well: WellResponse; driverKey: string; loads: number }) {
+    const target = quick?.well || assignTarget;
+    const driverKey = quick?.driverKey || assignDriverHash;
+    const loadCount = quick?.loads || assignLoadCount;
+    if (!target || !driverKey) return;
+    if (quick && (pwAssignmentByWell.has(target.wellName) || (target.ndicName && pwAssignmentByWell.has(target.ndicName))))
+      throw new Error('This well is already assigned. Refresh the board before assigning again.');
     setAssigning(true);
     try {
-      const driver = drivers.find(d => d.key === assignDriverHash);
+      const driver = drivers.find(d => d.key === driverKey);
       if (!driver) throw new Error('Driver not found');
       assertCanPredispatch(driver);
 
       const assignedAt = Timestamp.now();
-      const liveWell = wells.find(w => w.wellName === assignTarget.wellName);
-      const priority = getPriority(liveWell || assignTarget);
+      const liveWell = wells.find(w => w.wellName === target.wellName);
+      const priority = getPriority(liveWell || target);
       const firestore = getFirestoreDb();
 
       // Extract first name from legalName for privacy-safe display
       const driverFirstName = driver.legalName ? driver.legalName.split(' ')[0] : driver.displayName;
 
       // Resolve full NDIC/MBOGC legal name — check operator wells if ndicName not on well_config
-      const resolvedNdicName = assignTarget.ndicName
-        || allOperatorWells.find(w => w.well_name.toLowerCase().includes(assignTarget.wellName.toLowerCase()))?.well_name
+      const resolvedNdicName = target.ndicName
+        || allOperatorWells.find(w => w.well_name.toLowerCase().includes(target.wellName.toLowerCase()))?.well_name
         || '';
 
       const job: Omit<DispatchJob, 'id'> = {
         // Canonical driver identity contract (driverId + canonical driverHash + real name).
         ...assignmentIdentityForDriver(driver),
         driverFirstName,
-        wellName: assignTarget.wellName,
+        wellName: target.wellName,
         ndicWellName: resolvedNdicName,
-        ...((operatorForBuilderWell(assignTarget.wellName, allOperatorWells, resolvedNdicName) || builderOperator)
-          ? { operator: operatorForBuilderWell(assignTarget.wellName, allOperatorWells, resolvedNdicName) || builderOperator } : {}),
-        route: assignTarget.route || '',
+        ...((operatorForBuilderWell(target.wellName, allOperatorWells, resolvedNdicName) || (!quick && builderOperator))
+          ? { operator: operatorForBuilderWell(target.wellName, allOperatorWells, resolvedNdicName) || builderOperator } : {}),
+        route: target.route || '',
         jobType: 'pw',
         jobTypeId: 'pw',
         packageId: 'water-hauling',
         packetRevision: 4,
         status: 'pending',
-        notes: assignNotes || '',
+        notes: quick ? '' : assignNotes || '',
         priority: priority.sortOrder,
         assignedAt,
         assignedBy: user?.email || 'dashboard',
         estimatedPullTime: liveWell?.nextPullTimeUTC || '',
         ...dispatchLevelSnapshot(liveWell, assignedAt.toMillis()),
-        ...(assignLoadCount > 1 ? { loadCount: assignLoadCount } : {}),
-        ...(assignDisposal ? {
+        ...(loadCount > 1 ? { loadCount } : {}),
+        ...(!quick && assignDisposal ? {
           disposal: assignDisposal,
           ...(assignDisposalWell?.latitude ? { disposalLat: assignDisposalWell.latitude } : {}),
           ...(assignDisposalWell?.longitude ? { disposalLng: assignDisposalWell.longitude } : {}),
@@ -1757,28 +1792,32 @@ function DispatchPageInner() {
         } : {}),
       };
 
-      const actionId = `assign_${assignTarget.wellName}_${driver.key}`;
+      const actionId = `assign_${target.wellName}_${driver.key}`;
       if (user?.role === 'demo_viewer') {
         const demoDriverId = driver.driverId || driver.key;
         await httpsCallable(getFirebaseFunctions(), 'dispatchDemoViewerJob')({
-          wellName: assignTarget.wellName,
-          disposal: assignDisposal,
+          wellName: target.wellName,
+          disposal: quick ? '' : assignDisposal,
           driverId: demoDriverId,
           loadCount: 1,
-          notes: assignNotes,
+          notes: quick ? '' : assignNotes,
         });
       } else {
-        await staffCreateDispatch(job, {
+        const created = await staffCreateDispatch(job, {
           actionId,
           actionScope: 'assign-modal',
-          unitId: `${assignTarget.wellName}::${driver.key}`,
+          unitId: `${target.wellName}::${driver.key}`,
         });
+        // The callable has confirmed a durable dispatch ID. Reflect that exact
+        // commitment immediately; the live subscription will reconcile it.
+        if (quick) setDispatches(previous => previous.some(row => row.id === created.dispatchId)
+          ? previous : [{ ...job, id: created.dispatchId } as DispatchJob, ...previous]);
       }
       // Track PW usage for R&D pipeline (non-blocking)
       const compId = user?.companyId || driver.companyId || 'unknown';
       trackJobTypeUsage('Production Water', compId, 'water-hauling');
 
-      setMessage(`Dispatched ${assignTarget.wellName} to ${driver.legalName || driver.displayName}`);
+      setMessage(`Dispatched ${target.wellName} to ${driver.legalName || driver.displayName}`);
       setAssignTarget(null);
       setAssignDriverHash('');
       setAssignNotes('');
@@ -1792,6 +1831,7 @@ function DispatchPageInner() {
     } catch (err: any) {
       setMessage(`Error: ${err.message}`);
       setTimeout(() => setMessage(''), 5000);
+      if (quick) throw err;
     } finally {
       setAssigning(false);
     }
@@ -2044,6 +2084,14 @@ function DispatchPageInner() {
   async function createProject() {
     if (!guardCreateDispatch()) return;
     if (!newProjectName.trim()) return;
+    const requiredBarrels = newProjectBarrels.trim() ? Number(newProjectBarrels) : null;
+    const plannedLoads = newProjectPlannedLoads.trim() ? Number(newProjectPlannedLoads) : null;
+    if (requiredBarrels !== null && (!Number.isFinite(requiredBarrels) || requiredBarrels <= 0 || requiredBarrels > 1000000)) {
+      setMessage('Enter a required barrel amount greater than zero.'); return;
+    }
+    if (plannedLoads !== null && (!Number.isInteger(plannedLoads) || plannedLoads < 1 || plannedLoads > 10000)) {
+      setMessage('Enter a whole-number planned load estimate, or leave it blank.'); return;
+    }
     try { Array.from(newProjectDriverHashes).forEach(hash => {
       const driver = drivers.find(row => row.key === hash);
       if (driver) assertCanPredispatch(driver);
@@ -2097,6 +2145,8 @@ function DispatchPageInner() {
         jobType: newProjectJobType,
         serviceType: newProjectServiceType || null,
         notes: newProjectNotes.trim() || null,
+        ...(requiredBarrels !== null ? { requiredBarrels } : {}),
+        ...(plannedLoads !== null ? { plannedLoads } : {}),
         driverSchedule: schedule,
         ...(dayHashes.length > 0 ? { dayDriverHashes: dayHashes } : {}),
         ...(nightHashes.length > 0 ? { nightDriverHashes: nightHashes } : {}),
@@ -2172,6 +2222,8 @@ function DispatchPageInner() {
           setNewProjectWells([]);
           setNewProjectOperator('');
           setNewProjectNotes('');
+          setNewProjectBarrels('');
+          setNewProjectPlannedLoads('');
           setNewProjectEndDate('');
           setNewProjectDriverHashes(new Set());
           setNewProjectDriverDisposals({});
@@ -2199,6 +2251,8 @@ function DispatchPageInner() {
     setNewProjectWells([]);
     setNewProjectOperator('');
     setNewProjectNotes('');
+    setNewProjectBarrels('');
+    setNewProjectPlannedLoads('');
     setNewProjectEndDate('');
     setNewProjectDriverHashes(new Set());
     setNewProjectDriverDisposals({});
@@ -2210,6 +2264,13 @@ function DispatchPageInner() {
 
   async function updateProjectStatus(projectId: string, status: 'active' | 'paused' | 'completed') {
     if (!guardCreateDispatch()) return;
+    if (status === 'completed') {
+      const project = projects.find(row => row.id === projectId);
+      const progress = projectBarrelProgress(project?.requiredBarrels, projectInvoices.map(invoice => invoice.totalBarrels || 0));
+      if (progress.remaining !== null && progress.remaining > 0 && !window.confirm(
+        `${progress.remaining.toLocaleString()} required BBL are not yet recorded. Complete this project anyway?`,
+      )) return;
+    }
     try {
       const firestore = getFirestoreDb();
       const updates: Record<string, any> = { status };
@@ -2979,9 +3040,49 @@ function DispatchPageInner() {
           )}
         </div>}
 
-        <div className="dispatch-board-heading"><div><h1>Dispatch</h1><p>Choose a well, see the drivers, review the assignment.</p></div><div className="dispatch-board-summary" aria-label="Dispatch overview"><span>{queueReady?needsPullSplit.unassigned:'—'} ready · unassigned</span><button type="button" onClick={()=>{setRightPanelTab('cancelled');setWorkspaceTab('jobs');}}>{dispatches.filter(isCancelledDispatchCard).length} jobs need review</button></div></div>
+        {boardMode === 'overview' && <DispatchMakeoverBoard
+          drivers={drivers.map(driver => {
+            const jobs = dispatches.filter(job => isActiveDispatchCard(job) && resolveDispatchDriver(job, drivers)?.key === driver.key);
+            // Pending work is already committed to this driver. Do not show the
+            // driver as free or describe that commitment as a safe next-job queue.
+            const active = jobs;
+            const shift = driverShiftDot(driver).title;
+            return { key: driver.key, name: operationalDriverName(driver),
+              onShift: shift === 'On shift', eligible: !preDispatchBlocked(driver, builderShiftDate, shift),
+              activeJobs: active.length, queuedJobs: 0,
+              currentWork: active[0]?.ndicWellName || active[0]?.wellName || '' };
+          })}
+          available={makeoverAvailable} active={makeoverActive}
+          loading={driversLoading || !dispatchesLoaded || dataLoading}
+          canAssign={canCreateDispatch && !statusUnavailable && !readErrors.wells && !dataLoading}
+          onAssign={async (jobId, driverKey, loads) => {
+            if (statusUnavailable || readErrors.wells || dataLoading) throw new Error('Current well status is unavailable. Wait for a fresh reading before assigning.');
+            const well = routeWells.find(row => `well:${row.wellName}` === jobId);
+            if (!well) throw new Error('This work is no longer available. Refresh the board.');
+            if (classifyWell(well, Date.now()).state !== 'pull-now')
+              throw new Error('This well is no longer at the ready level. Review its current status.');
+            const driver = drivers.find(row => row.key === driverKey);
+            if (!driver || driverShiftDot(driver).title !== 'On shift' || preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title))
+              throw new Error('This driver is not currently eligible for dispatch.');
+            if (user?.role === 'demo_viewer' && loads !== 1) throw new Error('Demo dispatch supports one load at a time.');
+            await submitPWDispatch({ well, driverKey, loads });
+          }}
+          onOpen={jobId => {
+            if (jobId.startsWith('well:')) {
+              const well = routeWells.find(row => `well:${row.wellName}` === jobId);
+              if (well) openAssignModal(well);
+            } else if (jobId.startsWith('project:')) {
+              setSelectedProject(projects.find(project => `project:${project.id}` === jobId) || null);
+              setWorkspaceTab('jobs'); setRightPanelTab('projects');
+            } else { setWorkspaceTab('jobs'); setRightPanelTab('jobs'); }
+            setBoardMode('detail');
+          }}
+          onCreate={() => { setBoardMode('detail'); setWorkspaceTab('build'); }}
+          onCompleted={() => { setBoardMode('detail'); setWorkspaceTab('jobs'); setRightPanelTab('completed'); }}
+        />}
+        {boardMode === 'detail' && <><div className="dispatch-board-heading"><div><h1>Dispatch details</h1><p>Build assignments, review all wells, and manage job history.</p></div><div className="dispatch-board-summary" aria-label="Dispatch overview"><span>{queueReady?needsPullSplit.unassigned:'—'} ready · unassigned</span><button type="button" onClick={()=>{setRightPanelTab('cancelled');setWorkspaceTab('jobs');}}>{dispatches.filter(isCancelledDispatchCard).length} jobs need review</button></div></div>
         <nav aria-label="Dispatch workspace" className="dispatch-board-navigation flex flex-wrap gap-2 mb-3 border-b border-gray-700 pb-2">
-          <button type="button" className="dispatch-board-live-link" onClick={()=>{setRightPanelTab('jobs');setWorkspaceTab('jobs');if(builderTab==='water'||builderTab==='projects')handleBuilderTabChange('pw');setExpandedBuilder(false);}}>Live board</button>
+          <button type="button" className="dispatch-board-live-link" onClick={()=>{setBoardMode('overview');setRightPanelTab('jobs');setWorkspaceTab('jobs');if(builderTab==='water'||builderTab==='projects')handleBuilderTabChange('pw');setExpandedBuilder(false);}}>← Live board</button>
           {independentJobPackage?.companyId === viewedCompanyId && independentJobPackage?.active === true && (
             <a href="/dispatch/independent" className="inline-flex items-center rounded px-4 py-2 text-sm font-medium text-cyan-300 hover:bg-gray-800">Independent Dispatch</a>
           )}
@@ -3261,7 +3362,7 @@ function DispatchPageInner() {
                           {assigning ? 'Sending...' : `Dispatch ${totalSelectedLoads} Load${totalSelectedLoads !== 1 ? 's' : ''}`}
                         </button>
                       ) : (
-                        <button onClick={submitPWDispatch} disabled={!assignTarget || !assignDriverHash || assigning} data-demo-builder-target="dispatch"
+                        <button onClick={() => void submitPWDispatch()} disabled={!assignTarget || !assignDriverHash || assigning} data-demo-builder-target="dispatch"
                           className="flex-1 px-4 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:bg-gray-600 disabled:cursor-not-allowed text-white text-xs font-medium rounded transition-colors">
                           {assigning ? 'Sending...' : assignLoadCount > 1 ? `Dispatch ${assignLoadCount} Loads` : 'Dispatch'}
                         </button>
@@ -3828,6 +3929,19 @@ function DispatchPageInner() {
                           className="w-full px-3 py-1.5 bg-gray-900 border border-gray-700 rounded text-white text-sm focus:outline-none focus:border-emerald-500" />
                       </div>
                     </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                      <label className="text-xs text-gray-300">Required barrels
+                        <input type="number" min="1" max="1000000" step="1" inputMode="numeric" value={newProjectBarrels}
+                          onChange={event => setNewProjectBarrels(event.target.value)}
+                          className="mt-1 w-full rounded border border-gray-700 bg-gray-900 px-3 py-1.5 text-sm text-white" />
+                      </label>
+                      <label className="text-xs text-gray-300">Estimated loads (optional)
+                        <input type="number" min="1" max="10000" step="1" inputMode="numeric" value={newProjectPlannedLoads}
+                          onChange={event => setNewProjectPlannedLoads(event.target.value)}
+                          className="mt-1 w-full rounded border border-gray-700 bg-gray-900 px-3 py-1.5 text-sm text-white" />
+                      </label>
+                    </div>
+                    <p className="mt-2 text-xs text-gray-400">Barrels are the job target. Estimated loads help planning and do not complete the project; recorded hauled barrels and tickets determine progress.</p>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="flex flex-col min-h-0">
@@ -4458,6 +4572,7 @@ function DispatchPageInner() {
             </div>
           </div>
         </div>
+        </>}
       </main>
 
       {/* ═══════════════════════════════════════════════════════════════════════════
@@ -7061,6 +7176,8 @@ function ProjectDetailPanel({ project, projectDispatches, projectInvoices, drive
 
   const totalBbls = projectInvoices.reduce((sum, inv) => sum + (inv.totalBarrels || 0), 0);
   const totalLoads = projectInvoices.length;
+  const recordedTickets = projectInvoices.reduce((sum, invoice) => sum + (invoice.ticketCount || 0), 0);
+  const barrelProgress = projectBarrelProgress(project.requiredBarrels, projectInvoices.map(invoice => invoice.totalBarrels || 0));
   const bblsByDriver = useMemo(() => {
     const map = new Map<string, number>();
     projectInvoices.forEach(inv => {
@@ -7156,6 +7273,11 @@ function ProjectDetailPanel({ project, projectDispatches, projectInvoices, drive
             </button>
           </div>
         </div>
+        {(barrelProgress.required !== null || project.plannedLoads) && <div className="mb-3 rounded border border-emerald-800/60 bg-emerald-950/20 px-3 py-2 text-xs text-gray-200">
+          {barrelProgress.required !== null && <div><strong>{totalBbls.toLocaleString()} / {barrelProgress.required.toLocaleString()} BBL recorded</strong>
+            <span className="ml-2 text-gray-400">{barrelProgress.remaining?.toLocaleString()} BBL remaining</span></div>}
+          <div className="mt-1 text-gray-400">{recordedTickets} linked tickets · {totalLoads} recorded invoices{project.plannedLoads ? ` · ${project.plannedLoads} estimated loads` : ''}. Load count does not complete the project.</div>
+        </div>}
 
         {/* Editable job description */}
         {showNotesEdit ? (

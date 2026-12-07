@@ -13,6 +13,8 @@ import { ChatSidebar } from './chat/ChatSidebar';
 import { rememberedTabHref, rememberTabHref } from '@/lib/dashboardReturnState';
 import { hasFreeOwnerWorkspace, hasOnlyIndependentDispatchPackage } from '@/lib/independentDispatchPackage';
 
+const PRIMARY_TAB_IDS = new Set(['home', 'mobile', 'tickets', 'dispatch']);
+
 export function AppHeader() {
   const { user, userCompany, signOut, operatingCompanyId, selectOperatingCompany } = useAuth();
   const pathname = usePathname();
@@ -37,8 +39,41 @@ export function AppHeader() {
 
   if (!user) return null;
 
+  const visibleTabs = TABS.filter(tab => {
+    if (independentOnly) return tab.id === 'dispatch' || tab.id === 'settings';
+    if (freeOwner) return tab.id === 'equipment' || tab.id === 'safety' || tab.id === 'settings';
+    if (tab.id === 'settings' && (hasCapability(user, 'viewAdmin', userCompany) || hasCapability(user, 'createDispatch', userCompany) || hasCapability(user, 'manageCompany', userCompany) || (!user.companyId && (hasCapability(user, 'viewTruthDebug', userCompany) || hasCapability(user, 'viewDiagnostics', userCompany))))) return true;
+    if (tab.id === 'equipment') return hasEQuipmentAccess(user, userCompany);
+    if (tab.capability) return hasCapability(user, tab.capability, userCompany);
+    if (tab.minRole) return hasRole(user, tab.minRole);
+    return true;
+  });
+  const utilityLinks = limitedWorkspace ? [] : [
+    (user.role === 'admin' || user.role === 'it') && hasCapability(user, 'viewAdmin', userCompany) && { href: '/admin', label: 'Administration' },
+    hasCapability(user, 'viewDispatch', userCompany) && { href: '/job-history', label: 'Job history' },
+    (hasCapability(user, 'createDispatch', userCompany) || hasCapability(user, 'manageCompany', userCompany)) && { href: '/location-review', label: 'Location review' },
+    hasCapability(user, 'manageDrivers', userCompany) && { href: '/sync-alerts', label: 'Sync alerts' },
+    hasCapability(user, 'viewChat', userCompany) && { href: '/chat', label: 'Chat' },
+  ].filter((link): link is { href: string; label: string } => !!link);
+  const navLink = (tab: (typeof TABS)[number]) => {
+    const isActive = tab.id === activeTabId;
+    const href = independentOnly && tab.id === 'dispatch' ? '/dispatch/independent'
+      : tab.id === 'dispatch' ? '/dispatch'
+      : freeOwner ? tab.href : returnLinks[tab.id] || tab.href;
+    const className = `dashboard-nav-link ${isActive ? 'is-active' : ''}`;
+    const label = independentOnly && tab.id === 'dispatch' ? 'Independent Dispatch' : tab.label;
+    if (limitedWorkspace) return <a key={tab.id} href={href} className={className} aria-current={isActive ? 'page' : undefined}>{label}</a>;
+    return <Link key={tab.id} href={href} aria-current={isActive ? 'page' : undefined}
+      onClick={event => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        rememberTabHref(user.uid, operatingCompanyId);
+        const targetHref = tab.id === 'dispatch' ? '/dispatch' : rememberedTabHref(user.uid, operatingCompanyId, tab.id, tab.href);
+        event.preventDefault(); router.push(targetHref);
+      }} className={className}>{label}</Link>;
+  };
+
   return (
-    <header className="bg-gray-800 border-b border-gray-700 sticky top-0 z-40">
+    <header className="dashboard-global-header sticky top-0 z-40">
       {/* Compact account identity shares the tools row; navigation stays full-width. */}
       <div className="w-full min-w-0 flex flex-col items-center gap-1 px-3 pt-2">
         {/* Account identity, company selection and everyday controls */}
@@ -77,47 +112,15 @@ export function AppHeader() {
 
         {/* Main navigation keeps its own centered row. */}
         <div className="contents">
-          <nav aria-label="Main navigation" className="order-3 flex w-full min-w-0 flex-wrap justify-center gap-x-1 gap-y-0">
-            {TABS.filter(tab => {
-              if (independentOnly) return tab.id === 'dispatch' || tab.id === 'settings';
-              if (freeOwner) return tab.id === 'equipment' || tab.id === 'safety' || tab.id === 'settings';
-              if (tab.id === 'settings' && (hasCapability(user, 'viewAdmin', userCompany) || hasCapability(user, 'createDispatch', userCompany) || hasCapability(user, 'manageCompany', userCompany) || (!user.companyId && (hasCapability(user, 'viewTruthDebug', userCompany) || hasCapability(user, 'viewDiagnostics', userCompany))))) return true;
-              if (tab.id === 'equipment') return hasEQuipmentAccess(user, userCompany);
-              // Capability-based gate wins when set. Falls back to legacy minRole
-              // only if capability is unset (e.g., Home tab with no gate at all).
-              if (tab.capability) return hasCapability(user, tab.capability, userCompany);
-              if (tab.minRole) return hasRole(user, tab.minRole);
-              return true;
-            }).map((tab) => {
-              const isActive = tab.id === activeTabId;
-              const href = independentOnly && tab.id === 'dispatch' ? '/dispatch/independent'
-                : freeOwner ? tab.href : returnLinks[tab.id] || tab.href;
-              const className = `relative whitespace-nowrap px-3 py-2 text-sm font-medium transition-colors border-b-2 ${
-                isActive
-                  ? 'border-blue-500 text-white'
-                  : 'border-transparent text-gray-400 hover:text-gray-200 hover:border-gray-600'
-              }`;
-              const label = independentOnly && tab.id === 'dispatch' ? 'Independent Dispatch' : tab.label;
-              // These small package workspaces use normal document navigation.
-              // It also discards a stale App Router state when moving between
-              // Settings and Independent Dispatch after company hydration.
-              if (limitedWorkspace) return <a key={tab.id} href={href} className={className}>{label}</a>;
-              return (
-                <Link
-                  key={tab.id}
-                  href={href}
-                  onClick={event => {
-                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                    rememberTabHref(user.uid, operatingCompanyId);
-                    const targetHref = rememberedTabHref(user.uid, operatingCompanyId, tab.id, tab.href);
-                    event.preventDefault(); router.push(targetHref);
-                  }}
-                  className={className}
-                >
-                  {label}
-                </Link>
-              );
-            })}
+          <nav aria-label="Main navigation" className="dashboard-global-nav order-3 w-full min-w-0">
+            <div className="dashboard-primary-tabs">{visibleTabs.filter(tab => PRIMARY_TAB_IDS.has(tab.id)).map(navLink)}</div>
+            {(visibleTabs.some(tab => !PRIMARY_TAB_IDS.has(tab.id)) || utilityLinks.length > 0) && <details className="dashboard-more-nav">
+              <summary>More <span aria-hidden="true">▾</span></summary>
+              <div className="dashboard-more-menu">
+                {visibleTabs.filter(tab => !PRIMARY_TAB_IDS.has(tab.id)).map(navLink)}
+                {utilityLinks.map(link => <Link key={link.href} href={link.href} className="dashboard-nav-link" aria-current={pathname === link.href ? 'page' : undefined}>{link.label}</Link>)}
+              </div>
+            </details>}
           </nav>
         </div>
 

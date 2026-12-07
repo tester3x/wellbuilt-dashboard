@@ -1,0 +1,32 @@
+import React, { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { DispatchMakeoverBoard } from '../src/components/DispatchMakeoverBoard';
+import type { BoardDriver, BoardJob } from '../src/lib/dispatchMakeover';
+
+const initialDrivers: BoardDriver[] = [
+  { key: 'busy', name: 'Alex Morgan', eligible: true, onShift: true, activeJobs: 1, queuedJobs: 0, currentWork: 'GABRIEL 1-36', nextAvailableAt: Date.now() + 50 * 60000 },
+  { key: 'free', name: 'Jordan Lee', eligible: true, onShift: true, activeJobs: 0, queuedJobs: 0 },
+  { key: 'off', name: 'Riley Smith', eligible: false, onShift: false, activeJobs: 0, queuedJobs: 0 },
+];
+const initialAvailable: BoardJob[] = [
+  { id: 'well:ICEMAN', title: 'ICEMAN FED CTB', kind: 'production', subtitle: 'Route 4 · PULL NOW', priority: 1 },
+  { id: 'well:ATLAS', title: 'ATLAS 1-16-21H', kind: 'production', subtitle: 'Route 2 · PULL NOW', priority: 2 },
+];
+const initialActive: BoardJob[] = [
+  { id: 'dispatch:service', title: 'Rig cleanout', kind: 'service', subtitle: 'North pad → disposal', status: 'In progress', driver: 'Alex Morgan', loads: 2 },
+  { id: 'dispatch:project', title: 'Field campaign', kind: 'project', subtitle: 'Three-day project', status: 'Assigned · waiting', driver: 'Casey Doe' },
+];
+function Fixture() {
+  const [drivers, setDrivers] = useState(initialDrivers);
+  const [available, setAvailable] = useState(initialAvailable);
+  const [active, setActive] = useState(initialActive);
+  return <DispatchMakeoverBoard drivers={drivers} available={available} active={active} loading={false} canAssign
+    onAssign={async (id, driverKey, loads) => {
+      const job = available.find(row => row.id === id)!;
+      setAvailable(previous => previous.filter(row => row.id !== id));
+      setActive(previous => [{ ...job, id: `dispatch:${id}`, status: 'Assigned · waiting', driver: drivers.find(row => row.key === driverKey)?.name, loads }, ...previous]);
+      setDrivers(previous => previous.map(row => row.key === driverKey ? { ...row, activeJobs: 1, currentWork: job.title } : row));
+    }}
+    onOpen={() => {}} onCreate={() => {}} onCompleted={() => {}} />;
+}
+createRoot(document.getElementById('root')!).render(<Fixture />);
