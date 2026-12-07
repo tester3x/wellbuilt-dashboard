@@ -10,12 +10,13 @@ interface Props {
   loading: boolean;
   canAssign: boolean;
   onAssign: (jobId: string, driverKey: string, loads: number) => Promise<void>;
+  onAssignActive?: (jobId: string, driverKey: string, loads: number) => Promise<void>;
   onOpen: (jobId: string) => void;
   onCreate: () => void;
   onCompleted: () => void;
 }
 
-export function DispatchMakeoverBoard({ drivers, available, active, loading, canAssign, onAssign, onOpen, onCreate, onCompleted }: Props) {
+export function DispatchMakeoverBoard({ drivers, available, active, loading, canAssign, onAssign, onAssignActive, onOpen, onCreate, onCompleted }: Props) {
   const [dragged, setDragged] = useState<{ type: 'driver' | 'job'; id: string } | null>(null);
   const [selection, setSelection] = useState<{ jobId: string; driverKey: string } | null>(null);
   const [loads, setLoads] = useState(1);
@@ -25,11 +26,13 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
   const work = uniqueBoardJobs(available).sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99) || a.title.localeCompare(b.title));
   const activeJobs = groupActiveBoardJobs(active);
   const selectedDriver = orderedDrivers.find(driver => driver.key === selection?.driverKey);
-  const selectedJob = work.find(job => job.id === selection?.jobId);
+  const selectedJob = [...work, ...activeJobs].find(job => job.id === selection?.jobId);
+  const activeSelection = activeJobs.some(job => job.id === selection?.jobId);
 
   function select(jobId: string, driverKey: string) {
     const driver = orderedDrivers.find(row => row.key === driverKey);
-    if (!canAssign || !driver?.eligible || !driver.onShift || work.find(job => job.id === jobId)?.assignable === false) return;
+    const job = [...work, ...activeJobs].find(row => row.id === jobId);
+    if (!canAssign || !driver?.eligible || !driver.onShift || !job || job.assignable === false || (activeJobs.some(row => row.id === jobId) && !onAssignActive)) return;
     setLoads(1); setError(''); setSelection({ jobId, driverKey });
   }
   function beginDrag(event: DragEvent, type: 'driver' | 'job', id: string) {
@@ -45,7 +48,7 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
     if (!selection || !selectedDriver || !selectedJob || busy) return;
     if (selectedDriver.activeJobs > 0) { setError('This driver has active work. Queue next requires the driver ticket workflow; choose a free driver for Assign now.'); return; }
     setBusy(true); setError('');
-    try { await onAssign(selection.jobId, selection.driverKey, loads); setSelection(null); }
+    try { await (activeSelection ? onAssignActive! : onAssign)(selection.jobId, selection.driverKey, loads); setSelection(null); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Assignment could not be saved.'); }
     finally { setBusy(false); }
   }
@@ -70,15 +73,16 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
         </article>) : <p className="empty">No work waiting for a driver.</p>}
       </section>
       <section className="dispatch-makeover-panel active" aria-label="Active jobs"><header><h2>Active jobs</h2><span>{activeJobs.length} jobs</span></header>
-        {loading ? <p role="status">Loading active jobs…</p> : activeJobs.length ? activeJobs.map(job => <article key={job.id} className="dispatch-makeover-card active-card"><div className="card-top"><strong>{job.title}</strong><span>{job.status || 'Assigned'}</span></div><p>{job.subtitle}</p><div className="dispatch-makeover-crew" aria-label="Assigned crew">{job.crew?.length ? job.crew.map(name => <span key={name}>{name}</span>) : <span>Driver pending</span>}</div><small>{job.loads ? `${job.loads} dispatched loads remaining` : 'Open for job progress'}</small><button type="button" onClick={() => onOpen(job.id)}>Open job</button></article>) : <p className="empty">Assigned work appears here.</p>}
+        {loading ? <p role="status">Loading active jobs…</p> : activeJobs.length ? activeJobs.map(job => <article key={job.id} className="dispatch-makeover-card active-card" onDragOver={event => { if (dragged?.type === 'driver' && job.assignable !== false && onAssignActive) event.preventDefault(); }} onDrop={event => { if (job.assignable !== false && onAssignActive) drop(event, 'job', job.id); }}><div className="card-top"><strong>{job.title}</strong><span>{job.status || 'Assigned'}</span></div><p>{job.subtitle}</p><div className="dispatch-makeover-crew" aria-label="Assigned crew">{job.crewMembers?.length ? job.crewMembers.map(member => <span key={member.dispatchId}>{member.name}<button type="button" disabled title={member.reason || 'Crew removal needs a verified ticket-state handoff'} aria-label={`Remove ${member.name}: ${member.reason || 'ticket-state handoff required'}`}>×</button></span>) : job.crew?.length ? job.crew.map(name => <span key={name}>{name}</span>) : <span>Driver pending</span>}</div><small>{job.requiredBarrels ? `${job.requiredBarrels} BBL required · ` : ''}{job.loads ? `${job.loads} dispatched loads remaining` : 'Open for job progress'}{job.estimatedLoads ? ` · ${job.estimatedLoads} estimated total loads` : ''}</small><div className="card-actions"><button type="button" onClick={() => onOpen(job.id)}>Open job</button>{job.assignable !== false && (onAssignActive ? <button type="button" disabled={!canAssign || !orderedDrivers.some(row => row.eligible && row.onShift && !row.activeJobs)} onClick={() => { const free = orderedDrivers.find(row => row.eligible && row.onShift && !row.activeJobs); if (free) select(job.id, free.key); }}>Add driver</button> : <button type="button" disabled title="Shared driver commitment guard required">Add driver · unavailable</button>)}</div></article>) : <p className="empty">Assigned work appears here.</p>}
       </section>
     </div>
     {selection && selectedJob && selectedDriver && <div className="dispatch-assign-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setSelection(null); }}><div role="dialog" aria-modal="true" aria-labelledby="dispatch-assign-title" className="dispatch-assign-dialog">
-      <h2 id="dispatch-assign-title">Assign {selectedJob.title}</h2><p>{selectedDriver.name} · {selectedDriver.activeJobs ? 'currently working' : 'available now'}</p>
+      <h2 id="dispatch-assign-title">{activeSelection ? 'Add driver to' : 'Assign'} {selectedJob.title}</h2><p>{selectedDriver.name} · {selectedDriver.activeJobs ? 'currently working' : 'available now'}</p>
+      {activeSelection && <p>{selectedJob.requiredBarrels ? `${selectedJob.requiredBarrels} BBL required · ` : ''}{selectedJob.estimatedLoads ? `${selectedJob.estimatedLoads} estimated total loads · ` : ''}This creates a new governed driver dispatch on the existing job.</p>}
       <label>Loads <input type="number" min={1} max={20} value={loads} onChange={event => setLoads(Math.max(1, Math.min(20, Number(event.target.value) || 1)))} /></label>
       {selectedDriver.activeJobs > 0 && <p className="warning">This driver is busy. Queue next is not available until the driver ticket workflow supports it. Choose a free driver for immediate assignment.</p>}
       {error && <p role="alert" className="warning">{error}</p>}
-      <div className="dialog-actions"><button type="button" disabled={busy} onClick={() => setSelection(null)}>Cancel</button><button type="button" className="primary" disabled={busy || selectedDriver.activeJobs > 0} onClick={confirmAssignment}>{busy ? 'Assigning…' : 'Assign now'}</button></div>
+      <div className="dialog-actions"><button type="button" disabled={busy} onClick={() => setSelection(null)}>Cancel</button><button type="button" className="primary" disabled={busy || selectedDriver.activeJobs > 0} onClick={confirmAssignment}>{busy ? 'Assigning…' : activeSelection ? 'Add to job' : 'Assign now'}</button></div>
     </div></div>}
   </div>;
 }

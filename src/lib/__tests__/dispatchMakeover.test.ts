@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { groupActiveBoardJobs, projectBarrelProgress, sortBoardDrivers, uniqueBoardJobs } from '../dispatchMakeover';
+import { groupActiveBoardJobs, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, sortBoardDrivers, uniqueBoardJobs } from '../dispatchMakeover';
 
 test('free drivers lead, followed by projected return time and then off-shift drivers', () => {
   const rows = [
@@ -28,6 +28,33 @@ test('multi-driver project remains one job card with one crew and summed active 
   assert.equal(jobs[0].id, 'project:alpha');
   assert.deepEqual(jobs[0].crew, ['Jordan Lee', 'Alex Morgan']);
   assert.equal(jobs[0].loads, 5);
+});
+
+test('driver-created dispatch projects once by document ID and commits its driver in the roster', () => {
+  const driver = { key: 'driver-1', driverId: 'driver-1', companyId: 'company-1', displayName: 'Mara Driver' };
+  const birth = { id: 'driver-job-1', companyId: 'company-1', driverId: 'driver-1', driverHash: 'legacy-1',
+    driverName: 'login-alias', source: 'driver', status: 'in_progress', jobType: 'service',
+    wellName: 'North Pad', serviceType: 'Hot Oiler', invoiceDocId: 'invoice-1', loadCount: 2, loadsCompleted: 1 };
+  const projected = projectActiveBoardDispatches([birth, { ...birth }], [], [driver]);
+  assert.equal(projected.length, 1);
+  assert.equal(projected[0].id, 'dispatch:driver-job-1');
+  assert.equal(projected[0].crewMembers?.[0].name, 'Mara Driver');
+  assert.equal(projected[0].crewMembers?.[0].dispatchId, 'driver-job-1');
+  assert.equal(projected[0].loads, 1);
+  assert.equal(projected[0].assignable, false);
+  assert.equal(hasActiveDriverCommitment([birth], [driver], driver.key), true);
+  assert.equal(sortBoardDrivers([
+    { key: driver.key, name: driver.displayName, eligible: true, onShift: true, activeJobs: 1, queuedJobs: 0 },
+    { key: 'free', name: 'Free Driver', eligible: true, onShift: true, activeJobs: 0, queuedJobs: 0 },
+  ])[0].key, 'free');
+  assert.equal(projectActiveBoardDispatches([{ ...birth, status: 'completed' }], [], [driver]).length, 0);
+});
+
+test('fresh conflict check sees a driver-created commitment before staff adds a crew load', () => {
+  const drivers = [{ key: 'same', driverId: 'same', companyId: 'company', displayName: 'Same Driver' }];
+  const driverBirth = { id: 'driver-birth', companyId: 'company', driverId: 'same', status: 'pending', wellName: 'A', source: 'driver' };
+  assert.equal(hasActiveDriverCommitment([driverBirth], drivers, 'same'), true);
+  assert.equal(hasActiveDriverCommitment([{ ...driverBirth, status: 'completed' }], drivers, 'same'), false);
 });
 
 test('barrels, not planned load count, determine project target progress', () => {

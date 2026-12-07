@@ -3,7 +3,7 @@ import { canChooseHotWater, freshWaterFields } from '@/lib/freshWater';
 import { FreshWaterRate } from '@/components/FreshWaterRate';
 import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
 import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
-import { projectBarrelProgress, type BoardJob } from '@/lib/dispatchMakeover';
+import { projectActiveBoardDispatches, projectBarrelProgress, type BoardJob } from '@/lib/dispatchMakeover';
 
 import { useEffect, useState, useMemo, useCallback, useRef, Suspense, type ReactNode } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
@@ -1567,16 +1567,7 @@ function DispatchPageInner() {
       kind: 'production' as const, subtitle: `${well.route || 'No route'} · ${formatTTP(well, asOfMs)}`,
       priority: classifyWell(well, asOfMs).sortOrder })),
   ], [routeWells, asOfMs, pwAssignmentByWell, pwCompletedByWell, projects, dispatches]);
-  const makeoverActive = useMemo<BoardJob[]>(() => dispatches.filter(isActiveDispatchCard).map(job => ({
-    id: `dispatch:${job.id}`,
-    groupId: job.projectId ? `project:${job.projectId}` : job.serviceGroupId ? `service:${job.serviceGroupId}` : undefined,
-    title: job.projectId ? projects.find(project => project.id === job.projectId)?.name || job.ndicWellName || job.wellName : job.ndicWellName || job.wellName,
-    kind: job.projectId ? 'project' : job.jobType === 'service' ? 'service' : 'production',
-    subtitle: `${job.disposal ? `→ ${job.disposal}` : job.serviceType || job.operator || ''}`,
-    status: job.status === 'pending' ? 'Assigned · waiting' : job.status.replace(/_/g, ' '),
-    driver: job.driverFirstName || job.driverName,
-    loads: remainingDispatchLoads(job),
-  })), [dispatches, projects]);
+  const makeoverActive = useMemo<BoardJob[]>(() => projectActiveBoardDispatches(dispatches, projects, drivers), [dispatches, projects, drivers]);
 
 
   // ─── Assign PW Job ─────────────────────────────────────────────────────────
@@ -3069,6 +3060,8 @@ function DispatchPageInner() {
             if (user?.role === 'demo_viewer' && loads !== 1) throw new Error('Demo dispatch supports one load at a time.');
             await submitPWDispatch({ well, driverKey, loads });
           }}
+          // Active crew writes stay closed until staff and driver births share a
+          // server-side commitment guard and WB-T can honor after-load removal.
           onOpen={jobId => {
             if (jobId.startsWith('well:')) {
               const well = routeWells.find(row => `well:${row.wellName}` === jobId);
