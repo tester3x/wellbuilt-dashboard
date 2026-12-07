@@ -13,6 +13,8 @@ export interface CommitmentJob {
   status?: unknown;
   splitGroupId?: unknown;
   source?: unknown;
+  builderOwnership?: unknown;
+  driverCreateAssignedAt?: unknown;
 }
 
 export function commitmentDocumentId(companyId: string, driverId: string): string {
@@ -33,7 +35,9 @@ export function conflictingCommitment(
     // several staff dispatch documents for one driver. Preserve that contract
     // until an explicit ordered-queue migration replaces it. Driver self-birth
     // may not race or overlap either side of that staff batch.
-    if (input.source === 'staff' && job.source !== 'driver') continue;
+    const ownership = job.builderOwnership as { kind?: unknown } | undefined;
+    const driverCreated = ownership?.kind === 'driver' || job.driverCreateAssignedAt != null || job.source === 'driver';
+    if (input.source === 'staff' && !driverCreated) continue;
     return job.id;
   }
   return null;
