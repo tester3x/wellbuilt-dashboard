@@ -246,6 +246,14 @@ export const staffWriteDispatch = httpsV2.onCall(
           tx.get(ref), tx.get(fs.collection('companies').doc(decided.companyId)),
         ]);
         const companySettings = companyCurrent.data() || {};
+        const existing = snap.exists ? (snap.data() as Record<string, unknown>) : null;
+        const replay = evaluateCreateIfAbsent({ existing, expected: identity });
+        if (!replay.ok) {
+          throwDecided({ ok: false, reason: 'create_conflict', field: 'dispatchId' });
+        }
+        if (replay.result === 'already_exists') {
+          return { result: 'already_exists' as const, dispatchId: id.dispatchId };
+        }
         for (const [key, kind] of [['ticketSeriesId', 'ticket'], ['invoiceSeriesId', 'invoice']] as const) {
           let seriesId: string | null;
           try { seriesId = selectDispatchSeries({kind, jobOverride: fields[key],
@@ -259,14 +267,6 @@ export const staffWriteDispatch = httpsV2.onCall(
             throw new httpsV2.HttpsError('failed-precondition', `${key}_unavailable`);
           }
           fields[key] = seriesId;
-        }
-        const existing = snap.exists ? (snap.data() as Record<string, unknown>) : null;
-        const replay = evaluateCreateIfAbsent({ existing, expected: identity });
-        if (!replay.ok) {
-          throwDecided({ ok: false, reason: 'create_conflict', field: 'dispatchId' });
-        }
-        if (replay.result === 'already_exists') {
-          return { result: 'already_exists' as const, dispatchId: id.dispatchId };
         }
         const batchId = typeof fields.staffBatchId === 'string' ? fields.staffBatchId : '';
         const batchRef = batchId ? fs.collection('staff_dispatch_batches').doc(batchId) : null;
