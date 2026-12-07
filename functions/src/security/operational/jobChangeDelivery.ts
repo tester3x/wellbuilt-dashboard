@@ -15,6 +15,15 @@ const labels: Record<string, string> = {
 };
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,120}$/.test(value);
 
+/** Per-project ordering allows a late delivery to surface after ordinary chat,
+ * while never replacing a more recent job revision in the same thread. */
+export function shouldAdvanceJobChangePreview(revisions: unknown, projectId: string, revision: number): boolean {
+  const value = revisions && typeof revisions === 'object' && !Array.isArray(revisions)
+    ? (revisions as Record<string, unknown>)[projectId] : undefined;
+  const previous = Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : 0;
+  return revision > previous;
+}
+
 export function prepareJobChangeDelivery(eventId: string, value: Record<string, unknown>):
   | { ok: true; event: JobChangeEvent; text: string; messageId: string }
   | { ok: false; reason: string } {

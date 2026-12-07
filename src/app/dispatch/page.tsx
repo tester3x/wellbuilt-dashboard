@@ -223,6 +223,7 @@ interface ProjectUpdate {
 
 interface Project {
   id?: string;
+  revision?: number;
   name: string;
   wellNames: string[];
   operatorName: string;
@@ -719,6 +720,8 @@ function DispatchPageInner() {
   const boardProjectIdsKey = JSON.stringify(projects.filter(project => project.status === 'active' && project.id).map(project => project.id).sort());
   const [projectDispatches, setProjectDispatches] = useState<DispatchJob[]>([]);
   const [newProjectName, setNewProjectName] = useState('');
+  const [editingProject, setEditingProject] = useState<{ id: string; revision: number } | null>(null);
+  const projectEditAttempt = useRef<{ key: string; operationId: string } | null>(null);
   const [newProjectWells, setNewProjectWells] = useState<string[]>([]);
   const [newProjectOperator, setNewProjectOperator] = useState('');
   const [allOperators, setAllOperators] = useState<NdicOperator[]>([]);
@@ -738,6 +741,71 @@ function DispatchPageInner() {
   const [creatingProject, setCreatingProject] = useState(false);
   const [projectWorkflow, setProjectWorkflow] = useState<CreateProjectWorkflowState>(() => createProjectWorkflow());
   const [projectWellSearch, setProjectWellSearch] = useState('');
+
+  function openProjectEditor(project: Project) {
+    if (!project.id || !guardCreateDispatch()) return;
+    projectEditAttempt.current = null;
+    setEditingProject({ id: project.id, revision: project.revision || 0 });
+    setNewProjectName(project.name || '');
+    setNewProjectOperator(project.operatorName || '');
+    setNewProjectNotes(project.notes || '');
+    setNewProjectBarrels(project.requiredBarrels == null ? '' : String(project.requiredBarrels));
+    setNewProjectPlannedLoads(project.plannedLoads == null ? '' : String(project.plannedLoads));
+    setNewProjectEndDate(project.projectedEndDate || '');
+    setNewProjectWells(project.wellNames || []);
+    setNewProjectServiceType(project.serviceType || '');
+    setNewProjectJobType(project.jobType || 'service');
+    setBoardMode('detail'); setWorkspaceTab('build'); handleBuilderTabChange('projects');
+  }
+
+  async function saveProjectEdit() {
+    if (!editingProject || creatingProject || !guardCreateDispatch()) return;
+    const project = projects.find(row => row.id === editingProject.id);
+    if (!project || (project.revision || 0) !== editingProject.revision) {
+      setMessage('Error: This job changed. Reopen Edit job to review the latest version.'); return;
+    }
+    const requiredBarrels = newProjectBarrels.trim() ? Number(newProjectBarrels) : null;
+    const plannedLoads = newProjectPlannedLoads.trim() ? Number(newProjectPlannedLoads) : null;
+    if (requiredBarrels !== null && (!Number.isFinite(requiredBarrels) || requiredBarrels <= 0 || requiredBarrels > 1000000)) {
+      setMessage('Error: Enter a valid required barrel target.'); return;
+    }
+    if (plannedLoads !== null && (!Number.isInteger(plannedLoads) || plannedLoads < 1 || plannedLoads > 10000)) {
+      setMessage('Error: Enter a valid estimated load count.'); return;
+    }
+    if ((!newProjectBarrels.trim() && project.requiredBarrels != null)
+      || (!newProjectPlannedLoads.trim() && project.plannedLoads != null)) {
+      setMessage('Error: Keep existing barrel and load values or enter replacements; clearing them is not supported.'); return;
+    }
+    // The governed callable accepts only these parent fields. Existing crew,
+    // locations and service-type controls remain read-only during Edit mode.
+    const patch: Record<string, string | number | null> = {
+      name: newProjectName.trim(), operatorName: newProjectOperator.trim(),
+      notes: newProjectNotes.trim() || null, projectedEndDate: newProjectEndDate || null,
+    };
+    if (requiredBarrels !== null) patch.requiredBarrels = requiredBarrels;
+    if (plannedLoads !== null) patch.plannedLoads = plannedLoads;
+    const attemptKey = JSON.stringify([editingProject.id, editingProject.revision, patch]);
+    if (projectEditAttempt.current?.key !== attemptKey) {
+      projectEditAttempt.current = { key: attemptKey, operationId: crypto.randomUUID() };
+    }
+    setCreatingProject(true);
+    try {
+      const result = await httpsCallable(getFirebaseFunctions(), 'staffReviseProject')({
+        projectId: editingProject.id, expectedRevision: editingProject.revision,
+        operationId: projectEditAttempt.current.operationId, patch,
+      });
+      const saved = result.data as { result?: string; remainingBbl?: number | null };
+      setEditingProject(null);
+      setMessage(saved.result === 'unchanged' ? 'No job changes to save.' : `Job updated. ${saved.remainingBbl ?? 'Unknown'} BBL remaining; assigned drivers will be notified.`);
+      setWorkspaceTab('jobs'); setRightPanelTab('projects');
+      setSelectedProject(project);
+    } catch (error) {
+      const code = (error as { message?: string }).message || '';
+      setMessage(code.includes('stale_revision') ? 'Error: This job changed. Reopen Edit job to review the latest version.'
+        : code.includes('target_below_completed_barrels') ? 'Error: Target cannot be below completed hauled BBL.'
+        : `Error: Job edit was not saved. ${code}`);
+    } finally { setCreatingProject(false); }
+  }
 
   // Dynamic service types from job packages (falls back to hardcoded)
   const FALLBACK_SERVICE_TYPES = ['Hot Shot', 'Equipment Delivery', 'Tank Cleanout', 'Flowback', 'Frac Water', 'Fresh Water Tank Refill', 'Rig Move', 'Other'];
@@ -2259,6 +2327,7 @@ function DispatchPageInner() {
   }
 
   function cancelProject() {
+    setEditingProject(null);
     cancelCreateProjectWorkflow(projectWorkflow, coordinator);
     setNewProjectName('');
     setNewProjectWells([]);
@@ -3098,7 +3167,12 @@ function DispatchPageInner() {
             } else { setWorkspaceTab('jobs'); setRightPanelTab('jobs'); }
             setBoardMode('detail');
           }}
-          onCreate={() => { setBoardMode('detail'); setWorkspaceTab('build'); }}
+          onEdit={jobId => {
+            const project = jobId.startsWith('project:') ? projects.find(row => `project:${row.id}` === jobId) : null;
+            if (project) openProjectEditor(project);
+            else { setMessage('This job uses its existing details editor.'); setBoardMode('detail'); setWorkspaceTab('jobs'); }
+          }}
+          onCreate={() => { cancelProject(); setBoardMode('detail'); setWorkspaceTab('build'); }}
           onCompleted={() => { setBoardMode('detail'); setWorkspaceTab('jobs'); setRightPanelTab('completed'); }}
         />}
         {boardMode === 'detail' && <><div className="dispatch-board-heading"><div><h1>Dispatch details</h1><p>Build assignments, review all wells, and manage job history.</p></div><div className="dispatch-board-summary" aria-label="Dispatch overview"><span>{queueReady?needsPullSplit.unassigned:'—'} ready · unassigned</span><button type="button" onClick={()=>{setRightPanelTab('cancelled');setWorkspaceTab('jobs');}}>{dispatches.filter(isCancelledDispatchCard).length} jobs need review</button></div></div>
@@ -3145,7 +3219,7 @@ function DispatchPageInner() {
             <div className={`dispatch-builder bg-gray-800 border rounded-lg p-4 flex flex-col ${workspaceTab !== 'build' ? 'is-inactive ' : ''}${
               builderTab === 'pw' ? 'border-blue-600/40' : builderTab === 'sw' ? 'border-purple-600/40' : builderTab === 'water' ? 'border-cyan-600/40' : 'border-emerald-600/40'
             }`}>
-              <div className="dispatch-assignment-heading"><h2>New assignment</h2><button type="button" aria-pressed={expandedBuilder||builderTab==='sw'&&swSplitTicket||builderTab==='water'||builderTab==='projects'} disabled={builderTab==='sw'&&swSplitTicket||builderTab==='water'||builderTab==='projects'} onClick={()=>setExpandedBuilder(!expandedBuilder)}>{builderTab==='sw'&&swSplitTicket?'Expanded for splits':builderTab==='water'||builderTab==='projects'?'Expanded editor':expandedBuilder?'Compact editor':'Expand editor'}</button></div>
+              <div className="dispatch-assignment-heading"><h2>{editingProject && builderTab === 'projects' ? 'Edit job' : 'New assignment'}</h2><button type="button" aria-pressed={expandedBuilder||builderTab==='sw'&&swSplitTicket||builderTab==='water'||builderTab==='projects'} disabled={builderTab==='sw'&&swSplitTicket||builderTab==='water'||builderTab==='projects'} onClick={()=>setExpandedBuilder(!expandedBuilder)}>{builderTab==='sw'&&swSplitTicket?'Expanded for splits':builderTab==='water'||builderTab==='projects'?'Expanded editor':expandedBuilder?'Compact editor':'Expand editor'}</button></div>
               {/* Builder tab bar + Add Pull */}
               <div className="flex flex-wrap items-center gap-1 mb-3 border-b border-gray-700 pb-2">
                 {([
@@ -3154,7 +3228,7 @@ function DispatchPageInner() {
                   { key: 'water' as const, label: 'Water Orders', active: 'bg-cyan-600/30 text-cyan-400' },
                   { key: 'projects' as const, label: 'Projects', active: 'bg-emerald-600/30 text-emerald-400' },
                 ] as const).map(tab => (
-                  <button key={tab.key} onClick={() => { if (demoTourRunning.current) stopDemoDispatchTour(); handleBuilderTabChange(tab.key); }}
+                  <button key={tab.key} onClick={() => { if (demoTourRunning.current) stopDemoDispatchTour(); if (tab.key !== 'projects') setEditingProject(null); handleBuilderTabChange(tab.key); }}
                     className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
                       builderTab === tab.key
                         ? tab.active
@@ -3872,6 +3946,7 @@ function DispatchPageInner() {
               {/* ── Projects Tab ── */}
               {builderTab === 'projects' && (
                 <div className="flex flex-col">
+                  {editingProject && <p role="status" className="mb-2 text-xs text-amber-200">Editing the existing job. Crew, starting location and service type are managed in their existing workflows. Saving these fields creates one revision and notifies assigned drivers.</p>}
                   <div className="flex flex-col gap-4">
                   <div className="space-y-2">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3898,7 +3973,7 @@ function DispatchPageInner() {
                         />
                       </div>
                     </div>
-                    <div>
+                    {!editingProject && <div>
                       <label className="block text-xs text-gray-400 mb-1">Starting well / location (optional)</label>
                       <BuilderAutocomplete
                         value={projectWellSearch}
@@ -3924,12 +3999,13 @@ function DispatchPageInner() {
                           ))}
                         </div>
                       )}
-                    </div>
+                    </div>}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="flex-1">
                         <label className="block text-xs text-gray-400 mb-1">Service Type</label>
                         <select
                           value={newProjectServiceType}
+                          disabled={!!editingProject}
                           onChange={(e) => {
                             setNewProjectServiceType(e.target.value);
                             setNewProjectJobType(e.target.value === 'Production Water' ? 'pw' : 'service');
@@ -3946,7 +4022,7 @@ function DispatchPageInner() {
                       <div className="flex-1">
                         <label className="block text-xs text-gray-400 mb-1">End Date (optional)</label>
                         <input type="date" value={newProjectEndDate} onChange={(e) => setNewProjectEndDate(e.target.value)}
-                          min={new Date().toISOString().slice(0, 10)}
+                          min={editingProject ? undefined : new Date().toISOString().slice(0, 10)}
                           className="w-full px-3 py-1.5 bg-gray-900 border border-gray-700 rounded text-white text-sm focus:outline-none focus:border-emerald-500" />
                       </div>
                     </div>
@@ -3965,6 +4041,7 @@ function DispatchPageInner() {
                     <p className="mt-2 text-xs text-gray-400">Barrels are the job target. Estimated loads help planning and do not complete the project; recorded hauled barrels and tickets determine progress.</p>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {!editingProject &&
                   <div className="flex flex-col min-h-0">
                     <div>
                       <DispatchDriverPicker title="Project drivers" drivers={drivers} selection="multiple"
@@ -4008,7 +4085,7 @@ function DispatchPageInner() {
                         </div>
                       </div>
                     )}
-                  </div>
+                  </div>}
                   <div className="flex flex-col min-h-[320px]">
                     <label className="block text-xs text-gray-400 mb-1">Job Description & Instructions</label>
                     <textarea value={newProjectNotes} onChange={(e) => setNewProjectNotes(e.target.value)}
@@ -4024,15 +4101,15 @@ function DispatchPageInner() {
                     onClick={cancelProject}
                     disabled={creatingProject}
                     className="px-3 py-1.5 border border-gray-600 hover:border-gray-500 text-gray-300 text-xs rounded transition-colors"
-                  >
-                    Clear
+                    >
+                      {editingProject ? 'Cancel edit' : 'Clear'}
                   </button>
                   <button
-                    onClick={createProject}
+                    onClick={editingProject ? saveProjectEdit : createProject}
                     disabled={!newProjectName.trim() || creatingProject}
                     className="flex-1 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-gray-600 disabled:cursor-not-allowed text-white text-xs font-medium rounded transition-colors"
                   >
-                    {creatingProject ? 'Creating...' : 'Create Project'}
+                    {creatingProject ? 'Saving...' : editingProject ? 'Save job changes' : 'Create Project'}
                   </button>
                 </div>
                 </div>
@@ -4568,8 +4645,20 @@ function DispatchPageInner() {
                     onUpdateProject={async (id, data) => {
                       if (!guardCreateDispatch()) return;
                       try {
+                        const governedFields = ['name', 'notes', 'operatorName', 'projectedEndDate', 'requiredBarrels', 'plannedLoads'] as const;
+                        const governedPatch = Object.fromEntries(Object.entries(data).filter(([key]) => governedFields.includes(key as typeof governedFields[number])));
+                        const remaining = Object.fromEntries(Object.entries(data).filter(([key]) => !governedFields.includes(key as typeof governedFields[number])));
+                        if (Object.keys(governedPatch).length) {
+                          const latest = projects.find(row => row.id === id);
+                          if (!latest) throw new Error('Project is no longer available. Refresh and retry.');
+                          await httpsCallable(getFirebaseFunctions(), 'staffReviseProject')({
+                            projectId: id, expectedRevision: latest.revision || 0,
+                            operationId: crypto.randomUUID(), patch: governedPatch,
+                          });
+                        }
+                        if (!Object.keys(remaining).length) return;
                         const firestore = getFirestoreDb();
-                        const next = { ...data };
+                        const next = { ...remaining };
                         if (data.dayDriverHashes || data.nightDriverHashes) {
                           const canonicalIds = (hashes: string[]) => hashes.map(hash => {
                             const driver = drivers.find(d => d.key === hash);

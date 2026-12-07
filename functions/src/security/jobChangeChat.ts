@@ -2,7 +2,7 @@ import * as admin from 'firebase-admin';
 import * as functionsV1 from 'firebase-functions/v1';
 import * as functionsV2 from 'firebase-functions/v2/scheduler';
 import { CONVERSATIONS, ensureConversation, validConversation } from './dispatchConversations';
-import { prepareJobChangeDelivery } from './operational/jobChangeDelivery';
+import { prepareJobChangeDelivery, shouldAdvanceJobChangePreview } from './operational/jobChangeDelivery';
 
 /** Accepted edits alone create outbox rows. This worker never derives an edit
  * from ordinary load closes and never sends a rejected/stale draft. */
@@ -35,15 +35,21 @@ export async function deliverJobChangeEvent(eventId: string): Promise<{ delivere
           }
           return;
         }
+        // Arrival drives the existing WB-T chat preview. Preserve the edit's
+        // accepted time separately; a delayed older revision may not displace
+        // a newer revision for this project.
+        const shouldPreview = shouldAdvanceJobChangePreview(thread.get('jobUpdatePreviewRevisions'), event.projectId, event.revision);
+        const messageTime = shouldPreview ? admin.firestore.Timestamp.now() : eventTime;
         const preview = { text, senderId: 'system:dispatch', senderName: 'Dispatch',
-          type: 'system', timestamp: eventTime };
+          type: 'system', timestamp: messageTime };
         tx.create(messageRef, { ...preview, systemType: 'job_updated', systemData: {
           companyId: event.companyId, projectId: event.projectId, revision: event.revision,
           eventId, changes: event.changes, remainingBbl: event.remainingBbl,
-        }, createdAt: eventTime });
-        const lastTime = thread.get('lastMessage')?.timestamp;
-        if (!lastTime || typeof lastTime.toMillis !== 'function' || eventTime.toMillis() >= lastTime.toMillis()) {
-          tx.update(threadRef, { lastMessage: preview, updatedAt: eventTime });
+          acceptedAt: eventTime,
+        }, createdAt: messageTime });
+        if (shouldPreview) {
+          tx.update(threadRef, { lastMessage: preview, updatedAt: messageTime,
+            [`jobUpdatePreviewRevisions.${event.projectId}`]: event.revision });
         }
       });
     }));

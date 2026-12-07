@@ -1,4 +1,4 @@
-import { prepareJobChangeDelivery } from '../jobChangeDelivery';
+import { prepareJobChangeDelivery, shouldAdvanceJobChangePreview } from '../jobChangeDelivery';
 
 const id = 'a'.repeat(64);
 const event = { companyId: 'company-a', projectId: 'project-a', revision: 3,
@@ -19,4 +19,11 @@ test('invalid identity or arbitrary changed field cannot produce a chat notice',
   expect(prepareJobChangeDelivery('bad', event)).toEqual({ ok: false, reason: 'invalid_job_change_event' });
   expect(prepareJobChangeDelivery(id, { ...event, companyId: 'other/path' }).ok).toBe(false);
   expect(prepareJobChangeDelivery(id, { ...event, changes: { secret: { to: 'x' } } }).ok).toBe(false);
+});
+
+test('late accepted edit surfaces after ordinary chat, but an older revision cannot replace a newer job edit', () => {
+  expect(shouldAdvanceJobChangePreview(undefined, 'project-a', 3)).toBe(true);
+  expect(shouldAdvanceJobChangePreview({ 'project-a': 3 }, 'project-a', 3)).toBe(false);
+  expect(shouldAdvanceJobChangePreview({ 'project-a': 4 }, 'project-a', 3)).toBe(false);
+  expect(shouldAdvanceJobChangePreview({ 'project-a': 4 }, 'project-b', 1)).toBe(true);
 });
