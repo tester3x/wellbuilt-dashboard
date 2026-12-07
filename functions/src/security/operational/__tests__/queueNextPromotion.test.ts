@@ -1,5 +1,6 @@
 jest.mock('firebase-functions/v2/firestore', () => ({ onDocumentWritten: (_: unknown, fn: unknown) => fn,
-  onDocumentUpdated: (_: unknown, fn: unknown) => fn }));
+  onDocumentUpdated: (_: unknown, fn: unknown) => fn,
+  onDocumentCreated: (_: unknown, fn: unknown) => fn }));
 jest.mock('firebase-admin/firestore', () => ({ FieldValue: { serverTimestamp: () => 'SERVER_TIME' } }));
 jest.mock('../dispatchPacketPin', () => {
   const actual = jest.requireActual('../dispatchPacketPin');
@@ -28,6 +29,8 @@ function fixture() {
   const rows = new Map<string, Row>([
     ['dispatches/current', { companyId, driverId, status: 'completed' }],
     ['invoices/closed-1', { companyId, driverId, dispatchId: currentId, status: 'closed' }],
+    ['dispatch_close_receipts/closed-1', { companyId, driverId, dispatchId: currentId,
+      invoiceId: 'closed-1', status: 'verified', ticketVerified: true, jsaState: 'acknowledged' }],
     ['projects/project-1', { companyId, status: 'active', jobType: 'pw', revision: 2 }],
     ['driver_shift_authority/driver-1', { companyId, driverId, initialized: true,
       openPeriodId: '2026-12-07_070000', originLocalDate: '2026-12-07', version: 1 }],
@@ -134,6 +137,24 @@ test('a changed packet hold preserves queue and creates no chat', async () => {
   expect(rows.has(`dispatch_assignment_outbox/${nextId}`)).toBe(false);
 });
 
+test('driver status alone cannot authorize a successor without server ticket/JSA receipt', async () => {
+  const { rows } = fixture();
+  rows.delete('dispatch_close_receipts/closed-1');
+  expect(await promoteQueueAfterDispatch(currentId)).toMatchObject({
+    state: 'review', reason: 'close_authority_unverified' });
+  expect(rows.has(`dispatches/${nextId}`)).toBe(false);
+  expect(rows.has(`dispatch_assignment_outbox/${nextId}`)).toBe(false);
+});
+
+test('a receipt without confirmed JSA closure cannot authorize a successor', async () => {
+  const { rows } = fixture();
+  rows.set('dispatch_close_receipts/closed-1', { companyId, driverId, dispatchId: currentId,
+    invoiceId: 'closed-1', status: 'verified', ticketVerified: true, jsaState: 'pending' });
+  expect(await promoteQueueAfterDispatch(currentId)).toMatchObject({
+    state: 'review', reason: 'close_authority_unverified' });
+  expect(rows.has(`dispatches/${nextId}`)).toBe(false);
+});
+
 test('two queued jobs promote in order only after each predecessor closes', async () => {
   const { rows } = fixture();
   const secondId = queuedDispatchId(companyId, driverId, 'next-2');
@@ -148,6 +169,8 @@ test('two queued jobs promote in order only after each predecessor closes', asyn
   expect(await promoteQueueAfterDispatch(nextId)).toMatchObject({ state: 'waiting' });
   rows.set(`dispatches/${nextId}`, { ...rows.get(`dispatches/${nextId}`), status: 'completed' });
   rows.set('invoices/closed-2', { companyId, driverId, dispatchId: nextId, status: 'closed' });
+  rows.set('dispatch_close_receipts/closed-2', { companyId, driverId, dispatchId: nextId,
+    invoiceId: 'closed-2', status: 'verified', ticketVerified: true, jsaState: 'not_required' });
   expect(await promoteQueueAfterDispatch(nextId)).toMatchObject({ state: 'promoted', dispatchId: secondId });
   expect(rows.get('driver_commitments/guard')?.next).toEqual([]);
   expect(rows.has(`dispatch_assignment_outbox/${secondId}`)).toBe(true);

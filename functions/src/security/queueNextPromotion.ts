@@ -1,6 +1,6 @@
 import * as admin from 'firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
-import { onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { ASSIGNMENT_OUTBOX } from './operational/assignmentChat';
 import { commitmentDocumentId, conflictingCommitment, type NextCommitment } from './operational/driverCommitment';
 import { decideResolve, type ShiftAuthorityRecord } from './operational/shiftAuthority';
@@ -10,6 +10,8 @@ import { dispatchBindingsEqual, loadVerifiedRevisionFromData, resolveCanonicalJo
 import { REVISION_COLLECTION, revisionDocId } from './operational/jobPacketRevisionStore';
 
 type PromotionResult = { state: 'none' | 'waiting' | 'promoted' | 'review'; reason?: string; dispatchId?: string };
+/** Server-only collection. No producer exists yet: missing proof must hold. */
+export const QUEUE_CLOSE_RECEIPTS = 'dispatch_close_receipts';
 const terminal = (value: unknown) => value === 'completed';
 const closed = (value: unknown) => value === 'closed';
 
@@ -53,6 +55,20 @@ export async function promoteQueueAfterDispatch(afterDispatchId: string): Promis
     const sameCompanyInvoices = invoices.docs.filter(row => row.data().companyId === companyId);
     if (!sameCompanyInvoices.length || sameCompanyInvoices.some(row => !closed(row.data().status)))
       return { state: 'waiting', reason: 'current_invoice_not_closed' };
+    // Authenticated phone status writes are not proof that ticket and JSA
+    // closure succeeded. A separate governed server verifier must attest each
+    // invoice before an automatic successor can be born. No such producer is
+    // deployed yet, so existing closes safely enter Dispatch review.
+    const receipts = await Promise.all(sameCompanyInvoices.map(row =>
+      tx.get(fs.collection(QUEUE_CLOSE_RECEIPTS).doc(row.id))));
+    if (receipts.some((receipt, index) => {
+      const proof = receipt.data() || {};
+      return !receipt.exists || proof.status !== 'verified'
+        || proof.invoiceId !== sameCompanyInvoices[index].id
+        || proof.dispatchId !== afterDispatchId || proof.companyId !== companyId
+        || proof.driverId !== driverId || proof.ticketVerified !== true
+        || !['acknowledged', 'not_required'].includes(String(proof.jsaState || ''));
+    })) return review('close_authority_unverified');
     if (jobs.size > 500) return review('driver_dispatch_scan_limit');
     if (!first.draft || !first.dispatchId || !first.queuedByUid || first.jobKind !== 'project'
       || first.ordinal !== 1) return review('incomplete_queue_entry');
@@ -123,4 +139,11 @@ export const onQueueCurrentDispatchUpdated = onDocumentUpdated({ document: 'disp
   region: 'us-central1', retry: true }, async event => {
   if (event.data?.after.data()?.status !== 'completed') return;
   await promoteQueueAfterDispatch(event.params.dispatchId);
+});
+
+/** Future server verifier may create a receipt after an offline close replay. */
+export const onQueueCloseReceiptCreated = onDocumentCreated({ document: `${QUEUE_CLOSE_RECEIPTS}/{invoiceId}`,
+  region: 'us-central1', retry: true }, async event => {
+  const dispatchId = event.data?.data()?.dispatchId;
+  if (typeof dispatchId === 'string') await promoteQueueAfterDispatch(dispatchId);
 });

@@ -3664,6 +3664,7 @@ export {
   staffQueueNextProject,
   onQueueCurrentInvoiceWritten,
   onQueueCurrentDispatchUpdated,
+  onQueueCloseReceiptCreated,
   readDriverCommitmentState,
   staffExternalAssignmentDelivery,
   staffIndependentDispatchJobs,

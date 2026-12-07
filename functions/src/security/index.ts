@@ -46,7 +46,7 @@ export { staffIssueDispatchBatch } from './staffIssueDispatchBatchCallable';
 export { staffReviseProject } from './staffReviseProjectCallable';
 export { staffSetDispatchRemoval } from './staffSetDispatchRemovalCallable';
 export { staffQueueNextProject } from './staffQueueNextProjectCallable';
-export { onQueueCurrentInvoiceWritten, onQueueCurrentDispatchUpdated } from './queueNextPromotion';
+export { onQueueCurrentInvoiceWritten, onQueueCurrentDispatchUpdated, onQueueCloseReceiptCreated } from './queueNextPromotion';
 export { readDriverCommitmentState } from './driverCommitmentStateCallable';
 export { staffExternalAssignmentDelivery } from './externalAssignmentDeliveryCallable';
 export { staffIndependentDispatchJobs } from './independentDispatchJobsCallable';
