@@ -7,6 +7,7 @@ import { parsePacketRef } from './operational/dispatchPacketPin';
 import { checkWell, loadAuthorizedWellCatalog, loadVerifiedRevision } from './operational/dispatchPinRuntime';
 import { authorizeSplitDeliveryStop } from './operational/splitStopAuthorization';
 import { approvedSplitDestination } from './operational/splitStopCatalog';
+import { reserveDriverCommitment } from './operational/driverCommitment';
 
 function throwFail(decided: { ok: false; reason: string; field?: string }): never {
   const msg = decided.field ? `${decided.reason}:${decided.field}` : decided.reason;
@@ -89,6 +90,13 @@ export const createDriverDispatchIfAbsent = httpsV2.onCall(
         });
         if (!delivery.ok) throwFail(delivery);
       }
+      const conflict = await reserveDriverCommitment(tx, fs, {
+        companyId: driver.companyId as string, driverId: driver.driverId,
+        dispatchId,
+        source: 'driver',
+        splitGroupId: typeof record.splitGroupId === 'string' ? record.splitGroupId : undefined,
+      });
+      if (conflict) throw new httpsV2.HttpsError('failed-precondition', 'driver_commitment_conflict');
       tx.create(ref, {
         ...decided.fields,
         assignedAt: FieldValue.serverTimestamp(),

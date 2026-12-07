@@ -16,19 +16,23 @@ test('creation writes assignment and immutable birth in one transaction; lost-ac
   let exists = false;
   const doc = (collection: string, id: string) => ({ path: `${collection}/${id}` });
   (admin.firestore as unknown as jest.Mock).mockReturnValue({
-    collection: (name: string) => ({ doc: (id: string) => doc(name, id) }),
+    collection: (name: string) => ({ doc: (id: string) => doc(name, id),
+      where: () => ({ path: `${name}/query` }) }),
     runTransaction: async (run: any) => run({
-      get: async (ref: any) => ({ exists: ref.path === 'dispatches/job' && exists, data: () => ({}) }),
+      get: async (ref: any) => ref.path === 'dispatches/query' ? { docs: [] }
+        : ({ exists: ref.path === 'dispatches/job' && exists, data: () => ({}) }),
       create: (ref: any, data: any) => writes.push({ path: ref.path, data }),
+      set: (ref: any, data: any) => writes.push({ path: ref.path, data }),
     }),
   });
   (evaluateDriverDispatchBirth as jest.Mock).mockReturnValue({ ok: true, result: 'created', fields: { status: 'pending' } });
   const invoke = createDriverDispatchIfAbsent as unknown as (request: any) => Promise<any>;
   await invoke({ data: { dispatchId: 'job', record: {}, packetRef: {} } });
-  expect(writes).toEqual([
+  expect(writes).toEqual(expect.arrayContaining([
     { path: 'dispatches/job', data: { status: 'pending', assignedAt: 'COMMIT_TIME', driverCreateAssignedAt: 'COMMIT_TIME' } },
     { path: 'driver_dispatch_births/job', data: { dispatchId: 'job', companyId: 'company', driverId: 'driver', assignedAt: 'COMMIT_TIME' } },
-  ]);
+  ]));
+  expect(writes.some(row => row.path.startsWith('driver_commitments/'))).toBe(true);
   writes.length = 0; exists = true;
   (evaluateDriverDispatchBirth as jest.Mock).mockReturnValue({ ok: true, result: 'already_exists' });
   expect(await invoke({ data: { dispatchId: 'job', record: {}, packetRef: {} } })).toMatchObject({ result: 'already_exists' });

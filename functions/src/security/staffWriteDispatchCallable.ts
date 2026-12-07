@@ -34,6 +34,7 @@ import {
 } from './operational/dispatchPinRuntime';
 import { packageIndexDocId } from './operational/jobPacketPublish';
 import { INDEX_COLLECTION } from './operational/jobPacketRevisionStore';
+import { reserveDriverCommitment } from './operational/driverCommitment';
 
 const ALLOWED_KEYS = new Set(['op', 'dispatchId', 'record', 'packetRef']);
 
@@ -246,6 +247,15 @@ export const staffWriteDispatch = httpsV2.onCall(
         }
         if (replay.result === 'already_exists') {
           return { result: 'already_exists' as const, dispatchId: id.dispatchId };
+        }
+        if (typeof fields.driverId === 'string' && fields.driverId) {
+          const conflict = await reserveDriverCommitment(tx, fs, {
+            companyId: decided.companyId, driverId: fields.driverId,
+            dispatchId: id.dispatchId,
+            source: 'staff',
+            splitGroupId: typeof fields.splitGroupId === 'string' ? fields.splitGroupId : undefined,
+          });
+          if (conflict) throw new httpsV2.HttpsError('failed-precondition', 'driver_commitment_conflict');
         }
         tx.create(ref, {
           ...fields,

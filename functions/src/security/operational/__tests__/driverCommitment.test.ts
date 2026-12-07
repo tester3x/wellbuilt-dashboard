@@ -1,0 +1,50 @@
+import { commitmentDocumentId, conflictingCommitment, reserveDriverCommitment } from '../driverCommitment';
+
+const input = { companyId: 'company-a', driverId: 'driver-a', dispatchId: 'dispatch-a', source: 'driver' as const };
+
+test('company and canonical driver form a stable, scoped contention key', () => {
+  expect(commitmentDocumentId('company-a', 'driver-a')).toBe(commitmentDocumentId('company-a', 'driver-a'));
+  expect(commitmentDocumentId('company-a', 'driver-a')).not.toBe(commitmentDocumentId('company-b', 'driver-a'));
+  expect(commitmentDocumentId('company-a', 'driver-a')).not.toBe(commitmentDocumentId('company-a', 'driver-b'));
+});
+
+test('same dispatch replay and split siblings pass, different live job conflicts', () => {
+  const jobs = [
+    { id: 'dispatch-a', companyId: 'company-a', driverId: 'driver-a', status: 'in_progress' },
+    { id: 'old', companyId: 'company-a', driverId: 'driver-a', status: 'completed' },
+    { id: 'foreign', companyId: 'company-b', driverId: 'driver-a', status: 'pending' },
+  ];
+  expect(conflictingCommitment(jobs, input)).toBeNull();
+  expect(conflictingCommitment(jobs, { ...input, dispatchId: 'dispatch-b' })).toBe('dispatch-a');
+  expect(conflictingCommitment([{ ...jobs[0], source: 'driver' }],
+    { ...input, dispatchId: 'staff-b', source: 'staff' })).toBe('dispatch-a');
+  expect(conflictingCommitment([{ ...jobs[0], source: 'staff' }],
+    { ...input, dispatchId: 'staff-b', source: 'staff' })).toBeNull();
+  expect(conflictingCommitment([{ ...jobs[0], splitGroupId: 'split-1' }],
+    { ...input, dispatchId: 'split-b', splitGroupId: 'split-1' })).toBeNull();
+});
+
+test('two serialized births from staff and driver paths cannot both claim different jobs', async () => {
+  const rows: Array<{ id: string; companyId: string; driverId: string; status: string }> = [];
+  const guards: string[] = [];
+  const fs = { collection: (name: string) => ({
+    doc: (id: string) => ({ kind: 'doc', name, id }),
+    where: () => ({ kind: 'query', name }),
+  }) };
+  async function attempt(dispatchId: string) {
+    const tx = {
+      get: async (ref: { kind: string }) => ref.kind === 'query'
+        ? { docs: rows.map(row => ({ id: row.id, data: () => row })) }
+        : { exists: guards.length > 0 },
+      set: () => guards.push(dispatchId),
+    };
+    const conflict = await reserveDriverCommitment(tx as never, fs as never, { ...input, dispatchId,
+      source: dispatchId === 'staff-job' ? 'staff' : 'driver' });
+    if (!conflict) rows.push({ id: dispatchId, companyId: input.companyId, driverId: input.driverId, status: 'pending' });
+    return conflict;
+  }
+  expect(await attempt('staff-job')).toBeNull();
+  expect(await attempt('driver-job')).toBe('staff-job');
+  expect(guards).toEqual(['staff-job']);
+  expect(rows).toHaveLength(1);
+});
