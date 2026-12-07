@@ -2050,7 +2050,7 @@ function DispatchPageInner() {
               });
               const threadTitle = `${trimmedServiceType} — ${swResolvedWellName}`;
               const crewNames = selectedDrivers.map(d => (d.legalName || d.displayName).split(' ')[0]).join(', ');
-              const sysText = `Service work dispatched: ${trimmedServiceType} at ${swResolvedWellName}\nCrew: ${crewNames}${swNotes ? `\nNotes: ${swNotes}` : ''}${swDropoff.trim() ? `\nDrop-off: ${swDropoff.trim()}` : ''}`;
+              const sysText = `Crew conversation opened: ${trimmedServiceType} at ${swResolvedWellName}\nCrew: ${crewNames}${swNotes ? `\nNotes: ${swNotes}` : ''}${swDropoff.trim() ? `\nDrop-off: ${swDropoff.trim()}` : ''}`;
               const threadRef = await addDoc(collection(firestore, 'chat_threads'), {
                 type: 'service_group',
                 serviceGroupId: swWorkflow.serviceGroupId,
@@ -2066,7 +2066,7 @@ function DispatchPageInner() {
               });
               await addDoc(collection(firestore, 'chat_threads', threadRef.id, 'messages'), {
                 text: sysText, senderId: 'system', senderName: 'System', timestamp: Timestamp.now(), type: 'system',
-                systemType: 'job_assigned',
+                systemType: 'service_group_created',
               });
             } catch (chatErr) {
               console.warn('[Dispatch] Auto-create SW chat failed (non-blocking):', chatErr);

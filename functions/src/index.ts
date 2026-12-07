@@ -2616,8 +2616,10 @@ async function sendLevelToChat(
 // Shift start/end share the governed driver/dispatch conversation across shifts.
 export { onShiftCreate, onShiftUpdate } from './security/shiftDispatchChat';
 export { onJobChangeOutboxCreate, reconcilePendingJobChangeChat } from './security/jobChangeChat';
+export { onAssignmentChatOutboxCreate, reconcilePendingAssignmentChat } from './security/assignmentChat';
 
-// ── onDispatchCreate: Post to shift thread + create well/group threads ─────
+// ── onDispatchCreate: maintain legacy well/group threads; assignment notice
+//    comes from the canonical staff-dispatch outbox above. ────────────────
 export const onDispatchCreate = functionsV1.firestore
   .document('dispatches/{jobId}')
   .onCreate(async (snap, context) => {
@@ -2632,27 +2634,10 @@ export const onDispatchCreate = functionsV1.firestore
 
     const driverPid = `driver:${driverHash}`;
 
-    // 1. Post to driver's active shift thread
-    const shiftThreads = await firestoreDb.collection('chat_threads')
-      .where('type', '==', 'shift')
-      .where('participants', 'array-contains', driverPid)
-      .where('status', '==', 'active')
-      .orderBy('createdAt', 'desc')
-      .limit(1)
-      .get();
-
-    if (!shiftThreads.empty) {
-      const shiftThread = shiftThreads.docs[0];
-      const jobType = job.jobType === 'service' ? 'Service Work' : 'Production Water';
-      await postSystemMessage(
-        shiftThread.id,
-        `Job assigned: ${wellName} (${jobType})`,
-        'job_assigned',
-        { wellName, driverName, jobType },
-      );
-    }
-
-    // 2. Service group thread
+    // Assignment notices are delivered from the atomically created outbox to
+    // the governed per-driver conversation. Legacy shift chats must not echo
+    // a second job_assigned notice (or notify a driver-created birth).
+    // Service group thread
     if (job.serviceGroupId) {
       const existingGroup = await firestoreDb.collection('chat_threads')
         .where('type', '==', 'service_group')
@@ -2694,7 +2679,7 @@ export const onDispatchCreate = functionsV1.firestore
       }
     }
 
-    // 3. Well thread — create/update when 2+ drivers have active jobs at same well
+    // Well thread — create/update when 2+ drivers have active jobs at same well
     if (wellName) {
       const sameWellJobs = await firestoreDb.collection('dispatches')
         .where('wellName', '==', job.wellName)
@@ -2892,7 +2877,7 @@ export const onProjectWrite = functionsV1.firestore
         updatedAt: now,
         lastRead: {},
       });
-      await postSystemMessage(threadRef.id, `Project started: ${projectName}`, 'job_assigned', { wellName: projectName });
+      await postSystemMessage(threadRef.id, `Project started: ${projectName}`, 'project_started', { wellName: projectName });
       console.log(`[WBChat] Project thread created: ${threadRef.id} for ${projectName}`);
     } else {
       // Update participants and status

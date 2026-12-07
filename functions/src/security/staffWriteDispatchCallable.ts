@@ -36,6 +36,7 @@ import { packageIndexDocId } from './operational/jobPacketPublish';
 import { INDEX_COLLECTION } from './operational/jobPacketRevisionStore';
 import { reserveDriverCommitment } from './operational/driverCommitment';
 import { validStaffBatchUse } from './operational/staffBatch';
+import { ASSIGNMENT_OUTBOX } from './operational/assignmentChat';
 
 const ALLOWED_KEYS = new Set(['op', 'dispatchId', 'record', 'packetRef']);
 
@@ -283,6 +284,16 @@ export const staffWriteDispatch = httpsV2.onCall(
           assignedBy: fields.assignedBy || access.uid,
           builderOwnership: { kind: 'staff', actorId: access.uid },
         });
+        // The DDJD dispatch and its one-per-driver WB Chat notice are born
+        // together. Retry of the same dispatch ID returns above without a
+        // second outbox row; delivery has a separate deterministic message ID.
+        if (typeof fields.driverId === 'string' && fields.driverId) {
+          tx.create(fs.collection(ASSIGNMENT_OUTBOX).doc(id.dispatchId), {
+            dispatchId: id.dispatchId, companyId: decided.companyId,
+            driverId: fields.driverId, status: 'pending',
+            createdAt: FieldValue.serverTimestamp(),
+          });
+        }
         return { result: 'created' as const, dispatchId: id.dispatchId };
       });
       return { ok: true as const, op, ...outcome };
