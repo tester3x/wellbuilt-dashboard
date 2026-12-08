@@ -33,8 +33,10 @@ function Fixture() {
   window.events ||= [];
   return <DispatchMakeoverBoard drivers={[{key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0}]}
     available={available} active={[{id:'dispatch:dec7',title:'Gabriel 7',kind:'production',status:'in progress',
-      pickup:'Gabriel 7',dropoff:'Hydro Clear',stage:'en route dropoff',destination:'Hydro Clear',
-      loadsCompleted:1,loads:0,loadsAssigned:1,crewMembers:[{dispatchId:'dec7',name:'Driver One',removable:false,removalRevision:0}]}]} loading={false} canAssign={true} canCancel={true}
+      pickup:'Gabriel 7',dropoff:'Hydro Clear',stageCode:'en_route_dropoff',destination:'Hydro Clear',
+      loadsCompleted:1,loads:0,loadsAssigned:1,crewMembers:[{dispatchId:'dec7',name:'Driver One',removable:false,removalRevision:0}]},
+      {id:'dispatch:pickup',title:'Pickup test',kind:'service',status:'in progress',stageCode:'en_route_pickup',
+      pickup:'Pad 2',dropoff:'SWD 2',loadsCompleted:0,loads:1,loadsAssigned:1}]} loading={false} canAssign={true} canCancel={true}
     onAssign={async (...args) => window.events.push(['assign',...args])}
     onOpen={id => window.events.push(['open',id])}
     onCreate={() => window.events.push(['create'])}
@@ -56,8 +58,12 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   const activeCard = page.locator('.active-card').filter({hasText:'Gabriel 7'});
   assert(await activeCard.getByText('Driver One').isVisible());
-  assert(await activeCard.getByText('en route dropoff · toward Hydro Clear').isVisible());
+  assert(await activeCard.getByText('En route to drop-off').isVisible());
+  assert(await activeCard.getByText('Toward Hydro Clear').isVisible());
   assert(await activeCard.getByText('1 completed · 0 remaining · 1 assigned').isVisible());
+  const colors = await page.locator('.active-card').evaluateAll(cards => cards.map(card => getComputedStyle(card).borderLeftColor));
+  assert.notEqual(colors[0], colors[1], 'operational stages need distinct high-contrast accents');
+  assert(await page.locator('.active-card').filter({hasText:'Pickup test'}).getByText('Service work').isVisible());
   await activeCard.getByRole('button', { name: 'Open job' }).click();
   assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['open','dispatch:dec7']);
   for (const width of [1280, 390, 344]) {

@@ -85,6 +85,7 @@ test('active card projection uses real stage, destination, update and load count
     jobType: 'pw', driverName: 'Mike', driverStage: 'en_route_dropoff', driverDest: 'Hydro Clear',
     stageUpdatedAt: 123, loadsCompleted: 1, loadCount: 1 }], [], []);
   assert.equal(card.stage, 'en route dropoff');
+  assert.equal(card.stageCode, 'en_route_dropoff');
   assert.equal(card.destination, 'Hydro Clear');
   assert.equal(card.stageUpdatedAt, 123);
   assert.deepEqual([card.loadsCompleted, card.loads, card.loadsAssigned], [1, 0, 1]);

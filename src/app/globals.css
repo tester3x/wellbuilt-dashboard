@@ -70,7 +70,19 @@ body {
 .dispatch-makeover-card .dispatch-staffing {color:#a9e8ce;font-weight:650;}
 .dispatch-makeover-card .dispatch-staffing-short {color:#ffd18c;font-weight:700;}
 .dispatch-makeover-card.job-card {box-shadow:inset 3px 0 #edc14e;}
-.dispatch-makeover-card.active-card {box-shadow:inset 3px 0 #668ced;}
+.dispatch-makeover-card.active-card {--stage-accent:#9bb2c5;box-shadow:inset 4px 0 var(--stage-accent);border-left-color:var(--stage-accent);}
+.dispatch-makeover-card.active-card[data-stage="en_route_pickup"] {--stage-accent:#62c6ee;}
+.dispatch-makeover-card.active-card[data-stage="on_site_pickup"] {--stage-accent:#e5bb56;}
+.dispatch-makeover-card.active-card[data-stage="en_route_dropoff"] {--stage-accent:#9c9af7;}
+.dispatch-makeover-card.active-card[data-stage="on_site_dropoff"] {--stage-accent:#61d4ab;}
+.dispatch-makeover-card.active-card[data-stage="pending"],.dispatch-makeover-card.active-card[data-stage="accepted"] {--stage-accent:#e5bb56;}
+.dispatch-makeover-card.active-card[data-stage="pending_approval"],.dispatch-makeover-card.active-card[data-stage="paused"] {--stage-accent:#f08f7b;}
+.dispatch-makeover-card.active-card[data-stage="completed"] {--stage-accent:#67d4a1;}
+.dispatch-makeover-card.active-card[data-stage="mixed"] {--stage-accent:#d0a2ec;}
+.dispatch-active-stage {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.25rem .7rem;margin:.55rem 0;padding:.35rem .55rem;border:1px solid var(--stage-accent);border-radius:.4rem;color:#f7fbff;background:#142637;}
+.dispatch-active-stage strong {font-size:.79rem;color:var(--stage-accent);}
+.dispatch-active-stage span {font-size:.75rem;font-weight:700;}
+.dispatch-makeover-card .dispatch-active-kind {font-size:.62rem;color:#d1e2eb;text-transform:uppercase;letter-spacing:.05em;border:1px solid #698098;border-radius:999px;padding:.14rem .4rem;white-space:normal;text-align:right;}
 .dispatch-active-facts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem .65rem;margin:.65rem 0;}
 .dispatch-active-facts div {display:flex;flex-direction:column;min-width:0;gap:.12rem;}
 .dispatch-active-facts b {font-size:.61rem;text-transform:uppercase;letter-spacing:.06em;color:#8fa9bd;}

@@ -31,6 +31,23 @@ function boardUpdateTime(value: unknown): { label: string; old: boolean } | null
     old: Date.now() - date.getTime() > 60 * 60 * 1000 };
 }
 
+function boardStageVisual(code?: string): { icon: string; label: string } {
+  switch (code) {
+    case 'en_route_pickup': return { icon: '↗', label: 'En route to pickup' };
+    case 'on_site_pickup': return { icon: '●', label: 'At pickup' };
+    case 'en_route_dropoff': return { icon: '↘', label: 'En route to drop-off' };
+    case 'on_site_dropoff': return { icon: '●', label: 'At drop-off' };
+    case 'paused': return { icon: 'Ⅱ', label: 'Paused' };
+    case 'completed': return { icon: '✓', label: 'Completed' };
+    case 'mixed': return { icon: '≋', label: 'Mixed crew stages' };
+    case 'in_progress': return { icon: '▶', label: 'In progress · stage unavailable' };
+    case 'accepted': return { icon: '◷', label: 'Accepted · stage unavailable' };
+    case 'pending_approval': return { icon: '!', label: 'Waiting for approval' };
+    case 'pending': return { icon: '◷', label: 'Assigned · waiting' };
+    default: return { icon: '—', label: 'Stage unavailable' };
+  }
+}
+
 export function DispatchMakeoverBoard({ drivers, available, active, loading, canAssign, canAddCrew, canManageCrew, canCancel, onCancel, onAssign, onAssignActive, onCrewToggle, onOpen, onEdit, onCreate, onCompleted }: Props) {
   const [dragged, setDragged] = useState<{ type: 'driver' | 'job'; id: string; driverKeys?: string[] } | null>(null);
   const [selectedDriverKeys, setSelectedDriverKeys] = useState<string[]>([]);
@@ -134,12 +151,13 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
       </section>
       <section className="dispatch-makeover-panel active" aria-label="Active jobs"><header><h2>Active jobs</h2><span>{activeJobs.length} jobs</span></header>
         {crewError && <p role="alert" className="dispatch-coverage-warning">{crewError}</p>}
-        {loading ? <p role="status">Loading active jobs…</p> : activeJobs.length ? activeJobs.map(job => <article key={job.id} className="dispatch-makeover-card active-card" onDoubleClick={event => { if (!(event.target as HTMLElement).closest('button')) onEdit?.(job.id); }} onDragOver={event => { if (dragged?.type === 'driver' && job.assignable !== false && canAddCrew && onAssignActive) event.preventDefault(); }} onDrop={event => { if (job.assignable !== false && canAddCrew && onAssignActive) drop(event, 'job', job.id); }}>
-          <div className="card-top"><strong>{job.title}</strong><span>{job.status || 'Status unavailable'}</span></div>
+        {loading ? <p role="status">Loading active jobs…</p> : activeJobs.length ? activeJobs.map(job => <article key={job.id} className="dispatch-makeover-card active-card" data-stage={job.stageCode || 'unknown'} data-kind={job.kind} onDoubleClick={event => { if (!(event.target as HTMLElement).closest('button')) onEdit?.(job.id); }} onDragOver={event => { if (dragged?.type === 'driver' && job.assignable !== false && canAddCrew && onAssignActive) event.preventDefault(); }} onDrop={event => { if (job.assignable !== false && canAddCrew && onAssignActive) drop(event, 'job', job.id); }}>
+          <div className="card-top"><strong>{job.title}</strong><span className="dispatch-active-kind">{job.kind === 'production' ? 'Production water' : 'Service work'}</span></div>
+          <div className="dispatch-active-stage"><strong><span aria-hidden="true">{boardStageVisual(job.stageCode).icon}</span> {boardStageVisual(job.stageCode).label}</strong><span>{job.loadsCompleted ?? '—'} / {job.loadsAssigned ?? '—'} loads completed</span></div>
           <div className="dispatch-active-facts">
             <div><b>Pickup / current job</b><span>{job.pickup || job.title}</span></div>
             <div><b>Drop-off</b><span>{job.dropoff || 'Not recorded'}</span></div>
-            <div><b>Driver stage</b><span>{job.stage || 'Stage unavailable'}{job.destination ? ` · toward ${job.destination}` : ''}</span></div>
+            <div><b>Current direction</b><span>{job.destination ? `Toward ${job.destination}` : 'Destination not reported'}</span></div>
             <div><b>Loads</b><span>{job.loadsCompleted ?? '—'} completed · {job.loads ?? '—'} remaining · {job.loadsAssigned ?? '—'} assigned</span></div>
           </div>
           <p className="dispatch-active-update">{job.stageUpdatedAt && boardUpdateTime(job.stageUpdatedAt)

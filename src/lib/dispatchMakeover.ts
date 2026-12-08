@@ -37,7 +37,7 @@ export interface BoardJob { id: string; title: string; kind: 'service' | 'produc
   loads?: number; priority?: number; assignable?: boolean; requiredBarrels?: number; estimatedLoads?: number;
   hauledBarrels?: number; remainingBarrels?: number; needsDriver?: boolean; coverageUnknown?: boolean; requestedDrivers?: number;
   pickup?: string; dropoff?: string; stage?: string; destination?: string; stageUpdatedAt?: unknown;
-  loadsCompleted?: number; loadsAssigned?: number; stageKnown?: boolean; }
+  stageCode?: string; loadsCompleted?: number; loadsAssigned?: number; stageKnown?: boolean; }
 
 export function uniqueBoardJobs<T extends BoardJob>(jobs: T[]): T[] {
   return [...new Map(jobs.map(job => [job.id, job])).values()];
@@ -62,6 +62,7 @@ export function groupActiveBoardJobs(jobs: BoardJob[]): BoardJob[] {
       // A crew can be at different stages. Never present one driver's stage
       // or destination as the state of the whole job.
       stage: existing.stage === job.stage ? existing.stage : 'Mixed crew stages',
+      stageCode: existing.stageCode === job.stageCode ? existing.stageCode : 'mixed',
       pickup: existing.pickup === job.pickup ? existing.pickup : 'Multiple pickups — see crew',
       dropoff: existing.dropoff === job.dropoff ? existing.dropoff : 'Multiple drop-offs — see crew',
       destination: existing.destination === job.destination ? existing.destination : undefined,
@@ -164,6 +165,7 @@ export function projectActiveBoardDispatches(
       pickup: job.ndicWellName || job.wellName,
       dropoff: job.hauledTo || job.disposal || job.disposalName,
       stage: job.driverStage ? job.driverStage.replace(/_/g, ' ') : job.status.replace(/_/g, ' '),
+      stageCode: job.driverStage || job.status,
       stageKnown: !!job.driverStage,
       destination: job.driverDest,
       stageUpdatedAt: job.stageUpdatedAt,
