@@ -51,15 +51,18 @@ function Fixture() {
     planningLoadBbls={140} canManagePlanningSize={true} onSavePlanningSize={async size => window.events.push(['size',size])}
     available={available} active={[{id:'dispatch:dec7',title:'Gabriel 7',kind:'production',status:'in progress',
       pickup:'Gabriel 7',dropoff:'Hydro Clear',stageCode:'en_route_dropoff',destination:'Hydro Clear',
-      loadsCompleted:1,loads:0,loadsAssigned:1,crewMembers:[{dispatchId:'dec7',name:'Driver One',removable:false,removalRevision:0}]},
+      loadsCompleted:1,loads:4,loadsAssigned:5,assignable:true,crewMembers:[{dispatchId:'dec7',name:'Driver One',removable:true,removalRevision:0}]},
       {id:'dispatch:pickup',title:'Pickup test',kind:'service',status:'in progress',stageCode:'en_route_pickup',
-      pickup:'Pad 2',dropoff:'SWD 2',loadsCompleted:0,loads:1,loadsAssigned:1}]} loading={false} canAssign={true} canCancel={allowCancel}
+      pickup:'Pad 2',dropoff:'SWD 2',loadsCompleted:0,loads:1,loadsAssigned:1}]} loading={false} canAssign={true} canAddCrew={true} canManageCrew={true} canCancel={allowCancel}
     onAssign={async (...args) => {
       window.assignAttempts = (window.assignAttempts || 0) + 1;
       if (window.failFirstAssign && window.assignAttempts === 1) throw Error('temporary connection failure');
       window.events.push(['assign',...args]);
     }}
     onOpen={id => window.events.push(['open',id])}
+    onAssignActive={async (...args) => window.events.push(['active-assign',...args])}
+    onCrewToggle={async member => window.events.push(['crew-toggle',member.dispatchId])}
+    onCancelActive={async job => window.events.push(['active-cancel',job.id])}
     onCreate={() => window.events.push(['create'])}
     onCompleted={() => window.events.push(['completed'])}
     onCancel={async (id, reason) => {window.events.push(['cancel',id,reason]);if(window.rejectCancel) throw Error('project_changed');setAvailable(rows => rows.filter(row => row.id !== id));}} />;
@@ -110,7 +113,7 @@ try {
   assert(await activeCard.getByText('Driver One').isVisible());
   assert(await activeCard.getByText('En route to drop-off').isVisible());
   assert(await activeCard.getByText('Toward Hydro Clear').isVisible());
-  assert(await activeCard.getByText('1 completed · 0 remaining · 1 assigned').isVisible());
+  assert(await activeCard.getByText('1 completed · 4 remaining · 5 assigned').isVisible());
   const colors = await page.locator('.active-card').evaluateAll(cards => cards.map(card => getComputedStyle(card).borderLeftColor));
   assert.notEqual(colors[0], colors[1], 'operational stages need distinct high-contrast accents');
   assert(await page.locator('.active-card').filter({hasText:'Pickup test'}).getByText('Service work').isVisible());
@@ -120,7 +123,7 @@ try {
     await page.setViewportSize({ width, height: 800 });
     if (process.env.WB_COMPACT_SCREENSHOT_DIR && (width === 1280 || width === 390)) await page.screenshot({path:`${process.env.WB_COMPACT_SCREENSHOT_DIR}/board-${width}.png`, fullPage:true});
     if (width === 390 && process.env.WB_COMPACT_SCREENSHOT_DIR) await availableWell.screenshot({path:`${process.env.WB_COMPACT_SCREENSHOT_DIR}/available-mobile.png`});
-    assert(await activeCard.getByText('1 completed · 0 remaining · 1 assigned').isVisible());
+    assert(await activeCard.getByText('1 completed · 4 remaining · 5 assigned').isVisible());
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
       `active board must not overflow at ${width}px`);
   }
@@ -200,5 +203,20 @@ try {
   assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['assign','well:Gabriel 4','d2',4]);
   assert.equal(await page.getByText('Drivers save one at a time', {exact:false}).count(), 0,
     'the assignment popup should not preannounce a technical failure');
+  await page.setViewportSize({width:1280,height:800});
+  await activeCard.dragTo(offShift);
+  assert.match(readFileSync('src/app/globals.css','utf8'), /driver-card\[data-drop-target=true\][^\n]*dashed/,
+    'driver hover target uses the dashed drop treatment');
+  const activeDialog = page.getByRole('dialog', {name:'Assign same well to Gabriel 7'});
+  assert(await activeDialog.isVisible());
+  await activeDialog.getByRole('textbox',{name:'Loads'}).fill('2');
+  await activeDialog.getByRole('textbox',{name:'Loads'}).press('Enter');
+  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['active-assign','dispatch:dec7','d2',2]);
+  await activeCard.getByRole('button',{name:'Remove Driver One'}).click();
+  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['crew-toggle','dec7']);
+  await activeCard.getByRole('button',{name:'Cancel job'}).click();
+  assert(await page.getByRole('dialog',{name:'Cancel Gabriel 7?'}).isVisible());
+  await page.getByRole('button',{name:'Confirm cancellation'}).click();
+  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['active-cancel','dispatch:dec7']);
   console.log('PASS Live Dispatch board actions, confirmation, optional reason, server refusal and retained ready well.');
 } finally { await browser.close(); server.close(); }

@@ -66,6 +66,29 @@ test('same-well jobs remain separate unless a durable family ID links them', () 
   assert.equal(family[0].crewMembers?.length, 3);
 });
 
+test('active PW can be copied to a free driver while service stays a crew job; managed and multi-haul remain gated', () => {
+  const driver = { key: 'driver-a', driverId: 'driver-a', companyId: 'company', displayName: 'Driver A' };
+  const root = { id: 'job-a', companyId: 'company', driverId: 'driver-a', wellName: 'Gabriel 7',
+    jobType: 'pw', jobTypeId: 'pw', packageId: 'water-hauling', status: 'in_progress', loadCount: 5 };
+  const [pw] = projectActiveBoardDispatches([root], [], [driver]);
+  assert.equal(pw.kind, 'production');
+  assert.equal(pw.assignable, true);
+  assert.equal(pw.loads, 5);
+  assert.equal(pw.crewMembers?.[0].removable, true);
+  const [project] = projectActiveBoardDispatches([{ ...root, projectId: 'project-1' }],
+    [{ id: 'project-1', name: 'Five-load project' }], [driver]);
+  assert.equal(project.groupId, 'project:project-1');
+  assert.equal(project.kind, 'production');
+  const [service] = projectActiveBoardDispatches([{ ...root, jobType: 'service', serviceType: 'Hot Oiler', disposal: 'Yard' }], [], [driver]);
+  assert.equal(service.kind, 'service');
+  assert.equal(service.assignable, true);
+  const [managed] = projectActiveBoardDispatches([{ ...root, ticketSeriesId: 'managed-series' }], [], [driver]);
+  assert.equal(managed.assignable, false);
+  assert.equal(managed.crewMembers?.[0].removable, false);
+  const [haul] = projectActiveBoardDispatches([{ ...root, verifiedHaulGroupId: 'haul-1' }], [], [driver]);
+  assert.equal(haul.assignable, false);
+});
+
 test('drawer identity admits exact dispatch or explicit family, never a well alias', () => {
   const current = { id: 'dec7', wellName: 'Gabriel 7', projectId: 'job-dec7', status: 'in_progress' };
   const older = { id: 'july', wellName: 'Gabriel 7', projectId: 'job-july', status: 'completed' };

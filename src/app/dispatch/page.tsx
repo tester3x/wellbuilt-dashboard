@@ -3452,8 +3452,8 @@ function DispatchPageInner() {
           }}
           loading={driversLoading || !dispatchesLoaded || dataLoading}
           canAssign={canCreateDispatch && !statusUnavailable && !readErrors.wells && !dataLoading}
-          canAddCrew={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' && canCreateDispatch && user?.role !== 'demo_viewer'}
-          canManageCrew={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' && canCreateDispatch && user?.role !== 'demo_viewer'}
+          canAddCrew={canCreateDispatch && user?.role !== 'demo_viewer'}
+          canManageCrew={canCreateDispatch && user?.role !== 'demo_viewer'}
           canCancel={canCreateDispatch && user?.role !== 'demo_viewer'}
           onCancel={async (jobId, reason) => {
             if (!jobId.startsWith('project:')) throw new Error('Only saved unassigned jobs can be canceled.');
@@ -3486,7 +3486,7 @@ function DispatchPageInner() {
             if (user?.role === 'demo_viewer' && loads !== 1) throw new Error('Demo dispatch supports one load at a time.');
             await submitPWDispatch({ well, driverKey, loads });
           }}
-          onAssignActive={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' && user?.role !== 'demo_viewer' ? async (jobId, driverKey, loads) => {
+          onAssignActive={user?.role !== 'demo_viewer' ? async (jobId, driverKey, loads) => {
             if (user?.role === 'demo_viewer') throw new Error('Demo crew changes are unavailable.');
             const driver = drivers.find(row => row.key === driverKey);
             if (!driver || preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title))
@@ -3495,13 +3495,14 @@ function DispatchPageInner() {
               throw new Error('This driver has another active job. Refresh and review their current work.');
             const sourceRows = dispatches.filter(row => isActiveDispatchCard(row)
               && (jobId.startsWith('project:') ? row.projectId === jobId.slice(8)
-                : jobId.startsWith('service:') ? row.serviceGroupId === jobId.slice(8) : false));
+                : jobId.startsWith('service:') ? row.serviceGroupId === jobId.slice(8)
+                  : jobId.startsWith('dispatch:') ? row.id === jobId.slice(9) : false));
             const source = sourceRows[0];
-            if (!source || source.companyId !== viewedCompanyId || source.jobType !== 'service'
+            if (!source || source.companyId !== viewedCompanyId || !['service', 'pw'].includes(source.jobType)
               || source.builderOwnership?.kind === 'driver' || source.source === 'driver' || source.splitGroupId
-              || !source.wellName?.trim() || !source.disposal?.trim() || !source.jobTypeId || !source.packageId
+              || !source.wellName?.trim() || (source.jobType === 'service' && !source.disposal?.trim()) || !source.jobTypeId || !source.packageId
               || sourceRows.some(row => row.companyId !== viewedCompanyId || row.wellName !== source.wellName
-                || row.disposal !== source.disposal || row.serviceType !== source.serviceType
+                || row.disposal !== source.disposal || row.serviceType !== source.serviceType || row.jobType !== source.jobType
                 || row.jobTypeId !== source.jobTypeId || row.packageId !== source.packageId || !!row.splitGroupId)) {
               throw new Error('This job has multiple or incomplete load details. Open the job and plan the replacement pickup and destination.');
             }
@@ -3515,8 +3516,9 @@ function DispatchPageInner() {
               ...assignmentIdentityForDriver(driver),
               driverFirstName: driver.legalName ? driver.legalName.split(' ')[0] : driver.displayName,
               wellName: source.wellName, ndicWellName: source.ndicWellName || '',
-              jobType: 'service', jobTypeId: source.jobTypeId, packageId: source.packageId,
-              serviceType: source.serviceType || '', disposal: source.disposal,
+              jobType: source.jobType, jobTypeId: source.jobTypeId, packageId: source.packageId,
+              ...(source.jobType === 'service' ? { serviceType: source.serviceType || '' } : {}),
+              ...(source.disposal ? { disposal: source.disposal } : {}),
               ...(source.operator ? { operator: source.operator } : {}),
               ...(source.route ? { route: source.route } : {}),
               ...(source.projectId ? { projectId: source.projectId } : {}),
@@ -3525,16 +3527,27 @@ function DispatchPageInner() {
               ...(source.bbls != null ? { bbls: source.bbls } : {}),
               ...(source.onsiteBy ? { onsiteBy: source.onsiteBy } : {}),
               ...(source.notes ? { notes: source.notes } : {}),
+              ...(source.jobType === 'pw' && wells.find(well => well.wellName === source.wellName)
+                ? dispatchLevelSnapshot(wells.find(well => well.wellName === source.wellName)!, Date.now()) : {}),
               ...(loads > 1 ? { loadCount: loads } : {}),
               status: 'pending', priority: source.priority ?? 5,
               assignedAt: Timestamp.now(), assignedBy: user?.email || 'dashboard',
             };
-            const created = await staffCreateDispatch(record, { actionId, actionScope: 'active-crew', unitId: `${jobId}::${driver.key}` });
+            const created = await staffCreateDispatch(record, { actionId, actionScope: 'active-crew', unitId: `${jobId}::${driver.key}` }, false);
             finalizeAction(actionId);
             crewAddAttempts.current.delete(attemptKey);
-            setMessage(`Added ${driver.legalName || driver.displayName} to ${source.wellName}. Dispatch ${created.dispatchId} was saved for the driver's job drawer.`);
+            setMessage(`${source.jobType === 'pw' ? 'Assigned the same well to' : 'Added'} ${driver.legalName || driver.displayName}${source.jobType === 'pw' ? '' : ` to ${source.wellName}`}. Dispatch ${created.dispatchId} was saved for the driver's job drawer.`);
           } : undefined}
-          onCrewToggle={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' ? toggleBoardCrew : undefined}
+          onCrewToggle={toggleBoardCrew}
+          onCancelActive={async job => {
+            ensureCanCreateDispatch();
+            if (!job.crewMembers?.length || job.crewMembers.some(member => !member.removable))
+              throw new Error('This job has a crew assignment that needs individual review before cancellation.');
+            for (const member of job.crewMembers) {
+              if (member.removalState === 'after_current_load') continue;
+              await toggleBoardCrew(member);
+            }
+          }}
           onOpen={jobId => {
             setBoardCompleted(false);
             setBoardFocus(jobId);
@@ -3586,8 +3599,7 @@ function DispatchPageInner() {
               </dl>}
               {assignments.length > 0 && <><h3>Driver assignments</h3>{assignments.map(row => {
                 const member = job?.crewMembers?.find(value => value.dispatchId === row.id);
-                const canChangeCrew = process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true'
-                  && canCreateDispatch && user?.role !== 'demo_viewer' && member?.removable;
+                const canChangeCrew = canCreateDispatch && user?.role !== 'demo_viewer' && member?.removable;
                 return <article key={row.id} className="dispatch-board-assignment dispatch-live-assignment">
                   <div className="dispatch-live-assignment-heading"><strong>{dispatchDriverDisplayName(row, drivers)}</strong><span>{row.status.replace(/_/g, ' ')}{row.driverStage ? ` · ${row.driverStage.replace(/_/g, ' ')}` : ''}</span></div>
                   <p>{row.ndicWellName || row.wellName}{row.hauledTo || row.disposal || row.disposalName ? ` → ${row.hauledTo || row.disposal || row.disposalName}` : ''}</p>

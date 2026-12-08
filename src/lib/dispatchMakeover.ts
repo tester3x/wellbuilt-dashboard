@@ -106,6 +106,7 @@ export interface BoardDispatchSource {
   driverId?: string; driverHash?: string; driverName?: string; driverFirstName?: string;
   wellName: string; ndicWellName?: string; jobType?: string; jobTypeId?: string; packageId?: string;
   serviceType?: string; operator?: string; disposal?: string; source?: string;
+  ticketSeriesId?: string;
   projectId?: string; serviceGroupId?: string; splitGroupId?: string; invoiceDocId?: string;
   verifiedHaulGroupId?: string;
   requestedDrivers?: number;
@@ -149,13 +150,15 @@ export function projectActiveBoardDispatches(
           : job.verifiedHaulGroupId && job.companyId && job.driverId
             ? `haul:${job.companyId}:${job.driverId}:${job.verifiedHaulGroupId}` : undefined,
       title: project?.name || job.ndicWellName || job.wellName,
-      kind: job.projectId ? 'project' : job.jobType === 'service' ? 'service' : 'production',
+      kind: job.jobType === 'service' ? 'service' : 'production',
       subtitle: job.disposal ? `→ ${job.disposal}` : job.serviceType || job.operator || '',
       status: job.status === 'pending' ? 'Assigned · waiting' : job.status.replace(/_/g, ' '),
       driver: name,
       crewMembers: [{ dispatchId: job.id!, driverKey: resolveDispatchDriver(job, drivers)?.key,
-        name, removable: !driverCreated && !job.splitGroupId && !!job.driverId && job.removalState !== 'consumed',
+        name, removable: !driverCreated && !job.splitGroupId && !job.ticketSeriesId
+          && !!job.driverId && job.removalState !== 'consumed',
         reason: driverCreated ? 'Driver-created job is owned by its builder' : job.splitGroupId ? 'Split-ticket crew changes require a separate contract'
+          : job.ticketSeriesId ? 'Managed-number custody must be verified before crew removal'
           : !job.driverId ? 'Canonical driver identity is needed before crew removal' : undefined,
         removalRevision: Number.isSafeInteger(job.removalRevision) ? job.removalRevision! : 0,
         removalState: job.removalState,
@@ -166,8 +169,9 @@ export function projectActiveBoardDispatches(
         stage: job.driverStage ? job.driverStage.replace(/_/g, ' ') : job.status.replace(/_/g, ' '),
         destination: job.driverDest,
         stageUpdatedAt: job.stageUpdatedAt }],
-      assignable: job.jobType === 'service' && !driverCreated && !job.splitGroupId
-        && !!job.wellName?.trim() && !!job.disposal?.trim() && !!job.jobTypeId && !!job.packageId,
+      assignable: !driverCreated && !job.splitGroupId && !job.verifiedHaulGroupId && !job.ticketSeriesId
+        && !!job.wellName?.trim() && !!job.jobTypeId && !!job.packageId
+        && (job.jobType === 'pw' || (job.jobType === 'service' && !!job.disposal?.trim())),
       requiredBarrels: project?.requiredBarrels, estimatedLoads: project?.plannedLoads,
       requestedDrivers: project?.requestedDrivers ?? job.requestedDrivers,
       hauledBarrels: progress?.hauled, remainingBarrels: progress?.remaining ?? undefined,
