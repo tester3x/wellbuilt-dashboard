@@ -504,6 +504,30 @@ describe('idempotent birth and binding immutability', () => {
     });
     expect(conflict.ok).toBe(false);
   });
+  it('rejects a replay that changes a numbered split child or its explicit series', async () => {
+    const store = new MemoryStore();
+    const binding = stampDispatchBinding(await publishRevision(store));
+    const a = 'a'.repeat(64), b = 'b'.repeat(64);
+    const existing = { companyId: COMPANY, driverId: DRIVER, jobTypeId: 'pw',
+      wellName: 'Python', ndicWellName: 'PYTHON 1', ...binding,
+      ticketSeriesId: a, invoiceSeriesId: b, splitGroupId: 'split-1',
+      splitSequence: 2, splitTotal: 3, projectId: 'project-1', status: 'accepted' };
+    const expected = { companyId: COMPANY, driverId: DRIVER, jobTypeId: 'pw',
+      well: { wellName: 'Python', ndicWellName: 'PYTHON 1' }, binding,
+      ticketSeriesId: a, invoiceSeriesId: b, splitGroupId: 'split-1',
+      splitSequence: 2, splitTotal: 3, projectId: 'project-1' };
+    expect(evaluateCreateIfAbsent({ existing, expected })).toMatchObject({ ok: true, result: 'already_exists' });
+    for (const [field, value] of Object.entries({ ticketSeriesId: b, invoiceSeriesId: a,
+      splitGroupId: 'split-2', splitSequence: 3, splitTotal: 4, projectId: 'project-2' })) {
+      expect(evaluateCreateIfAbsent({ existing, expected: { ...expected, [field]: value } }))
+        .toMatchObject({ ok: false, reason: 'conflict', field });
+    }
+    expect(existing.status).toBe('accepted');
+    // Legacy callers that did not explicitly select a series keep the old
+    // server-pinned series on retry even if a later company default changes.
+    expect(evaluateCreateIfAbsent({ existing, expected: { ...expected,
+      ticketSeriesId: undefined, invoiceSeriesId: undefined } })).toMatchObject({ ok: true });
+  });
   it('F2. identical canonical well returns already_exists', async () => {
     const store = new MemoryStore();
     const rev = await publishRevision(store);

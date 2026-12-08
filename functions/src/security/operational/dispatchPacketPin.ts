@@ -479,6 +479,12 @@ export type BirthIdentity = {
   jobTypeId: string;
   binding: DispatchBinding;
   well: WellIdentity;
+  ticketSeriesId?: string;
+  invoiceSeriesId?: string;
+  splitGroupId?: string;
+  splitSequence?: number;
+  splitTotal?: number;
+  projectId?: string;
 };
 
 export function readCanonicalWell(job: Record<string, unknown> | null): StoreResult<{ well: WellIdentity }> {
@@ -527,6 +533,13 @@ export function evaluateCreateIfAbsent(input: {
   if (!wellsEqual(existingWell.well, input.expected.well)) {
     const field = existingWell.well.wellName !== input.expected.well.wellName ? 'wellName' : 'ndicWellName';
     return fail('conflict', field);
+  }
+  // A retry may only acknowledge the exact child and explicit series selected
+  // by its original birth. Defaults can change later, so omitted series on a
+  // legacy replay retain the stored selection instead of re-resolving it.
+  for (const field of ['ticketSeriesId', 'invoiceSeriesId', 'splitGroupId', 'splitSequence', 'splitTotal', 'projectId'] as const) {
+    const wanted = input.expected[field];
+    if (wanted !== undefined && existing[field] !== wanted) return fail('conflict', field);
   }
   return { ok: true, result: 'already_exists' };
 }

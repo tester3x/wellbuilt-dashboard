@@ -9,6 +9,7 @@ import { dispatchBindingsEqual, loadVerifiedRevisionFromData, resolveCanonicalJo
   stampDispatchBinding } from './operational/dispatchPacketPin';
 import { REVISION_COLLECTION, revisionDocId } from './operational/jobPacketRevisionStore';
 import { hasGovernedTicketRevision } from './ticketCorrectionProof';
+import { pinnedQueuedProjectSeries } from './operational/numberSeriesSelection';
 
 type PromotionResult = { state: 'none' | 'waiting' | 'promoted' | 'review'; reason?: string; dispatchId?: string };
 /** Server-only collection. No producer exists yet: missing proof must hold. */
@@ -130,6 +131,17 @@ export async function promoteQueueAfterDispatch(afterDispatchId: string): Promis
     if (!verified.ok || !dispatchBindingsEqual(first.draft.packet, stampDispatchBinding(verified.envelope)))
       return review('packet_changed');
     const companySnap = await tx.get(fs.collection('companies').doc(companyId));
+    const companyData = companySnap.data() || {};
+    let series: { ticketSeriesId?: string; invoiceSeriesId?: string };
+    try { series = pinnedQueuedProjectSeries(project, companyData); }
+    catch { return review('queued_project_series_unpinned'); }
+    for (const [field, kind] of [['ticketSeriesId', 'ticket'], ['invoiceSeriesId', 'invoice']] as const) {
+      const seriesId = series[field];
+      if (!seriesId) continue;
+      const snap = await tx.get(fs.collection('numberSeries').doc(seriesId));
+      if (!snap.exists || snap.data()?.companyId !== companyId || snap.data()?.kind !== kind || snap.data()?.active !== true)
+        return review('queued_project_series_unavailable');
+    }
     const customTypes = Array.isArray(companySnap.data()?.customJobTypes) ? companySnap.data()?.customJobTypes : undefined;
     const kind = resolveCanonicalJobType(first.draft.jobTypeId, verified.envelope.jobTypes, customTypes);
     if (!kind.ok || (project.jobType === 'pw') !== (kind.jobTypeId === 'pw')) return review('job_type_changed');
@@ -144,6 +156,7 @@ export async function promoteQueueAfterDispatch(afterDispatchId: string): Promis
       ...(project.serviceType ? { serviceType: project.serviceType } : {}),
       ...(project.operatorName ? { operator: project.operatorName } : {}),
       projectId: first.jobId, status: 'pending', priority: 500, assignedBy: first.queuedByUid,
+      ...series,
     };
     const decided = evaluateStaffWriteDispatch({ op: 'create', job: null, record,
       callerCompanyId: companyId, isPlatformAdmin: false });

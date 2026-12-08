@@ -26,3 +26,25 @@ export function selectDispatchSeries(input: {
   if (typeof selected !== 'string' || !/^[a-f0-9]{64}$/.test(selected)) throw Error('series_default_missing');
   return selected;
 }
+
+/** Queue promotion is a new birth from an existing project. It cannot silently
+ * pick a changed company/customer default in place of the project's pinned ID. */
+export function pinnedQueuedProjectSeries(project: Record<string, unknown>, company: Record<string, unknown>):
+  { ticketSeriesId?: string; invoiceSeriesId?: string } {
+  const result: { ticketSeriesId?: string; invoiceSeriesId?: string } = {};
+  for (const [field, flag] of [
+    ['ticketSeriesId', 'managedTicketSeriesEnabled'],
+    ['invoiceSeriesId', 'managedInvoiceSeriesEnabled'],
+  ] as const) {
+    const pinned = project[field];
+    if (company[flag] !== true) {
+      if (pinned != null) throw Error(`${field}_not_enabled`);
+      continue;
+    }
+    if (typeof pinned !== 'string' || !/^[a-f0-9]{64}$/.test(pinned)) {
+      throw Error(`${field}_not_pinned`);
+    }
+    result[field] = pinned;
+  }
+  return result;
+}

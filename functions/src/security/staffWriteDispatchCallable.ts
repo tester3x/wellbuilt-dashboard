@@ -239,6 +239,12 @@ export const staffWriteDispatch = httpsV2.onCall(
           wellName,
           ndicWellName,
         },
+        ticketSeriesId: typeof fields.ticketSeriesId === 'string' ? fields.ticketSeriesId : undefined,
+        invoiceSeriesId: typeof fields.invoiceSeriesId === 'string' ? fields.invoiceSeriesId : undefined,
+        splitGroupId: typeof fields.splitGroupId === 'string' ? fields.splitGroupId : undefined,
+        splitSequence: typeof fields.splitSequence === 'number' ? fields.splitSequence : undefined,
+        splitTotal: typeof fields.splitTotal === 'number' ? fields.splitTotal : undefined,
+        projectId: typeof fields.projectId === 'string' ? fields.projectId : undefined,
       };
       const outcome = await fs.runTransaction(async (tx) => {
         const ref = fs.collection('dispatches').doc(id.dispatchId);
