@@ -3270,6 +3270,50 @@ function DispatchPageInner() {
     return '';
   }, [swSplitTicket, swSplitLoadCount, swSplitLoadPlans]);
 
+  async function updateProjectFromPanel(project: Project, id: string, data: Partial<Project>) {
+    if (!guardCreateDispatch()) return;
+    try {
+      const governedFields = ['name', 'notes', 'operatorName', 'projectedEndDate', 'requiredBarrels', 'plannedLoads', 'requestedDrivers'] as const;
+      const governedPatch = Object.fromEntries(Object.entries(data).filter(([key]) => governedFields.includes(key as typeof governedFields[number])));
+      const remaining = Object.fromEntries(Object.entries(data).filter(([key]) => !governedFields.includes(key as typeof governedFields[number])));
+      if (Object.keys(governedPatch).length) {
+        const latest = projects.find(row => row.id === id);
+        if (!latest) throw new Error('Project is no longer available. Refresh and retry.');
+        await httpsCallable(getFirebaseFunctions(), 'staffReviseProject')({
+          projectId: id, expectedRevision: latest.revision || 0,
+          operationId: crypto.randomUUID(), patch: governedPatch,
+        });
+      }
+      if (!Object.keys(remaining).length) return;
+      const next = { ...remaining };
+      if (data.dayDriverHashes || data.nightDriverHashes) {
+        const canonicalIds = (hashes: string[]) => hashes.map(hash => {
+          const driver = drivers.find(d => d.key === hash);
+          return driver?.driverId || hash;
+        });
+        next.dayDriverIds = canonicalIds(data.dayDriverHashes || project.dayDriverHashes || []);
+        next.nightDriverIds = canonicalIds(data.nightDriverHashes || project.nightDriverHashes || []);
+      }
+      await updateDoc(doc(getFirestoreDb(), 'projects', id), next as any);
+    } catch (err) {
+      console.error('Failed to update project:', err);
+      setMessage('Error: ' + (err instanceof Error ? err.message : 'could not update project'));
+      setTimeout(() => setMessage(''), 5000);
+    }
+  }
+
+  function renderProjectPanel(project: Project) {
+    return <ProjectDetailPanel project={project} projectDispatches={projectDispatches}
+      projectInvoices={projectInvoices} drivers={drivers} shiftDate={builderShiftDate}
+      onShiftDateChange={setBuilderShiftDate} onShiftChange={updateDriverShiftPlan}
+      shiftDot={driverShiftDot} readOnlyShifts={user?.role === 'demo_viewer'}
+      allDisposals={locationCatalog} cancelDispatch={cancelDispatch}
+      onStatusChange={updateProjectStatus}
+      onAddDriver={hash => addDriverToProjectToday(project.id!, hash)}
+      onUpdateProject={(id, data) => void updateProjectFromPanel(project, id, data)}
+      onDispatchLoad={(draft, workflow) => dispatchProjectLoad(project, draft, workflow)} />;
+  }
+
   // ─── Render Guards ─────────────────────────────────────────────────────────
 
   if (loading) {
@@ -3408,7 +3452,11 @@ function DispatchPageInner() {
             setMessage(`Added ${driver.legalName || driver.displayName} to ${source.wellName}. Dispatch ${created.dispatchId} was saved for the driver's job drawer.`);
           } : undefined}
           onCrewToggle={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' ? toggleBoardCrew : undefined}
-          onOpen={jobId => { setBoardCompleted(false); setBoardFocus(jobId); }}
+          onOpen={jobId => {
+            setBoardCompleted(false);
+            if (jobId.startsWith('project:')) setSelectedProject(projects.find(row => `project:${row.id}` === jobId) || null);
+            setBoardFocus(jobId);
+          }}
           onEdit={jobId => {
             const project = jobId.startsWith('project:') ? projects.find(row => `project:${row.id}` === jobId) : null;
             if (project) { openProjectEditor(project); setBoardFocus(null); setBoardMode('builder'); }
@@ -3430,10 +3478,11 @@ function DispatchPageInner() {
             || boardFocus === `project:${row.projectId}` || boardFocus === `service:${row.serviceGroupId}`
             || boardFocus === `split:${row.splitGroupId}` || boardFocus === `well:${row.wellName}`));
           return <div className="dispatch-board-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setBoardFocus(null); }}>
-            <section className="dispatch-board-drawer" role="dialog" aria-modal="true" aria-label="Job details">
+            <section className={`dispatch-board-drawer${project ? ' dispatch-board-project' : ''}`} role="dialog" aria-modal="true" aria-label="Job details">
               <header><div><p className="dispatch-eyebrow">LIVE DISPATCH / JOB DETAILS</p><h2>{job?.title || project?.name || well?.ndicName || well?.wellName || 'Job unavailable'}</h2></div><button type="button" onClick={() => setBoardFocus(null)} aria-label="Close job details">×</button></header>
               {job && <p>{job.subtitle || 'Ready for dispatch'} · {job.status || 'Available'}</p>}
               {project && <dl><dt>Operator</dt><dd>{project.operatorName || '—'}</dd><dt>Required</dt><dd>{project.requiredBarrels == null ? 'Not set' : `${project.requiredBarrels} BBL`}</dd><dt>Planned loads</dt><dd>{project.plannedLoads ?? 'Not set'}</dd><dt>Drivers requested</dt><dd>{project.requestedDrivers ?? 'Not set'}</dd><dt>Pickup wells</dt><dd>{project.wellNames?.join(', ') || 'Not set'}</dd><dt>Notes</dt><dd>{project.notes || '—'}</dd></dl>}
+              {project && selectedProject?.id === project.id && renderProjectPanel(project)}
               {well && <dl><dt>Route</dt><dd>{well.route || '—'}</dd><dt>Ready estimate</dt><dd>{formatTTP(well, asOfMs)}</dd><dt>Current level</dt><dd>{projectWellLevel(well, asOfMs).estDisplay || 'Unavailable'}</dd></dl>}
               {assignments.length > 0 && <><h3>Driver assignments</h3>{assignments.map(row => <article key={row.id} className="dispatch-board-assignment"><strong>{row.driverName || row.driverFirstName || 'Driver pending'}</strong><span>{row.status.replace(/_/g, ' ')}</span><p>{row.wellName}{row.disposal ? ` → ${row.disposal}` : ''} · {remainingDispatchLoads(row)} loads remaining</p>{(row.ticketSeriesId || row.invoiceSeriesId) && <small>Series: {row.ticketSeriesId || 'ticket default'} / {row.invoiceSeriesId || 'invoice default'}</small>}</article>)}</>}
               <div className="dispatch-board-drawer-actions">
@@ -4989,54 +5038,7 @@ function DispatchPageInner() {
                   />
                 )}
                 {rightPanelTab === 'projects' && selectedProject && (
-                  <ProjectDetailPanel
-                    project={selectedProject}
-                    projectDispatches={projectDispatches}
-                    projectInvoices={projectInvoices}
-                    drivers={drivers}
-                    shiftDate={builderShiftDate}
-                    onShiftDateChange={setBuilderShiftDate}
-                    onShiftChange={updateDriverShiftPlan}
-                    shiftDot={driverShiftDot}
-                    readOnlyShifts={user?.role === 'demo_viewer'}
-                    allDisposals={locationCatalog}
-                    cancelDispatch={cancelDispatch}
-                    onStatusChange={updateProjectStatus}
-                    onAddDriver={(hash) => addDriverToProjectToday(selectedProject.id!, hash)}
-                    onUpdateProject={async (id, data) => {
-                      if (!guardCreateDispatch()) return;
-                      try {
-                        const governedFields = ['name', 'notes', 'operatorName', 'projectedEndDate', 'requiredBarrels', 'plannedLoads', 'requestedDrivers'] as const;
-                        const governedPatch = Object.fromEntries(Object.entries(data).filter(([key]) => governedFields.includes(key as typeof governedFields[number])));
-                        const remaining = Object.fromEntries(Object.entries(data).filter(([key]) => !governedFields.includes(key as typeof governedFields[number])));
-                        if (Object.keys(governedPatch).length) {
-                          const latest = projects.find(row => row.id === id);
-                          if (!latest) throw new Error('Project is no longer available. Refresh and retry.');
-                          await httpsCallable(getFirebaseFunctions(), 'staffReviseProject')({
-                            projectId: id, expectedRevision: latest.revision || 0,
-                            operationId: crypto.randomUUID(), patch: governedPatch,
-                          });
-                        }
-                        if (!Object.keys(remaining).length) return;
-                        const firestore = getFirestoreDb();
-                        const next = { ...remaining };
-                        if (data.dayDriverHashes || data.nightDriverHashes) {
-                          const canonicalIds = (hashes: string[]) => hashes.map(hash => {
-                            const driver = drivers.find(d => d.key === hash);
-                            return driver?.driverId || hash;
-                          });
-                          next.dayDriverIds = canonicalIds(data.dayDriverHashes || selectedProject.dayDriverHashes || []);
-                          next.nightDriverIds = canonicalIds(data.nightDriverHashes || selectedProject.nightDriverHashes || []);
-                        }
-                        await updateDoc(doc(firestore, 'projects', id), next as any);
-                      } catch (err) {
-                        console.error('Failed to update project:', err);
-                        setMessage('Error: ' + (err instanceof Error ? err.message : 'could not update project'));
-                        setTimeout(() => setMessage(''), 5000);
-                      }
-                    }}
-                    onDispatchLoad={(draft, workflow) => dispatchProjectLoad(selectedProject, draft, workflow)}
-                  />
+                  renderProjectPanel(selectedProject)
                 )}
               </div>
             </DetachablePane>

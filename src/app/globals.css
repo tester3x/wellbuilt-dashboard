@@ -276,6 +276,7 @@ body {
 .dispatch-board-overlay {position:fixed;inset:0;z-index:100;background:#06101bd9;display:flex;justify-content:flex-end;padding:1rem;}
 .dispatch-board-drawer {width:min(100%,760px);height:100%;overflow-y:auto;border:1px solid #55728b;border-radius:.8rem;background:#152537;color:#e6eef7;padding:1.25rem;box-shadow:0 20px 70px #02070dcc;}
 .dispatch-board-drawer.dispatch-board-completed {width:min(100%,1100px);}
+.dispatch-board-drawer.dispatch-board-project {width:min(100%,1100px);}
 .dispatch-board-drawer>header {display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;border-bottom:1px solid #456075;padding-bottom:.8rem;margin-bottom:1rem;}
 .dispatch-board-drawer h2 {font-size:1.45rem;font-weight:750;}
 .dispatch-board-drawer h3 {font-size:1rem;font-weight:700;margin:1.3rem 0 .6rem;}
