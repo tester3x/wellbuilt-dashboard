@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { actualCompletedInvoiceBarrels, assignBoardCrew, boardStaffing, groupActiveBoardJobs, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, sortBoardDrivers, uniqueBoardJobs } from '../dispatchMakeover';
+import { actualCompletedInvoiceBarrels, assignBoardCrew, boardStaffing, dispatchMatchesBoardFocus, groupActiveBoardJobs, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, sortBoardDrivers, uniqueBoardJobs } from '../dispatchMakeover';
 
 test('requested driver count is a warning, never an assignment cap', () => {
   for (const [count, short] of [[0, true], [1, true], [2, false], [3, false]] as const) {
@@ -52,14 +52,42 @@ test('multi-driver project remains one job card with one crew and summed active 
   assert.equal(jobs[0].loads, 5);
 });
 
-test('three production-water dispatches to one well appear on one active job card', () => {
+test('same-well jobs remain separate unless a durable family ID links them', () => {
   const drivers = ['a', 'b', 'c'].map(key => ({ key, driverId: key, companyId: 'company', displayName: key }));
   const source = drivers.map(driver => ({ id: `dispatch-${driver.key}`, companyId: 'company', driverId: driver.key,
     wellName: 'Gunslinger', jobType: 'pw', status: 'pending', loadCount: 1 }));
   const jobs = groupActiveBoardJobs(projectActiveBoardDispatches(source, [], drivers));
-  assert.equal(jobs.length, 1);
-  assert.equal(jobs[0].id, 'well:Gunslinger');
-  assert.equal(jobs[0].crewMembers?.length, 3);
+  assert.equal(jobs.length, 3);
+  assert.deepEqual(jobs.map(job => job.id), ['dispatch:dispatch-a', 'dispatch:dispatch-b', 'dispatch:dispatch-c']);
+  assert(jobs.every(job => job.crewMembers?.length === 1));
+  const family = groupActiveBoardJobs(projectActiveBoardDispatches(source.map(row => ({ ...row, projectId: 'current-job' })),
+    [{ id: 'current-job', name: 'Current job' }], drivers));
+  assert.equal(family.length, 1);
+  assert.equal(family[0].crewMembers?.length, 3);
+});
+
+test('drawer identity admits exact dispatch or explicit family, never a well alias', () => {
+  const current = { id: 'dec7', wellName: 'Gabriel 7', projectId: 'job-dec7', status: 'in_progress' };
+  const older = { id: 'july', wellName: 'Gabriel 7', projectId: 'job-july', status: 'completed' };
+  const sameDay = { id: 'dec7-other', wellName: 'Gabriel 7', status: 'completed' };
+  const child = { id: 'child', wellName: 'Gabriel 7', projectId: 'job-dec7', status: 'pending' };
+  assert.deepEqual([current, older, sameDay, child].filter(row => dispatchMatchesBoardFocus(row, 'project:job-dec7')).map(row => row.id), ['dec7', 'child']);
+  assert.deepEqual([current, older, sameDay, child].filter(row => dispatchMatchesBoardFocus(row, 'dispatch:dec7')).map(row => row.id), ['dec7']);
+  assert.deepEqual([current, older, sameDay, child].filter(row => dispatchMatchesBoardFocus(row, 'well:Gabriel 7')), []);
+  assert.equal(dispatchMatchesBoardFocus({ ...current, id: undefined }, 'project:job-dec7'), false);
+  assert.equal(dispatchMatchesBoardFocus({ ...current, projectId: undefined }, 'project:job-dec7'), false);
+  assert.equal(dispatchMatchesBoardFocus({ ...current, serviceGroupId: 'crew' }, 'service:crew'), true);
+  assert.equal(dispatchMatchesBoardFocus({ ...current, splitGroupId: 'split' }, 'split:split'), true);
+});
+
+test('active card projection uses real stage, destination, update and load counters', () => {
+  const [card] = projectActiveBoardDispatches([{ id: 'dec7', wellName: 'Gabriel 7', status: 'in_progress',
+    jobType: 'pw', driverName: 'Mike', driverStage: 'en_route_dropoff', driverDest: 'Hydro Clear',
+    stageUpdatedAt: 123, loadsCompleted: 1, loadCount: 1 }], [], []);
+  assert.equal(card.stage, 'en route dropoff');
+  assert.equal(card.destination, 'Hydro Clear');
+  assert.equal(card.stageUpdatedAt, 123);
+  assert.deepEqual([card.loadsCompleted, card.loads, card.loadsAssigned], [1, 0, 1]);
 });
 
 test('Service Work crew and split legs count distinct drivers, not dispatch records', () => {

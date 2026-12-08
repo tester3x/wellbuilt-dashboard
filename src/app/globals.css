@@ -71,6 +71,15 @@ body {
 .dispatch-makeover-card .dispatch-staffing-short {color:#ffd18c;font-weight:700;}
 .dispatch-makeover-card.job-card {box-shadow:inset 3px 0 #edc14e;}
 .dispatch-makeover-card.active-card {box-shadow:inset 3px 0 #668ced;}
+.dispatch-active-facts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem .65rem;margin:.65rem 0;}
+.dispatch-active-facts div {display:flex;flex-direction:column;min-width:0;gap:.12rem;}
+.dispatch-active-facts b {font-size:.61rem;text-transform:uppercase;letter-spacing:.06em;color:#8fa9bd;}
+.dispatch-active-facts span {font-size:.75rem;color:#e7f2fa;overflow-wrap:anywhere;}
+.dispatch-makeover-card p.dispatch-active-update {font-size:.68rem;margin:.2rem 0;color:#aac0d1;}
+@media (max-width:700px) {.dispatch-active-facts {grid-template-columns:1fr 1fr;gap:.45rem;}}
+.dispatch-well-history {border-top:1px solid #526174;margin-top:1rem;padding-top:.7rem;}
+.dispatch-well-history summary {cursor:pointer;font-weight:700;color:#e7d1a5;}
+.dispatch-well-history article {padding:.35rem .1rem;border-bottom:1px solid #39485a;}
 .dispatch-makeover-card .card-top {display:flex;align-items:start;justify-content:space-between;gap:.5rem;}
 .dispatch-makeover-card .card-top strong {font-size:.86rem;overflow-wrap:anywhere;}
 .dispatch-makeover-card .card-top span {font-size:.65rem;color:#edcf83;text-transform:uppercase;white-space:nowrap;}

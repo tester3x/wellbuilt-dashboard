@@ -4,7 +4,7 @@ import { FreshWaterRate } from '@/components/FreshWaterRate';
 import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
 import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
 import { fillEmptyDraftField, parseJobRequest } from '@/lib/dispatchJobRequestParser';
-import { actualCompletedInvoiceBarrels, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, type BoardCrewMember, type BoardJob } from '@/lib/dispatchMakeover';
+import { actualCompletedInvoiceBarrels, dispatchMatchesBoardFocus, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, type BoardCrewMember, type BoardJob } from '@/lib/dispatchMakeover';
 
 import { useEffect, useState, useMemo, useCallback, useRef, Suspense, type ReactNode } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
@@ -1455,7 +1455,9 @@ function DispatchPageInner() {
     );
     const unsubDispatches = onSnapshot(dq, (snap) => {
       const jobs: DispatchJob[] = [];
-      snap.forEach((d) => jobs.push({ id: d.id, ...d.data() } as DispatchJob));
+      snap.forEach((d) => {
+        if (docBelongsToTenant(d.data().companyId, viewedCompanyId)) jobs.push({ id: d.id, ...d.data() } as DispatchJob);
+      });
       // Sort: active first, then by date
       jobs.sort((a, b) => {
         const aActive = ['in_progress', 'accepted', 'pending'].includes(a.status) ? 0 : 1;
@@ -1479,6 +1481,7 @@ function DispatchPageInner() {
       const inv: ProjectInvoice[] = [];
       snap.forEach((d) => {
         const data = d.data();
+        if (!docBelongsToTenant(data.companyId, viewedCompanyId)) return;
         inv.push({
           id: d.id,
           invoiceNumber: data.invoiceNumber,
@@ -1503,7 +1506,7 @@ function DispatchPageInner() {
       unsubDispatches();
       unsubInvoices();
     };
-  }, [detailProjectId]);
+  }, [detailProjectId, viewedCompanyId]);
 
   async function loadDriversData() {
     setDriversLoading(true);
@@ -3471,8 +3474,7 @@ function DispatchPageInner() {
             const project = jobId.startsWith('project:') ? projects.find(row => `project:${row.id}` === jobId) : null;
             if (project) { openProjectEditor(project); setBoardFocus(null); setBoardMode('builder'); }
             else {
-              const source = dispatches.find(row => row.id && (
-                jobId === `dispatch:${row.id}` || jobId === `service:${row.serviceGroupId}` || jobId === `well:${row.wellName}`));
+              const source = dispatches.find(row => dispatchMatchesBoardFocus(row, jobId));
               if (source?.jobType === 'service') openEditSwModal(source);
               else setBoardFocus(jobId);
             }
@@ -3484,9 +3486,7 @@ function DispatchPageInner() {
           const job = [...makeoverAvailable, ...makeoverActive].find(row => row.id === boardFocus || row.groupId === boardFocus);
           const project = boardFocus.startsWith('project:') ? projects.find(row => row.id === boardFocus.slice(8)) : null;
           const well = boardFocus.startsWith('well:') ? routeWells.find(row => row.wellName === boardFocus.slice(5)) : null;
-          const assignments = dispatches.filter(row => row.id && (boardFocus === `dispatch:${row.id}`
-            || boardFocus === `project:${row.projectId}` || boardFocus === `service:${row.serviceGroupId}`
-            || boardFocus === `split:${row.splitGroupId}` || boardFocus === `well:${row.wellName}`));
+          const assignments = dispatches.filter(row => dispatchMatchesBoardFocus(row, boardFocus));
           return <div className="dispatch-board-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setBoardFocus(null); }}>
             <section className={`dispatch-board-drawer${project ? ' dispatch-board-project' : ''}`} role="dialog" aria-modal="true" aria-label="Job details">
               <header><div><p className="dispatch-eyebrow">LIVE DISPATCH / JOB DETAILS</p><h2>{job?.title || project?.name || well?.ndicName || well?.wellName || 'Job unavailable'}</h2></div><button type="button" onClick={() => setBoardFocus(null)} aria-label="Close job details">×</button></header>
@@ -3537,6 +3537,23 @@ function DispatchPageInner() {
                   </div>}
                 </article>;
               })}</>}
+              {boardFocus.startsWith('dispatch:') && assignments[0]?.wellName && (() => {
+                const current = assignments[0];
+                const history = dispatches.filter(row => row.id && row.id !== current.id
+                  && row.wellName === current.wellName
+                  && !(current.projectId && row.projectId === current.projectId)
+                  && !(current.serviceGroupId && row.serviceGroupId === current.serviceGroupId)
+                  && !(current.splitGroupId && row.splitGroupId === current.splitGroupId)
+                  && docBelongsToTenant(row.companyId, viewedCompanyId)
+                  && ['completed', 'cancelled'].includes(row.status));
+                return <details className="dispatch-well-history"><summary>Well History — separate completed jobs ({history.length})</summary>
+                  <p>Earlier work at this well. These records are not part of the current job or its load counts.</p>
+                  {history.length ? history.sort((a, b) => (b.completedAt?.toMillis?.() || b.assignedAt?.toMillis?.() || 0) - (a.completedAt?.toMillis?.() || a.assignedAt?.toMillis?.() || 0)).map(row =>
+                    <article key={row.id}><strong>{formatDispatchTime(row.completedAt || row.assignedAt)}</strong> · {row.status} · {dispatchDriverDisplayName(row, drivers)}
+                      <span>{row.hauledTo || row.disposal || row.disposalName ? ` → ${row.hauledTo || row.disposal || row.disposalName}` : ''}</span>
+                    </article>) : <p>No separate completed jobs recorded for this well.</p>}
+                </details>;
+              })()}
               <div className="dispatch-board-drawer-actions">
                 {project && canCreateDispatch && <button type="button" onClick={() => { openProjectEditor(project); setBoardMode('builder'); setBoardFocus(null); }}>Edit job</button>}
                 {well && assignments.length === 0 && canCreateDispatch && <button type="button" onClick={() => { openAssignModal(well); handleBuilderTabChange('pw'); setWorkspaceTab('build'); setBoardMode('builder'); setBoardFocus(null); }}>Plan assignment</button>}

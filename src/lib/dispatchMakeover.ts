@@ -31,11 +31,13 @@ export function sortBoardDrivers<T extends BoardDriver>(rows: T[]): T[] {
 }
 
 export interface BoardCrewMember { dispatchId: string; driverKey?: string; name: string; removable: boolean; reason?: string;
-  removalRevision: number; removalState?: string }
+  removalRevision: number; removalState?: string; stage?: string; destination?: string; stageUpdatedAt?: unknown }
 export interface BoardJob { id: string; title: string; kind: 'service' | 'production' | 'project';
   subtitle?: string; status?: string; driver?: string; crew?: string[]; crewMembers?: BoardCrewMember[]; groupId?: string;
   loads?: number; priority?: number; assignable?: boolean; requiredBarrels?: number; estimatedLoads?: number;
-  hauledBarrels?: number; remainingBarrels?: number; needsDriver?: boolean; coverageUnknown?: boolean; requestedDrivers?: number; }
+  hauledBarrels?: number; remainingBarrels?: number; needsDriver?: boolean; coverageUnknown?: boolean; requestedDrivers?: number;
+  pickup?: string; dropoff?: string; stage?: string; destination?: string; stageUpdatedAt?: unknown;
+  loadsCompleted?: number; loadsAssigned?: number; stageKnown?: boolean; }
 
 export function uniqueBoardJobs<T extends BoardJob>(jobs: T[]): T[] {
   return [...new Map(jobs.map(job => [job.id, job])).values()];
@@ -55,6 +57,15 @@ export function groupActiveBoardJobs(jobs: BoardJob[]): BoardJob[] {
       requestedDrivers: job.requestedDrivers ?? existing.requestedDrivers,
       crewMembers: [...new Map(crewMembers.map(member => [member.dispatchId, member])).values()],
       loads: (existing.loads || 0) + (job.loads || 0),
+      loadsCompleted: (existing.loadsCompleted || 0) + (job.loadsCompleted || 0),
+      loadsAssigned: (existing.loadsAssigned || 0) + (job.loadsAssigned || 0),
+      // A crew can be at different stages. Never present one driver's stage
+      // or destination as the state of the whole job.
+      stage: existing.stage === job.stage ? existing.stage : 'Mixed crew stages',
+      pickup: existing.pickup === job.pickup ? existing.pickup : 'Multiple pickups — see crew',
+      dropoff: existing.dropoff === job.dropoff ? existing.dropoff : 'Multiple drop-offs — see crew',
+      destination: existing.destination === job.destination ? existing.destination : undefined,
+      stageUpdatedAt: undefined,
       status: existing.status === 'in progress' || job.status === 'in progress' ? 'in progress' : existing.status });
   }
   return [...groups.values()];
@@ -93,6 +104,8 @@ export interface BoardDispatchSource {
   builderOwnership?: { kind?: string }; driverCreateAssignedAt?: unknown;
   loadCount?: number; loadsCompleted?: number;
   bbls?: number; removalState?: string; removalRevision?: number;
+  driverStage?: string; driverDest?: string; stageUpdatedAt?: unknown; assignedAt?: unknown;
+  hauledTo?: string; disposalName?: string;
 }
 export interface BoardProjectSource { id?: string; name: string; requiredBarrels?: number; plannedLoads?: number; requestedDrivers?: number }
 export interface BoardProjectHaul { hauled: number; complete: boolean }
@@ -123,8 +136,7 @@ export function projectActiveBoardDispatches(
     return {
       id: `dispatch:${job.id}`,
       groupId: job.projectId ? `project:${job.projectId}` : job.serviceGroupId ? `service:${job.serviceGroupId}`
-        : job.splitGroupId ? `split:${job.splitGroupId}`
-        : job.jobType === 'pw' ? `well:${job.wellName}` : undefined,
+        : job.splitGroupId ? `split:${job.splitGroupId}` : undefined,
       title: project?.name || job.ndicWellName || job.wellName,
       kind: job.projectId ? 'project' : job.jobType === 'service' ? 'service' : 'production',
       subtitle: job.disposal ? `→ ${job.disposal}` : job.serviceType || job.operator || '',
@@ -135,7 +147,10 @@ export function projectActiveBoardDispatches(
         reason: driverCreated ? 'Driver-created job is owned by its builder' : job.splitGroupId ? 'Split-ticket crew changes require a separate contract'
           : !job.driverId ? 'Canonical driver identity is needed before crew removal' : undefined,
         removalRevision: Number.isSafeInteger(job.removalRevision) ? job.removalRevision! : 0,
-        removalState: job.removalState }],
+        removalState: job.removalState,
+        stage: job.driverStage ? job.driverStage.replace(/_/g, ' ') : job.status.replace(/_/g, ' '),
+        destination: job.driverDest,
+        stageUpdatedAt: job.stageUpdatedAt }],
       assignable: job.jobType === 'service' && !driverCreated && !job.splitGroupId
         && !!job.wellName?.trim() && !!job.disposal?.trim() && !!job.jobTypeId && !!job.packageId,
       requiredBarrels: project?.requiredBarrels, estimatedLoads: project?.plannedLoads,
@@ -144,8 +159,27 @@ export function projectActiveBoardDispatches(
       needsDriver: progress?.remaining != null && progress.remaining > 0 && (futureJobs.length === 0 || futurePlannedBarrels != null && futurePlannedBarrels < progress.remaining),
       coverageUnknown: !!project?.requiredBarrels && (!haul?.complete || futurePlannedBarrels == null),
       loads: remainingDispatchLoads(job),
+      loadsCompleted: job.loadsCompleted ?? 0,
+      loadsAssigned: job.loadCount || 1,
+      pickup: job.ndicWellName || job.wellName,
+      dropoff: job.hauledTo || job.disposal || job.disposalName,
+      stage: job.driverStage ? job.driverStage.replace(/_/g, ' ') : job.status.replace(/_/g, ' '),
+      stageKnown: !!job.driverStage,
+      destination: job.driverDest,
+      stageUpdatedAt: job.stageUpdatedAt,
     };
   });
+}
+
+/** Only a durable job/family ID may link dispatch records in Live Dispatch.
+ * A well name is a location, not a job identity, even on the same day. */
+export function dispatchMatchesBoardFocus(job: BoardDispatchSource, focus: string): boolean {
+  if (!job.id) return false;
+  if (focus.startsWith('dispatch:')) return job.id === focus.slice(9);
+  if (focus.startsWith('project:')) return !!job.projectId && job.projectId === focus.slice(8);
+  if (focus.startsWith('service:')) return !!job.serviceGroupId && job.serviceGroupId === focus.slice(8);
+  if (focus.startsWith('split:')) return !!job.splitGroupId && job.splitGroupId === focus.slice(6);
+  return false;
 }
 
 export function projectBarrelProgress(requiredBarrels: number | null | undefined, recordedBarrels: number[]) {

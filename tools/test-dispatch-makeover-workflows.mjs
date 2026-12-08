@@ -15,6 +15,11 @@ assert.match(detailDrawer, /LiveDispatchProjectDetails/);
 assert.doesNotMatch(detailDrawer, /renderProjectPanel\(project\)|<ProjectDetailPanel/);
 assert.match(detailDrawer, /well && assignments\.length === 0 && canCreateDispatch/,
   'an active production job must not offer a second assignment from its details');
+assert.match(detailDrawer, /dispatchMatchesBoardFocus\(row, boardFocus\)/,
+  'current details must join by exact dispatch or family identity');
+assert.doesNotMatch(detailDrawer, /boardFocus === `well:\$\{row\.wellName\}`/,
+  'a well name cannot join previous jobs into current details');
+assert.match(detailDrawer, /Well History — separate completed jobs/);
 
 const output = await build({ stdin: { contents: `
 import React, { useState } from 'react';
@@ -27,7 +32,9 @@ function Fixture() {
   ]);
   window.events ||= [];
   return <DispatchMakeoverBoard drivers={[{key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0}]}
-    available={available} active={[]} loading={false} canAssign={true} canCancel={true}
+    available={available} active={[{id:'dispatch:dec7',title:'Gabriel 7',kind:'production',status:'in progress',
+      pickup:'Gabriel 7',dropoff:'Hydro Clear',stage:'en route dropoff',destination:'Hydro Clear',
+      loadsCompleted:1,loads:0,loadsAssigned:1,crewMembers:[{dispatchId:'dec7',name:'Driver One',removable:false,removalRevision:0}]}]} loading={false} canAssign={true} canCancel={true}
     onAssign={async (...args) => window.events.push(['assign',...args])}
     onOpen={id => window.events.push(['open',id])}
     onCreate={() => window.events.push(['create'])}
@@ -36,16 +43,33 @@ function Fixture() {
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
 `, loader: 'tsx', resolveDir: process.cwd() }, bundle: true, write: false, jsx: 'automatic', alias: { '@': process.cwd() + '/src' } });
-const server = http.createServer((req, res) => { res.setHeader('Content-Type', req.url === '/bundle.js' ? 'text/javascript' : 'text/html'); res.end(req.url === '/bundle.js' ? output.outputFiles[0].text : '<div id="root"></div><script src="/bundle.js"></script>'); });
+const server = http.createServer((req, res) => {
+  res.setHeader('Content-Type', req.url === '/bundle.js' ? 'text/javascript' : req.url === '/styles.css' ? 'text/css' : 'text/html');
+  res.end(req.url === '/bundle.js' ? output.outputFiles[0].text : req.url === '/styles.css'
+    ? readFileSync('src/app/globals.css', 'utf8')
+    : '<link rel="stylesheet" href="/styles.css"><div id="root"></div><script src="/bundle.js"></script>');
+});
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  const activeCard = page.locator('.active-card').filter({hasText:'Gabriel 7'});
+  assert(await activeCard.getByText('Driver One').isVisible());
+  assert(await activeCard.getByText('en route dropoff · toward Hydro Clear').isVisible());
+  assert(await activeCard.getByText('1 completed · 0 remaining · 1 assigned').isVisible());
+  await activeCard.getByRole('button', { name: 'Open job' }).click();
+  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['open','dispatch:dec7']);
+  for (const width of [1280, 390, 344]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert(await activeCard.getByText('1 completed · 0 remaining · 1 assigned').isVisible());
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
+      `active board must not overflow at ${width}px`);
+  }
   await page.locator('.job-card').filter({ hasText: 'Saved project' }).getByRole('button', { name: 'Details' }).click();
   await page.getByRole('button', { name: 'Completed' }).click();
   await page.getByRole('button', { name: '+ Create job' }).click();
-  assert.deepEqual((await page.evaluate(() => window.events)).slice(0,3), [
+  assert.deepEqual((await page.evaluate(() => window.events)).slice(1,4), [
     ['open','project:p1'],['completed'],['create'],
   ]);
   assert.equal(await page.getByRole('button', { name: 'Cancel', exact: true }).count(), 1,
@@ -53,7 +77,7 @@ try {
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert(await page.getByRole('dialog', { name: 'Cancel Saved project?' }).isVisible());
   await page.getByRole('button', { name: 'Keep job' }).click();
-  assert.equal((await page.evaluate(() => window.events)).length, 3);
+  assert.equal((await page.evaluate(() => window.events)).length, 4);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('textbox', { name: 'Reason (optional)' }).fill('No longer needed');
   await page.evaluate(() => window.rejectCancel = true);
