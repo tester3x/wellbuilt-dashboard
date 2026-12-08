@@ -15,6 +15,7 @@ export interface AvailableWellFacts {
   availableLoads: number | null;
   pullableBarrels: number | null;
   tankCount: number | null;
+  nearFull: boolean;
   planningLoadBbls: number;
   route: string;
 }
@@ -65,6 +66,8 @@ export function availableWellFacts(well: WellResponse, asOfMs: number, planningL
     availableLoads: wholeLoads,
     pullableBarrels,
     tankCount: typeof well.tanks === 'number' && well.tanks > 0 ? well.tanks : null,
+    nearFull: typeof well.tankHeight === 'number' && well.tankHeight > 0
+      && usableLevel != null && usableLevel >= well.tankHeight * 0.9,
     planningLoadBbls,
     route: well.route || 'Route unavailable',
   };

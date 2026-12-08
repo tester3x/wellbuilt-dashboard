@@ -20,6 +20,7 @@ assert.match(detailDrawer, /dispatchMatchesBoardFocus\(row, boardFocus\)/,
 assert.doesNotMatch(detailDrawer, /boardFocus === `well:\$\{row\.wellName\}`/,
   'a well name cannot join previous jobs into current details');
 assert.match(detailDrawer, /Well History — separate completed jobs/);
+assert.match(detailDrawer, /Live well status suggestion · no saved job to cancel/);
 
 const output = await build({ stdin: { contents: `
 import React, { useState } from 'react';
@@ -56,7 +57,7 @@ function Fixture() {
 createRoot(document.getElementById('root')).render(<Fixture/>);
 `, loader: 'tsx', resolveDir: process.cwd() }, bundle: true, write: false, jsx: 'automatic', alias: { '@': process.cwd() + '/src' } });
 const server = http.createServer((req, res) => {
-  res.setHeader('Content-Type', req.url === '/bundle.js' ? 'text/javascript' : req.url === '/styles.css' ? 'text/css' : 'text/html');
+  res.setHeader('Content-Type', req.url === '/bundle.js' ? 'text/javascript; charset=utf-8' : req.url === '/styles.css' ? 'text/css; charset=utf-8' : 'text/html; charset=utf-8');
   res.end(req.url === '/bundle.js' ? output.outputFiles[0].text : req.url === '/styles.css'
     ? readFileSync('src/app/globals.css', 'utf8')
     : '<link rel="stylesheet" href="/styles.css"><div id="root"></div><script src="/bundle.js"></script>');
@@ -65,16 +66,27 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   const activeCard = page.locator('.active-card').filter({hasText:'Gabriel 7'});
   const availableWell = page.locator('.job-card').filter({hasText:'Gabriel 4'});
-  assert(await availableWell.getByText('Last measured after pull').isVisible());
+  const desktopHeight = (await availableWell.boundingBox())?.height || 0;
+  assert(desktopHeight < 250, `available work should be compact on desktop; measured ${desktopHeight}px`);
+  const identityBox = await availableWell.locator('.dispatch-available-identity').boundingBox();
+  const volumeBox = await availableWell.locator('.dispatch-available-summary').boundingBox();
+  assert(identityBox && volumeBox && volumeBox.x > identityBox.x + identityBox.width && Math.abs(volumeBox.y - identityBox.y) < 10,
+    'desktop well identity and estimated volume must occupy one horizontal row');
+  if (process.env.WB_COMPACT_SCREENSHOT_DIR) await availableWell.screenshot({path:`${process.env.WB_COMPACT_SCREENSHOT_DIR}/available-desktop.png`});
+  assert(await availableWell.getByText('Measured', { exact:true }).isVisible());
   assert(await availableWell.getByText("12'").isVisible());
   assert(await availableWell.getByText('Verify current level').isVisible());
-  assert(await availableWell.getByText('1 full load').isVisible());
+  assert(await availableWell.getByText('1 Load').isVisible());
+  assert(await availableWell.getByText('Pull at', { exact:false }).isVisible());
+  assert.equal(await availableWell.getByText('Live well status suggestion · no saved job to cancel').count(), 0);
   assert.equal(await page.locator('.job-card').filter({hasText:'Gabriel 5'}).count(), 0);
   await page.getByRole('button', { name: 'Partials' }).click();
-  assert(await page.locator('.job-card').filter({hasText:'Gabriel 5'}).getByText('100 pullable BBL', { exact:false }).isVisible());
+  assert(await page.locator('.job-card').filter({hasText:'Gabriel 5'}).getByText('100 BBL', { exact:true }).isVisible());
+  assert(await page.locator('.job-card').filter({hasText:'Gabriel 5'}).getByText('Current estimate unavailable', { exact:false }).isVisible());
   assert.equal(await page.locator('.job-card').filter({hasText:'Gabriel 4'}).count(), 0);
   await page.getByRole('button', { name: 'All', exact:true }).click();
   assert.equal(await page.locator('.job-card').filter({hasText:'Gabriel 4'}).count(), 1);
@@ -90,6 +102,8 @@ try {
   assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['open','dispatch:dec7']);
   for (const width of [1280, 390, 344]) {
     await page.setViewportSize({ width, height: 800 });
+    if (process.env.WB_COMPACT_SCREENSHOT_DIR && (width === 1280 || width === 390)) await page.screenshot({path:`${process.env.WB_COMPACT_SCREENSHOT_DIR}/board-${width}.png`, fullPage:true});
+    if (width === 390 && process.env.WB_COMPACT_SCREENSHOT_DIR) await availableWell.screenshot({path:`${process.env.WB_COMPACT_SCREENSHOT_DIR}/available-mobile.png`});
     assert(await activeCard.getByText('1 completed · 0 remaining · 1 assigned').isVisible());
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
       `active board must not overflow at ${width}px`);
@@ -111,7 +125,8 @@ try {
     'view-only role cannot cancel a saved job');
   await page.evaluate(() => window.setCancelPermission(true));
   await page.waitForFunction(() => !!document.querySelector('.dispatch-cancel-saved'));
-  assert(await page.getByText('Live well status suggestion · no saved job to cancel').first().isVisible());
+  assert.equal(await page.getByText('Live well status suggestion · no saved job to cancel').count(), 0,
+    'secondary explanation belongs in Details, not the compact card');
   await page.getByRole('button', { name: 'Cancel saved job', exact: true }).click();
   assert(await page.getByRole('dialog', { name: 'Cancel Saved project?' }).isVisible());
   await page.getByRole('button', { name: 'Keep job' }).click();

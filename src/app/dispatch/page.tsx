@@ -3544,6 +3544,7 @@ function DispatchPageInner() {
           const job = [...makeoverAvailable, ...makeoverActive].find(row => row.id === boardFocus || row.groupId === boardFocus);
           const project = boardFocus.startsWith('project:') ? projects.find(row => row.id === boardFocus.slice(8)) : null;
           const well = boardFocus.startsWith('well:') ? routeWells.find(row => row.wellName === boardFocus.slice(5)) : null;
+          const detailWellFacts = well && well.routeType !== 'freshwater' ? availableWellFacts(well, asOfMs, dispatchPlanningLoadBbls) : null;
           const assignments = dispatches.filter(row => dispatchMatchesBoardFocus(row, boardFocus)
             || (boardFocus.startsWith('haul:') && !!row.id && !!row.companyId && !!row.driverId
               && `haul:${row.companyId}:${row.driverId}:${verifiedHaulGroups[row.id] || ''}` === boardFocus));
@@ -3564,7 +3565,14 @@ function DispatchPageInner() {
                 onUpdateProject={(id, patch) => void updateProjectFromPanel(project, id, patch)}
                 onAddDriver={hash => void addDriverToProjectToday(project.id!, hash)}
                 onDispatchLoad={(draft, workflow) => dispatchProjectLoad(project, draft, workflow)} />}
-              {well && <dl><dt>Route</dt><dd>{well.route || '—'}</dd><dt>Ready estimate</dt><dd>{formatTTP(well, asOfMs)}</dd><dt>Current level</dt><dd>{projectWellLevel(well, asOfMs).estDisplay || 'Unavailable'}</dd></dl>}
+              {well && <dl><dt>Route</dt><dd>{well.route || '—'}</dd><dt>Ready estimate</dt><dd>{formatTTP(well, asOfMs)}</dd><dt>Current level</dt><dd>{projectWellLevel(well, asOfMs).estDisplay || 'Unavailable'}</dd>
+                {detailWellFacts && <><dt>Last measured after pull</dt><dd>{detailWellFacts.measuredLevel} · {detailWellFacts.measuredAge}{detailWellFacts.measuredAtMs ? ` · ${new Date(detailWellFacts.measuredAtMs).toLocaleString()}` : ''}{detailWellFacts.measurementStale ? ' · verify current level' : ''}</dd>
+                  <dt>Estimated current level</dt><dd>{detailWellFacts.estimatedLevel || 'Unavailable'}{detailWellFacts.estimatedAtMs ? ` · model as of ${new Date(detailWellFacts.estimatedAtMs).toLocaleString()}` : ' · no validated inflow projection'}</dd>
+                  <dt>Pull threshold</dt><dd>{detailWellFacts.readyThreshold}{detailWellFacts.readyAge ? ` · ready ${detailWellFacts.readyAge}` : ' · ready duration unavailable'}</dd>
+                  <dt>Pullable volume</dt><dd>{detailWellFacts.pullableBarrels == null ? 'Unknown' : `${Math.floor(detailWellFacts.pullableBarrels)} estimated BBL · ${detailWellFacts.availableLoads} full ${dispatchPlanningLoadBbls}-BBL planning loads`}</dd>
+                  <dt>Inflow / tank bank</dt><dd>{detailWellFacts.trend} · {detailWellFacts.tankCount == null ? 'tank count unavailable' : `${detailWellFacts.tankCount} configured tank${detailWellFacts.tankCount === 1 ? '' : 's'}`}</dd>
+                  <dt>Availability</dt><dd>Live well status suggestion · no saved job to cancel</dd></>}
+              </dl>}
               {assignments.length > 0 && <><h3>Driver assignments</h3>{assignments.map(row => {
                 const member = job?.crewMembers?.find(value => value.dispatchId === row.id);
                 const canChangeCrew = process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true'

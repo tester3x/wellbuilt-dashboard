@@ -63,3 +63,15 @@ test('partial load remains visible from recent measurement; stale unprojected da
   const missingBank = availableWellFacts(base('Unknown bank', { tanks: undefined, bblPerFoot: undefined }), now, 140);
   assert.equal(missingBank.pullableBarrels, null);
 });
+
+test('near-full accent requires a known tank height and usable level', () => {
+  const high = availableWellFacts(base('High', { tankHeight: 20, lastPullBottomLevel: "19'",
+    lastPullDateTimeUTC: '2026-12-08T11:00:00Z', flowRate: 'Unknown' }), now);
+  assert.equal(high.nearFull, true);
+  const noHeight = availableWellFacts(base('Unknown height', { tankHeight: undefined,
+    lastPullBottomLevel: "19'", lastPullDateTimeUTC: '2026-12-08T11:00:00Z', flowRate: 'Unknown' }), now);
+  assert.equal(noHeight.nearFull, false);
+  const stale = availableWellFacts(base('Stale high', { tankHeight: 20,
+    lastPullBottomLevel: "19'", flowRate: 'Unknown' }), now);
+  assert.equal(stale.nearFull, false);
+});
