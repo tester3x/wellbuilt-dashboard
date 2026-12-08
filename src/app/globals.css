@@ -171,6 +171,17 @@ body {
 @media (max-width: 620px) {.dispatch-makeover-title {align-items:start;flex-direction:column;}}
 
 /* Owner reference: compact driver roster beside substantial, two-row well cards. */
+.dispatch-icon {display:inline-block;width:1.15em;height:1.15em;vertical-align:-.16em;flex:none;}
+.dispatch-makeover-panel header h2 .dispatch-icon {width:1.55em;height:1.55em;color:#eef9fd;}
+.dispatch-well-icon .dispatch-icon {width:2.35rem;height:2.35rem;}
+.dispatch-available-identity small {display:flex;align-items:center;gap:.15rem;}
+.dispatch-available-identity small .dispatch-icon {width:.95em;height:.95em;color:#b5c6d0;}
+.dispatch-available-main-facts .tank-fact,.dispatch-available-reading b {display:inline-flex;align-items:center;gap:.25rem;}
+.dispatch-available-main-facts .tank-fact .dispatch-icon {font-size:1.25em;}
+.dispatch-available-reading .dispatch-icon {width:1.2em;height:1.2em;}
+.dispatch-available-reading span:nth-child(2) .dispatch-icon {color:#19dce9;}
+.dispatch-available-compact .card-actions button {display:inline-flex;align-items:center;justify-content:center;gap:.3rem;}
+.dispatch-available-compact .card-actions button .dispatch-icon {width:1.1em;height:1.1em;}
 .dispatch-makeover-columns {grid-template-columns:minmax(280px,37fr) minmax(600px,63fr);grid-template-rows:minmax(32rem,1fr) minmax(18rem,.68fr);gap:.8rem;}
 .dispatch-makeover-panel.drivers {grid-row:1;}
 .dispatch-makeover-panel.active {grid-column:1/-1;grid-row:2;}
@@ -224,6 +235,15 @@ body {
 @media (max-width:950px) {.dispatch-available-compact {grid-template-columns:minmax(120px,1fr) minmax(130px,1fr) minmax(90px,.7fr);}.dispatch-available-compact .card-actions {grid-column:3;grid-row:1/3;}.dispatch-available-main-facts {grid-column:1/3;grid-row:2;display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .65rem;}.dispatch-available-reading {grid-row:3;}}
 @media (max-width:760px) {.dispatch-makeover-columns {display:flex;flex-direction:column;}.dispatch-makeover-panel.drivers {max-height:18rem;}.dispatch-makeover-panel.available {overflow:visible;}.dispatch-available-compact {grid-template-columns:minmax(0,1fr) minmax(0,1fr);}.dispatch-available-identity {grid-column:1;}.dispatch-available-summary {grid-column:2;grid-row:1;}.dispatch-available-main-facts {grid-column:1/-1;grid-row:2;}.dispatch-available-reading {grid-column:1/-1;grid-row:3;}.dispatch-available-meta {grid-row:4;}.dispatch-available-compact .card-actions {grid-column:1/-1;grid-row:5;display:flex;justify-self:stretch;}.dispatch-available-compact .card-actions button {width:auto;flex:1;}}
 @media (max-width:480px) {.dispatch-available-reading {grid-template-columns:1fr;gap:.3rem;}.dispatch-available-reading span+span {border-left:0;padding-left:0;}.dispatch-available-identity strong {font-size:1rem;}.dispatch-well-icon {width:2.65rem;height:2.65rem;}.dispatch-available-summary strong {font-size:1.25rem;}}
+
+/* Full Dispatch board remains three columns; the references describe the cards. */
+.dispatch-makeover-columns {display:grid;grid-template-columns:minmax(205px,22fr) minmax(510px,46fr) minmax(315px,32fr);grid-template-rows:minmax(0,1fr);}
+.dispatch-makeover-panel.drivers {grid-column:1;grid-row:1;}
+.dispatch-makeover-panel.available {grid-column:2;grid-row:1;}
+.dispatch-makeover-panel.active {grid-column:3;grid-row:1;}
+@media (min-width:1181px) and (max-width:1400px) {.dispatch-available-compact {grid-template-columns:minmax(0,1fr) minmax(145px,.85fr) minmax(95px,.5fr);}.dispatch-available-main-facts {grid-column:1/-1;grid-row:2;display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .75rem;}.dispatch-available-compact .card-actions {grid-column:3;grid-row:1;}.dispatch-available-reading {grid-row:3;}}
+@media (max-width:1180px) {.dispatch-makeover-columns {grid-template-columns:minmax(220px,35fr) minmax(0,65fr);grid-template-rows:minmax(30rem,1fr) minmax(16rem,.65fr);}.dispatch-makeover-panel.active {grid-column:1/-1;grid-row:2;}.dispatch-available-compact {grid-template-columns:minmax(110px,1fr) minmax(125px,.95fr) minmax(85px,.7fr);}.dispatch-available-main-facts {grid-column:1/3;grid-row:2;display:flex;flex-wrap:wrap;gap:.3rem .6rem;}.dispatch-available-compact .card-actions {grid-column:3;grid-row:1/3;}.dispatch-available-reading {grid-row:3;}}
+@media (max-width:760px) {.dispatch-makeover-columns {display:flex;flex-direction:column;}.dispatch-available-compact {grid-template-columns:minmax(0,1fr) minmax(0,1fr);}.dispatch-available-main-facts {grid-column:1/-1;grid-row:2;}.dispatch-available-compact .card-actions {grid-column:1/-1;grid-row:5;}.dispatch-available-reading {grid-row:3;}}
 
 /* Viewport shell for Admin / Dispatch: 100vh fallback, 100dvh when supported.
    Header/subheader stay in the flex column; main (or inner panes) own scrolling. */

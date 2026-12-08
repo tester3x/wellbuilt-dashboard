@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type DragEvent } from 'react';
+import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
 import { assignBoardCrew, boardStaffing, groupActiveBoardJobs, sortBoardDrivers, uniqueBoardJobs, type BoardCrewMember, type BoardDriver, type BoardJob } from '@/lib/dispatchMakeover';
 
 interface Props {
@@ -49,6 +49,24 @@ function boardStageVisual(code?: string): { icon: string; label: string } {
     case 'pending': return { icon: '◷', label: 'Assigned · waiting' };
     default: return { icon: '—', label: 'Stage unavailable' };
   }
+}
+
+type DispatchIconName = 'truck' | 'pumpjack' | 'tanks' | 'level' | 'trend' | 'clock' | 'pin' | 'details' | 'assign';
+
+/** UI-native versions of the pictograms in the owner-approved Dispatch mockup. */
+function DispatchIcon({ name }: { name: DispatchIconName }) {
+  const paths: Record<DispatchIconName, ReactNode> = {
+    truck: <><rect x="3" y="18" width="28" height="16" rx="7" /><path d="M31 23h8l6 6v5H31M7 18v-4h21v4M17 23c-2 3-3 5 0 6 3-1 2-3 0-6Z" /><circle cx="12" cy="37" r="3" /><circle cx="37" cy="37" r="3" /></>,
+    pumpjack: <><path d="M3 41h42M11 41l7-18 18-3 7 21M9 17l24-9 5 12-24 8-5-11ZM24 11l-1-5 9-2 3 5M17 34h20M15 27l-3 14" /></>,
+    tanks: <><path d="M4 13c0-5 18-5 18 0v25c0 5-18 5-18 0V13Zm0 0c0 5 18 5 18 0m-18 25c0-5 18-5 18 0M26 18c0-4 18-4 18 0v20c0 4-18 4-18 0V18Zm0 0c0 4 18 4 18 0" /></>,
+    level: <><rect x="10" y="3" width="25" height="42" rx="2" /><path d="M10 12h10m-10 8h15m-15 8h10m-10 8h15" /></>,
+    trend: <><path d="m3 38 13-13 8 7 17-20M31 12h10v10" /></>,
+    clock: <><circle cx="24" cy="24" r="19" /><path d="M24 12v13l9 6" /></>,
+    pin: <><path d="M24 44s16-17 16-28a16 16 0 1 0-32 0c0 11 16 28 16 28Z" /><circle cx="24" cy="16" r="5" /></>,
+    details: <><path d="M10 3h19l9 9v32H10V3Zm19 0v10h9M17 21h14M17 28h14M17 35h10" /></>,
+    assign: <><path d="M4 22 44 5 32 43l-8-15-20-6Zm20 6L44 5" /></>,
+  };
+  return <svg className={`dispatch-icon dispatch-icon-${name}`} viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" focusable="false" aria-hidden="true">{paths[name]}</svg>;
 }
 
 export function DispatchMakeoverBoard({ drivers, available, active, loading, canAssign, canAddCrew, canManageCrew, canCancel, onCancel, onAssign, onAssignActive, onCrewToggle, onOpen, onEdit, onCreate, onCompleted, planningLoadBbls, canManagePlanningSize, onSavePlanningSize }: Props) {
@@ -151,7 +169,7 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
     <div className="dispatch-makeover-title"><div><p className="dispatch-eyebrow">OPERATIONS / LIVE DISPATCH</p><h1>Dispatch command board</h1><p>Drivers, available work, and current commitments in one view.</p></div>
       <div className="dispatch-makeover-actions"><button type="button" onClick={onCompleted}>Completed</button><button type="button" className="primary" onClick={onCreate} disabled={!canAssign}>+ Create job</button></div></div>
     <div className="dispatch-makeover-columns">
-      <section className="dispatch-makeover-panel drivers" aria-label="Drivers"><header><h2><span className="dispatch-header-icon" aria-hidden="true">▰</span> Drivers <small>({orderedDrivers.length})</small></h2><p className="dispatch-driver-selection-status" role="status"><span className={selectedDriverKeys.length ? 'selected-count' : ''}>{selectedDriverKeys.length ? selectedDriverKeys.length + ' Selected' : `${orderedDrivers.filter(row => row.eligible && row.onShift && !row.activeJobs).length} available`}</span>{selectedDriverKeys.length > 0 && <button type="button" aria-label="Clear driver selection" onClick={() => setSelectedDriverKeys([])}>× Clear</button>}</p></header>
+      <section className="dispatch-makeover-panel drivers" aria-label="Drivers"><header><h2><DispatchIcon name="truck" /> Drivers <small>({orderedDrivers.length})</small></h2><p className="dispatch-driver-selection-status" role="status"><span className={selectedDriverKeys.length ? 'selected-count' : ''}>{selectedDriverKeys.length ? selectedDriverKeys.length + ' Selected' : `${orderedDrivers.filter(row => row.eligible && row.onShift && !row.activeJobs).length} available`}</span>{selectedDriverKeys.length > 0 && <button type="button" aria-label="Clear driver selection" onClick={() => setSelectedDriverKeys([])}>× Clear</button>}</p></header>
         {loading ? <p role="status">Loading driver roster…</p> : orderedDrivers.map(driver => <article key={driver.key} data-driver-state={!driver.eligible || !driver.onShift ? 'off' : driver.activeJobs ? 'assigned' : 'ready'} draggable={(canAssign || canAddCrew) && driver.eligible && driver.onShift} onDragStart={event => beginDrag(event, 'driver', driver.key)} onDragEnd={endDrag} onDragOver={event => { if (dragged?.type === 'job') event.preventDefault(); }} onDrop={event => drop(event, 'driver', driver.key)} className={`dispatch-makeover-card driver-card${selectedDriverKeys.includes(driver.key) ? ' selected' : ''}`}>
           <button type="button" className="dispatch-driver-select" aria-pressed={selectedDriverKeys.includes(driver.key)} aria-label={`${selectedDriverKeys.includes(driver.key) ? 'Deselect' : 'Select'} ${driver.name}`} disabled={!(canAssign || canAddCrew) || !driver.eligible || !driver.onShift} onClick={() => toggleDriver(driver.key)}>
           <div className="card-top"><span className="dispatch-driver-check" aria-hidden="true">{selectedDriverKeys.includes(driver.key) ? '✓' : ''}</span><strong>{driver.name}</strong><span className={driver.eligible && driver.onShift && !driver.activeJobs ? 'good' : ''}>{!driver.eligible || !driver.onShift ? 'Off shift' : driver.activeJobs ? 'On job' : 'Available'}</span></div>
@@ -162,7 +180,7 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
           </button>
         </article>)}
       </section>
-      <section className="dispatch-makeover-panel available" aria-label="Available work"><header><h2><span className="dispatch-header-icon" aria-hidden="true">⚒</span> Available Work <small>({work.length})</small></h2><span>{workFilter === 'full' ? 'Full loads' : workFilter === 'partials' ? 'Partials' : 'All work'}</span></header>
+      <section className="dispatch-makeover-panel available" aria-label="Available work"><header><h2><DispatchIcon name="pumpjack" /> Available Work <small>({work.length})</small></h2><span>{workFilter === 'full' ? 'Full loads' : workFilter === 'partials' ? 'Partials' : 'All work'}</span></header>
         <div className="dispatch-available-toolbar" role="group" aria-label="Available work filters">
           {(['full', 'partials', 'all'] as const).map(value => <button key={value} type="button" aria-pressed={workFilter === value} onClick={() => setWorkFilter(value)}>{value === 'full' ? 'Full loads' : value === 'partials' ? 'Partials' : 'All'}</button>)}
           <label>Company planning load <input type="number" min={50} max={300} step={1} value={sizeDraft} disabled={!canManagePlanningSize || sizeSaving} onChange={event => setSizeDraft(Number(event.target.value))} /> BBL</label>
@@ -178,14 +196,14 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
             <span>{job.requestedDrivers != null ? `${job.requestedDrivers} drivers requested` : 'Crew target not set'}</span>
           </div>}
           {job.wellFacts ? <div className="dispatch-available-compact" data-urgency={job.wellFacts.measurementStale ? 'verify' : job.wellFacts.nearFull ? 'near-full' : job.wellFacts.availableLoads === 0 ? 'partial' : 'ready'}>
-            <div className="dispatch-available-identity"><span className="dispatch-well-icon" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><path d="M6 39h36M13 39l6-20 15-3 6 23M10 15l21-6 3 7-19 6zM25 9l1-4 6-1 2 5M20 27h15M19 33h18" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg></span><div><strong>{job.title}</strong><small>⌖ {job.wellFacts.route}</small></div></div>
+            <div className="dispatch-available-identity"><span className="dispatch-well-icon"><DispatchIcon name="pumpjack" /></span><div><strong>{job.title}</strong><small><DispatchIcon name="pin" /> {job.wellFacts.route}</small></div></div>
             <div className="dispatch-available-summary"><b>EST. AVAILABLE</b><strong>{job.wellFacts.availableLoads == null ? '—' : `${job.wellFacts.availableLoads} ${job.wellFacts.availableLoads === 1 ? 'Load' : 'Loads'}`}</strong><span>{job.wellFacts.pullableBarrels == null ? 'BBL unknown' : `${Math.floor(job.wellFacts.pullableBarrels)} BBL`}</span></div>
-            <div className="dispatch-available-main-facts"><span className="tank-fact">▥ {job.wellFacts.tankCount == null ? 'Tanks unknown' : `Tanks: ${job.wellFacts.tankCount}`}</span><span className="threshold-fact">Pull at: {job.wellFacts.readyThreshold}</span><span className="estimate-fact">Est. level: {job.wellFacts.estimatedLevel || 'unknown'}{job.wellFacts.measurementStale ? ' · verify' : ''}</span></div>
-            <div className="dispatch-available-reading"><span><b>▤ Level:</b> {job.wellFacts.measuredLevel} <small>({job.wellFacts.measuredAge})</small></span><span><b>↗</b> {job.wellFacts.trend}</span><span><b>◷</b> {job.wellFacts.readyAge ? `Ready ${job.wellFacts.readyAge}` : 'Ready time unknown'}</span></div>
+            <div className="dispatch-available-main-facts"><span className="tank-fact"><DispatchIcon name="tanks" /> {job.wellFacts.tankCount == null ? 'Tanks unknown' : `Tanks: ${job.wellFacts.tankCount}`}</span><span className="threshold-fact">Pull at: {job.wellFacts.readyThreshold}</span><span className="estimate-fact">Est. level: {job.wellFacts.estimatedLevel || 'unknown'}{job.wellFacts.measurementStale ? ' · verify' : ''}</span></div>
+            <div className="dispatch-available-reading"><span><b><DispatchIcon name="level" /> Level:</b> {job.wellFacts.measuredLevel} <small>({job.wellFacts.measuredAge})</small></span><span><b><DispatchIcon name="trend" /></b> {job.wellFacts.trend}</span><span><b><DispatchIcon name="clock" /></b> {job.wellFacts.readyAge ? `Ready ${job.wellFacts.readyAge}` : 'Ready time unknown'}</span></div>
             <div className="dispatch-available-meta">{job.wellFacts.estimatedAtMs ? `Estimate as of ${boardUpdateTime(job.wellFacts.estimatedAtMs)?.label || 'time unavailable'}` : 'Current estimate unavailable'}{job.wellFacts.measurementStale ? ` · Verify current level; last measured ${job.wellFacts.measuredAge}` : ''}</div>
-            <div className="card-actions"><button type="button" onClick={() => onOpen(job.id)}>Details</button>{job.assignable === false
+            <div className="card-actions"><button type="button" onClick={() => onOpen(job.id)}><DispatchIcon name="details" /> Details</button>{job.assignable === false
               ? <button type="button" onClick={() => onOpen(job.id)}>Plan crew</button>
-              : <button type="button" disabled={!canAssign || !orderedDrivers.some(row => row.eligible && row.onShift)} onClick={() => { const chosen = selectedDriverKeys.length ? selectedDriverKeys : orderedDrivers.filter(row => row.eligible && row.onShift && !row.activeJobs).slice(0, 1).map(row => row.key); select(job.id, chosen); }}>Assign</button>}</div>
+              : <button type="button" disabled={!canAssign || !orderedDrivers.some(row => row.eligible && row.onShift)} onClick={() => { const chosen = selectedDriverKeys.length ? selectedDriverKeys : orderedDrivers.filter(row => row.eligible && row.onShift && !row.activeJobs).slice(0, 1).map(row => row.key); select(job.id, chosen); }}><DispatchIcon name="assign" /> Assign</button>}</div>
           </div> : <p>{job.subtitle || 'Ready for dispatch'}</p>}
           {dropTarget === job.id && dragged?.type === 'driver' && <small className="dispatch-drop-hint">Drop {dragged.driverKeys?.length || 1} driver{(dragged.driverKeys?.length || 1) === 1 ? '' : 's'} to assign</small>}
           {!job.wellFacts && <div className="card-actions"><button type="button" onClick={() => onOpen(job.id)}>Details</button>{canCancel && onCancel && job.id.startsWith('project:') && <button type="button" className="dispatch-cancel-saved" onClick={() => { setCancelJobId(job.id); setCancelReason(''); setCancelError(''); }}>Cancel saved job</button>}{job.assignable === false

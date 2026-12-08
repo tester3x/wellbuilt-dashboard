@@ -70,6 +70,12 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   const activeCard = page.locator('.active-card').filter({hasText:'Gabriel 7'});
   const availableWell = page.locator('.job-card').filter({hasText:'Gabriel 4'});
+  const driverPanel = await page.getByRole('region', { name: 'Drivers' }).boundingBox();
+  const workPanel = await page.getByRole('region', { name: 'Available work' }).boundingBox();
+  const activePanel = await page.getByRole('region', { name: 'Active jobs' }).boundingBox();
+  assert(driverPanel && workPanel && activePanel && driverPanel.x < workPanel.x && workPanel.x < activePanel.x
+    && Math.abs(driverPanel.y - workPanel.y) < 5 && Math.abs(workPanel.y - activePanel.y) < 5,
+    'desktop Dispatch must keep Drivers, Available Work, and Active Jobs in three columns');
   const desktopHeight = (await availableWell.boundingBox())?.height || 0;
   assert(desktopHeight < 250, `available work should be compact on desktop; measured ${desktopHeight}px`);
   const identityBox = await availableWell.locator('.dispatch-available-identity').boundingBox();
