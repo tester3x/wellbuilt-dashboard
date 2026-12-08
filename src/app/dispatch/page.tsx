@@ -68,7 +68,8 @@ import { AddPullModal } from '@/components/AddPullModal';
 import { collection, addDoc, getDocs, getDoc, getDocFromServer, setDoc, query, where, orderBy, Timestamp, doc, updateDoc, onSnapshot, deleteDoc } from 'firebase/firestore';
 import { loadDisposals, searchDisposals, type NdicWell, loadOperators, searchOperators, type NdicOperator, loadWellsForOperator } from '@/lib/firestoreWells';
 import { loadCompanyById } from '@/lib/companySettings';
-import { listNumberSeries, type NumberSeriesRow } from '@/lib/numberSeries';
+import { listNumberSeries, MANAGED_SERIES_SERVICE_ENABLED, type CustomerSeriesDefault, type NumberSeriesRow } from '@/lib/numberSeries';
+import { builderSeriesOverrides, presentedSeries, seriesExample } from '@/lib/numberSeriesPresentation';
 import { trackJobTypeUsage } from '@/lib/jobTypeUsage';
 import { dismissDispatch as _dismissDispatch } from '@/lib/dismissDispatch';
 import { dispatchRemovalRequiresCancellation } from '@/lib/dismissDispatchCore';
@@ -427,16 +428,13 @@ function DispatchPageInner() {
     coordinator.finalizeAction(actionId);
   };
 
-  const staffCreateDispatch = (record: Record<string, unknown>, options?: ExecuteUnitOptions) => {
+  const staffCreateDispatch = (record: Record<string, unknown>, options?: ExecuteUnitOptions, useBuilderSeries = true) => {
     ensureCanCreateDispatch();
     // For platform admins, resolve the target from the selected roster driver.
     // The callable independently validates company, driver, well and packet.
     const target = dispatchCreateTargetForAssignment(isPlatformAdmin(user), record, drivers);
-    const newBuilderJob = options?.actionScope === 'assign-modal' || options?.actionScope === 'multi-assign-modal' || options?.actionScope === 'project-load';
-    const selectedSeries = newBuilderJob ? {
-      ...(ticketSeriesOverride ? {ticketSeriesId: ticketSeriesOverride} : {}),
-      ...(invoiceSeriesOverride ? {invoiceSeriesId: invoiceSeriesOverride} : {}),
-    } : {};
+    const selectedSeries = builderSeriesOverrides({actionScope: options?.actionScope, useBuilderSeries,
+      ticketId: ticketSeriesOverride, invoiceId: invoiceSeriesOverride});
     return _staffCreateDispatch({ ...record, ...selectedSeries, ...target }, {
       ...options,
       coordinator,
@@ -574,13 +572,21 @@ function DispatchPageInner() {
   const [assignedBuilderOperators, setAssignedBuilderOperators] = useState<string[]>([]);
   const [builderOperator, setBuilderOperator] = useState('');
   const [managedSeries, setManagedSeries] = useState<NumberSeriesRow[]>([]);
+  const [seriesDefaults, setSeriesDefaults] = useState<{ticket: string | null; invoice: string | null}>({ticket: null, invoice: null});
+  const [seriesCustomerDefaults, setSeriesCustomerDefaults] = useState<Record<string, CustomerSeriesDefault>>({});
   const [ticketSeriesOverride, setTicketSeriesOverride] = useState('');
   const [invoiceSeriesOverride, setInvoiceSeriesOverride] = useState('');
   useEffect(() => {
     let mounted = true;
-    setManagedSeries([]); setTicketSeriesOverride(''); setInvoiceSeriesOverride('');
-    if (!viewedCompanyId || isPlatformAdmin(user)) return () => { mounted = false; };
-    void listNumberSeries().then(result => { if (mounted && result.migrationReady) setManagedSeries(result.series.filter(row => row.active && row.companyId === viewedCompanyId)); })
+    setManagedSeries([]); setSeriesDefaults({ticket: null, invoice: null}); setSeriesCustomerDefaults({});
+    setTicketSeriesOverride(''); setInvoiceSeriesOverride('');
+    if (!MANAGED_SERIES_SERVICE_ENABLED || !viewedCompanyId || isPlatformAdmin(user)) return () => { mounted = false; };
+    void listNumberSeries().then(result => {
+      if (!mounted || result.companyId !== viewedCompanyId || !result.migrationReady) return;
+      setManagedSeries(result.series.filter(row => row.active && row.companyId === viewedCompanyId));
+      setSeriesDefaults({ticket: result.ticketDefaultSeriesId, invoice: result.invoiceDefaultSeriesId});
+      setSeriesCustomerDefaults(result.customerDefaults || {});
+    })
       .catch(() => { if (mounted) setManagedSeries([]); });
     return () => { mounted = false; };
   }, [viewedCompanyId, user]);
@@ -1792,6 +1798,7 @@ function DispatchPageInner() {
   }
 
   function cancelPWDispatch() {
+    setTicketSeriesOverride(''); setInvoiceSeriesOverride('');
     cancelScopedCreation('assign-modal');
     cancelScopedCreation('multi-assign-modal');
     setSelectedWells(new Map());
@@ -2004,7 +2011,7 @@ function DispatchPageInner() {
           actionId,
           actionScope: 'assign-modal',
           unitId: `${target.wellName}::${driver.key}`,
-        });
+        }, !quick);
         // The callable has confirmed a durable dispatch ID. Reflect that exact
         // commitment immediately; the live subscription will reconcile it.
         if (quick) setDispatches(previous => previous.some(row => row.id === created.dispatchId)
@@ -2015,6 +2022,7 @@ function DispatchPageInner() {
       trackJobTypeUsage('Production Water', compId, 'water-hauling');
 
       setMessage(`Dispatched ${target.wellName} to ${driver.legalName || driver.displayName}`);
+      if (!quick) { setTicketSeriesOverride(''); setInvoiceSeriesOverride(''); }
       setAssignTarget(null);
       setAssignDriverHash('');
       setAssignNotes('');
@@ -2196,6 +2204,7 @@ function DispatchPageInner() {
           }
 
           const names = selectedDrivers.map(d => d.legalName || d.displayName).join(', ');
+          setTicketSeriesOverride(''); setInvoiceSeriesOverride('');
           setMessage(`Service work dispatched to ${names}`);
           setSwError(null);
           setSwWellName('');
@@ -2917,6 +2926,7 @@ function DispatchPageInner() {
       });
 
       await Promise.all(promises);
+      setTicketSeriesOverride(''); setInvoiceSeriesOverride('');
       setMessage(`Dispatched ${totalSelectedLoads} load${totalSelectedLoads !== 1 ? 's' : ''} across ${selectedWells.size} well${selectedWells.size !== 1 ? 's' : ''} to ${driver.legalName || driver.displayName}`);
 
       // Reset — clear selections + DPW form
@@ -3483,11 +3493,26 @@ function DispatchPageInner() {
                 <div className="mb-3 grid grid-cols-2 gap-2">
                   {(['ticket', 'invoice'] as const).map(bookKind => <label key={bookKind} className="text-xs text-gray-400">
                     {bookKind === 'ticket' ? 'White ticket series' : 'Gold invoice series'}
+                    {(() => {
+                      const mixedWells = builderTab === 'pw' && selectedWells.size > 1 && !builderOperator;
+                      const previewOperator = builderTab === 'pw' && assignTarget
+                        ? operatorForBuilderWell(assignTarget.wellName, allOperatorWells, assignTarget.ndicName) || builderOperator
+                        : builderOperator;
+                      const selected = presentedSeries({companyId: viewedCompanyId || '', kind: bookKind, operator: previewOperator,
+                        overrideId: bookKind === 'ticket' ? ticketSeriesOverride : invoiceSeriesOverride,
+                        companyDefaultId: seriesDefaults[bookKind], customerDefaults: seriesCustomerDefaults,
+                        rows: managedSeries});
+                      return <span className="block text-[11px] text-gray-500">
+                        {mixedWells && selected.source !== 'job' ? 'Each well inherits its customer or company default' :
+                          selected.row ? `${selected.source} · ${seriesExample(selected.row)}` :
+                          selected.selectedId ? 'Selected series unavailable' : 'No default series'}
+                      </span>;
+                    })()}
                     <select value={bookKind === 'ticket' ? ticketSeriesOverride : invoiceSeriesOverride}
                       onChange={e => bookKind === 'ticket' ? setTicketSeriesOverride(e.target.value) : setInvoiceSeriesOverride(e.target.value)}
                       className="block w-full bg-gray-900 border border-gray-700 rounded text-white p-1.5">
                       <option value="">Use customer / company default</option>
-                      {managedSeries.filter(row => row.kind === bookKind).map(row => <option value={row.id} key={row.id}>{row.prefix || '(no prefix)'}</option>)}
+                      {managedSeries.filter(row => row.kind === bookKind).map(row => <option value={row.id} key={row.id}>{seriesExample(row)}</option>)}
                     </select>
                   </label>)}
                 </div>

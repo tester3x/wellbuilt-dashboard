@@ -39,6 +39,10 @@ const KNOWN_BLOCKED_MISSING: Record<string, string> = {
   staffBackfillDieselPrices: 'BLOCKED: deploy a governed diesel-backfill callable (only triggerDieselFetch/weeklyDieselPriceFetch exist).',
   staffRetireLegacyDriverLogin: 'BLOCKED: driver-identity lane (Laptop ChatGPT) — deploy retire-legacy-login callable.',
   staffHydrateCanonicalIdentity: 'BLOCKED: driver-identity lane (Laptop ChatGPT) — deploy hydrate-canonical-identity callable.',
+  listNumberSeries: 'BLOCKED: WB-T managed numbering callable is absent from the live Functions inventory; do not enable Dashboard series controls yet.',
+  setNumberSeriesCustomerDefault: 'BLOCKED: WB-T managed numbering callable is absent from the live Functions inventory; customer defaults cannot be saved yet.',
+  setNumberSeriesDefault: 'BLOCKED: WB-T managed numbering callable is absent from the live Functions inventory; company defaults cannot be saved yet.',
+  manageNumberSeries: 'BLOCKED: WB-T managed numbering callable is absent from the live Functions inventory; no new series can be opened yet.',
 };
 
 /** Callable names reached via a constant/adapter, not a string literal in the httpsCallable call. */
