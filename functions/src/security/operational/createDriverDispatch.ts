@@ -33,6 +33,7 @@ export const DRIVER_DISPATCH_CREATE_ALLOWLIST = Object.freeze([
   'notes',
   'projectId',
   'splitGroupId',
+  'haulGroupId',
   'splitSequence',
   'splitTotal',
   'bbls',
@@ -54,6 +55,8 @@ export function driverMayJoinProject(project: Record<string, unknown> | null, ca
 }
 
 export function pickDriverCreateFields(record: Record<string, unknown>): StoreResult<{ fields: Record<string, unknown> }> {
+  if (record.haulGroupId !== undefined && (typeof record.haulGroupId !== 'string'
+      || !/^[A-Za-z0-9_-]{1,120}$/.test(record.haulGroupId))) return fail('invalid_haul_group');
   if (record.waterTemperature !== undefined && record.waterTemperature !== 'hot' && record.waterTemperature !== 'cold') return fail('invalid_water_temperature');
   for (const key of ['ticketSeriesId', 'invoiceSeriesId']) {
     if (record[key] !== undefined && (typeof record[key] !== 'string' || !/^[a-f0-9]{64}$/.test(record[key] as string)))
@@ -114,6 +117,9 @@ export function evaluateDriverDispatchBirth(input: {
     : picked.fields.jobType;
   const jobType = resolveCanonicalJobType(requestedJobType, input.envelope.jobTypes, input.companyCustomJobTypes);
   if (!jobType.ok) return jobType;
+  if (picked.fields.haulGroupId !== undefined && (!jobType.capabilities?.includes('multiHaul')
+      || !input.envelope.capabilities.some(grant => grant.capabilityId === 'multiHaul')))
+    return fail('multi_haul_not_authorized');
   // Preserve the governed job label (and the one hourly PW service variant)
   // without letting a caller invent an unrelated billing subtype.
   if (picked.fields.serviceType !== undefined) {
@@ -142,6 +148,8 @@ export function evaluateDriverDispatchBirth(input: {
   };
   const replay = evaluateCreateIfAbsent({ existing: input.existing, expected: identity });
   if (!replay.ok) return replay;
+  if (replay.result === 'already_exists' && input.existing?.haulGroupId !== picked.fields.haulGroupId)
+    return fail('haul_replay_mismatch');
   if (replay.result === 'already_exists') return { ok: true, result: 'already_exists', identity };
   return {
     ok: true,

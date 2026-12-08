@@ -8,6 +8,7 @@ import { checkWell, loadAuthorizedWellCatalog, loadVerifiedRevision } from './op
 import { authorizeSplitDeliveryStop } from './operational/splitStopAuthorization';
 import { approvedSplitDestination } from './operational/splitStopCatalog';
 import { reserveDriverCommitment } from './operational/driverCommitment';
+import { authorizeMultiHaulJoin } from './operational/multiHaulJoin';
 
 function throwFail(decided: { ok: false; reason: string; field?: string }): never {
   const msg = decided.field ? `${decided.reason}:${decided.field}` : decided.reason;
@@ -105,11 +106,30 @@ export const createDriverDispatchIfAbsent = httpsV2.onCall(
         });
         if (!delivery.ok) throwFail(delivery);
       }
+      let haulAnchorId: string | undefined;
+      const haulGroupId = typeof record.haulGroupId === 'string' ? record.haulGroupId.trim() : '';
+      if (haulGroupId) {
+        const invoiceSnap = await tx.get(fs.collection('invoices').doc(haulGroupId));
+        const invoice = invoiceSnap.exists ? invoiceSnap.data() as Record<string, unknown> : null;
+        const anchorId = typeof invoice?.dispatchId === 'string' && /^[A-Za-z0-9_-]{1,120}$/.test(invoice.dispatchId)
+          ? invoice.dispatchId : '';
+        const anchorSnap = anchorId ? await tx.get(fs.collection('dispatches').doc(anchorId)) : null;
+        const birthSnap = anchorId ? await tx.get(fs.collection('driver_dispatch_births').doc(anchorId)) : null;
+        const joined = authorizeMultiHaulJoin({ groupId: haulGroupId, dispatchId, record,
+          caller: { companyId: driver.companyId as string, driverId: driver.driverId },
+          jobTypeId: decided.identity!.jobTypeId, binding: decided.identity!.binding, envelope: revision.envelope,
+          anchorInvoice: invoice, anchorDispatch: anchorSnap?.exists ? anchorSnap.data()! : null,
+          anchorBirth: birthSnap?.exists ? birthSnap.data()! : null });
+        if (!joined.ok) throwFail(joined);
+        haulAnchorId = joined.anchorDispatchId;
+      }
       const conflict = await reserveDriverCommitment(tx, fs, {
         companyId: driver.companyId as string, driverId: driver.driverId,
         dispatchId,
         source: 'driver',
         splitGroupId: typeof record.splitGroupId === 'string' ? record.splitGroupId : undefined,
+        verifiedHaulGroupId: haulGroupId || undefined,
+        verifiedHaulAnchorId: haulAnchorId,
       });
       if (conflict) throw new httpsV2.HttpsError('failed-precondition', 'driver_commitment_conflict');
       tx.create(ref, {
