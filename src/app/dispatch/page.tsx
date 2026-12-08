@@ -3634,14 +3634,14 @@ function DispatchPageInner() {
             }`}>
               <div className="dispatch-assignment-heading"><h2>{editingProject && builderTab === 'projects' ? 'Edit job' : 'New assignment'}</h2><button type="button" aria-pressed={expandedBuilder||builderTab==='sw'&&swSplitTicket||builderTab==='water'||builderTab==='projects'} disabled={builderTab==='sw'&&swSplitTicket||builderTab==='water'||builderTab==='projects'} onClick={()=>setExpandedBuilder(!expandedBuilder)}>{builderTab==='sw'&&swSplitTicket?'Expanded for splits':builderTab==='water'||builderTab==='projects'?'Expanded editor':expandedBuilder?'Compact editor':'Expand editor'}</button></div>
               {/* Builder tab bar + Add Pull */}
-              <div className="flex flex-wrap items-center gap-1 mb-3 border-b border-gray-700 pb-2">
+              <div className="dispatch-builder-tabs flex flex-wrap items-center gap-1 mb-3 border-b border-gray-700 pb-2">
                 {([
                   { key: 'pw' as const, label: 'Production water', active: 'bg-blue-600/30 text-blue-400' },
                   { key: 'sw' as const, label: 'Service work', active: 'bg-purple-600/30 text-purple-400' },
                   { key: 'water' as const, label: 'Water Orders', active: 'bg-cyan-600/30 text-cyan-400' },
                   { key: 'projects' as const, label: 'Projects', active: 'bg-emerald-600/30 text-emerald-400' },
                 ] as const).map(tab => (
-                  <button key={tab.key} onClick={() => { if (demoTourRunning.current) stopDemoDispatchTour(); if (tab.key !== 'projects') setEditingProject(null); handleBuilderTabChange(tab.key); }}
+                  <button key={tab.key} type="button" aria-pressed={builderTab === tab.key} onClick={() => { if (demoTourRunning.current) stopDemoDispatchTour(); if (tab.key !== 'projects') setEditingProject(null); handleBuilderTabChange(tab.key); }}
                     className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
                       builderTab === tab.key
                         ? tab.active
@@ -4416,9 +4416,9 @@ function DispatchPageInner() {
 
               {/* ── Projects Tab ── */}
               {builderTab === 'projects' && (
-                <div className="flex flex-col">
+                <div className="dispatch-project-editor flex flex-col">
                   {editingProject && <p role="status" className="mb-2 text-xs text-amber-200">Editing the existing job. Crew, starting location and service type are managed in their existing workflows. Saving these fields creates one revision and notifies assigned drivers.</p>}
-                  {!editingProject && <section className="mb-3 rounded border border-cyan-700/60 bg-cyan-950/20 p-3" aria-label="Paste job request">
+                  {!editingProject && <section className="dispatch-project-request mb-3 rounded border border-cyan-700/60 bg-cyan-950/20 p-3" aria-label="Paste job request">
                     <label htmlFor="paste-job-request" className="block text-sm font-semibold text-cyan-100">Paste job request</label>
                     <p className="mt-1 text-xs text-gray-300">Paste a company message here. Suggestions stay on this device until you review and manually create the job.</p>
                     <textarea id="paste-job-request" value={pastedJobRequest} onChange={event => setPastedJobRequest(event.target.value)}
@@ -4434,8 +4434,9 @@ function DispatchPageInner() {
                       <div className="mt-2 flex gap-2"><button type="button" onClick={applyJobRequestSuggestions} className="rounded bg-cyan-700 px-3 py-1 text-white">Apply to empty fields</button><button type="button" onClick={() => setPastedJobRequest('')} className="rounded border border-gray-500 px-3 py-1">Clear pasted text</button></div>
                     </div>}
                   </section>}
-                  <div className="flex flex-col gap-4">
-                  <div className="space-y-2">
+                  <div className="dispatch-project-layout flex flex-col gap-4">
+                  <section className="dispatch-project-section space-y-2" aria-label="Job essentials">
+                    <div className="dispatch-project-section-head"><span>01 / Job</span><h3>Job essentials</h3><p>Set the customer, work type, pickup and target.</p></div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="flex-1">
                         <label className="block text-xs text-gray-400 mb-1">Project Name</label>
@@ -4531,10 +4532,11 @@ function DispatchPageInner() {
                       </label>
                     </div>
                     <p className="mt-2 text-xs text-gray-400">Barrels are the job target. Estimated loads help planning and do not complete the project; recorded hauled barrels and tickets determine progress.</p>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  </section>
+                  <div className="dispatch-project-lower grid grid-cols-1 md:grid-cols-2 gap-4">
                   {!editingProject &&
-                  <div className="flex flex-col min-h-0">
+                  <section className="dispatch-project-section flex flex-col min-h-0" aria-label="Crew and drop-offs">
+                    <div className="dispatch-project-section-head"><span>02 / Crew</span><h3>Crew and drop-offs</h3><p>Assign drivers and their destinations.</p></div>
                     <div>
                       <DispatchDriverPicker title="Project drivers" drivers={drivers} selection="multiple"
                         selectedKeys={newProjectDriverHashes}
@@ -4577,17 +4579,18 @@ function DispatchPageInner() {
                         </div>
                       </div>
                     )}
-                  </div>}
-                  <div className="flex flex-col min-h-[320px]">
+                  </section>}
+                  <section className="dispatch-project-section flex flex-col min-h-[320px]" aria-label="Job instructions">
+                    <div className="dispatch-project-section-head"><span>03 / Instructions</span><h3>Job instructions</h3><p>Include the details drivers need in the field.</p></div>
                     <label className="block text-xs text-gray-400 mb-1">Job Description & Instructions</label>
                     <textarea value={newProjectNotes} onChange={(e) => setNewProjectNotes(e.target.value)}
                       placeholder={"Be on location loaded at 7:00am\n\nEmpty truck to Pad 379. Suck up rain water by the Recycle pump. Haul to SWD.\n\nYou will meet the roustabout crew around 1:30-2:00pm to clear the Recycle line at Pad 379.\n\nOnce finished follow the crew to Atlas Pad."}
                       className="w-full flex-1 min-h-[300px] px-3 py-2 bg-gray-900 border border-gray-700 rounded text-white text-sm placeholder-gray-500 focus:outline-none focus:border-emerald-500 resize-y" />
-                  </div>
+                  </section>
                   </div>
                   </div>
                 {/* Bottom Action Row: Clear + Create Project */}
-                <div className="dispatch-builder-actions flex gap-2 mt-2 flex-shrink-0">
+                <div className="dispatch-builder-actions dispatch-project-actions flex gap-2 mt-2 flex-shrink-0">
                   <button
                     type="button"
                     onClick={cancelProject}

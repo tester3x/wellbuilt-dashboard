@@ -353,6 +353,30 @@ body {
 .dispatch-assignment-heading button {font-size:.75rem;color:#67e8f9;border:1px solid #334155;padding:.3rem .5rem;border-radius:.3rem;}
 .dispatch-builder-actions {position:sticky;bottom:0;z-index:20;background:#1f2937;padding:.8rem 0 .4rem;border-top:1px solid #475569;}
 .dispatch-builder-actions button:last-child:not(:disabled) {background:#eab308;color:#111827;font-weight:700;}
+.dispatch-builder-focus .dispatch-workspace>.dispatch-builder {background:linear-gradient(150deg,#192d40,#101d2c 72%);border:1px solid #527087;border-radius:.85rem;padding:clamp(1rem,2.2vw,1.6rem);box-shadow:0 18px 55px #030b14a6;}
+.dispatch-builder-focus .dispatch-assignment-heading {border-bottom:1px solid #3d586c;padding-bottom:.85rem;}
+.dispatch-builder-focus .dispatch-assignment-heading h2 {font-size:1.35rem;letter-spacing:.01em;}
+.dispatch-builder-focus .dispatch-builder-tabs {gap:.45rem;border-bottom:1px solid #3d586c;padding-bottom:.8rem;margin-bottom:1rem;}
+.dispatch-builder-focus .dispatch-builder-tabs>button {border:1px solid #4c687c;border-radius:999px;background:#20384c;color:#c5d8e4;padding:.45rem .8rem;min-height:2.25rem;font-weight:700;}
+.dispatch-builder-focus .dispatch-builder-tabs>button[aria-pressed=true] {background:#e4bd57;color:#132333;border-color:#f5d681;}
+.dispatch-builder-focus .dispatch-builder-tabs>button:focus-visible {outline:2px solid #f5d681;outline-offset:2px;}
+.dispatch-project-editor {gap:.8rem;}
+.dispatch-project-request,.dispatch-project-section {background:#1a3044;border:1px solid #3f5b72;border-radius:.7rem;padding:clamp(.85rem,1.5vw,1.15rem);box-shadow:inset 3px 0 #5caac5;min-width:0;}
+.dispatch-project-request {box-shadow:inset 3px 0 #60c7d4;}
+.dispatch-project-section-head {margin-bottom:1rem;border-bottom:1px solid #3c566b;padding-bottom:.7rem;}
+.dispatch-project-section-head span {display:block;color:#83d1e3;font-size:.66rem;text-transform:uppercase;letter-spacing:.1em;font-weight:800;}
+.dispatch-project-section-head h3 {font-size:1.08rem;line-height:1.3;color:#f4f8fb;font-weight:750;margin:.14rem 0;}
+.dispatch-project-section-head p {font-size:.77rem;color:#b6cbd9;}
+.dispatch-project-editor label {color:#d4e4ed;font-size:.76rem;font-weight:650;}
+.dispatch-project-editor input:not([type=checkbox]):not([type=radio]),.dispatch-project-editor select,.dispatch-project-editor textarea {border:1px solid #5a768b!important;border-radius:.5rem!important;background:#102236!important;color:#f3f8fa!important;padding:.65rem .75rem!important;min-height:2.5rem;}
+.dispatch-project-editor input:focus-visible,.dispatch-project-editor select:focus-visible,.dispatch-project-editor textarea:focus-visible {outline:2px solid #e8c75d;outline-offset:1px;border-color:#e8c75d!important;}
+.dispatch-project-editor input::placeholder,.dispatch-project-editor textarea::placeholder {color:#8ea7b8;}
+.dispatch-project-lower {align-items:stretch;}
+.dispatch-project-lower>.dispatch-project-section {height:100%;}
+.dispatch-project-actions {background:#152738;border-top:1px solid #58758a;border-radius:.6rem;padding:.85rem;gap:.7rem;}
+.dispatch-project-actions button {min-height:2.65rem;border-radius:.45rem;font-size:.82rem;font-weight:700;}
+.dispatch-project-actions button:last-child:not(:disabled) {background:#edc452;color:#162232;border:1px solid #f7dc88;}
+@media(max-width:700px){.dispatch-builder-focus .dispatch-workspace>.dispatch-builder {padding:.75rem;}.dispatch-project-request,.dispatch-project-section {padding:.8rem;}.dispatch-project-actions {bottom:0;}}
 .dispatch-board-drivers {padding-bottom:1rem;border-bottom:1px solid #475569;}
 .dispatch-board-drivers th,.dispatch-board-drivers td {vertical-align:top;}
 .dispatch-well-cards {border-collapse:separate;border-spacing:0;}
@@ -571,3 +595,7 @@ body {
 @keyframes dispatch-coverage-heartbeat { 50% { background: #a8424255; border-color: #f1a0a0; } }
 @media (prefers-reduced-motion: reduce) { .dispatch-coverage-warning { animation: none; border-width: 2px; } }
 .dispatch-makeover-crew em { margin-left: .35rem; color: #ffcab8; font-size: .66rem; font-style: normal; }
+@media(min-width:1240px) and (min-height:650px){
+  .dispatch-live-board.dispatch-builder-focus .dispatch-workspace {display:block;overflow-y:auto;}
+  .dispatch-live-board.dispatch-builder-focus .dispatch-workspace>.dispatch-builder {display:block;width:min(100%,1100px);margin:0 auto;overflow:visible;}
+}
