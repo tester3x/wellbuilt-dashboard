@@ -6,7 +6,7 @@ import type { DispatchBinding } from '../dispatchPacketPin';
 const binding: DispatchBinding = { packageId: 'water', packetRevision: 3, contentHash: 'hash', policyHash: 'policy' };
 function fixture() {
   const caller = { companyId: 'company', driverId: 'driver' };
-  const anchorInvoice = { ...caller, dispatchId: 'anchor', haulGroupId: 'invoice-anchor', status: 'open', hauledTo: 'Hydro Clear' };
+  const anchorInvoice = { ...caller, dispatchId: 'anchor', haulGroupId: 'invoice-anchor', status: 'open', wellName: 'Gabriel 5', hauledTo: 'Hydro Clear' };
   const anchorDispatch = { ...caller, ...binding, invoiceDocId: 'invoice-anchor', jobTypeId: 'pw',
     builderOwnership: { kind: 'driver', actorId: 'driver' }, wellName: 'Gabriel 5',
     hauledTo: 'Hydro Clear', status: 'in_progress' };

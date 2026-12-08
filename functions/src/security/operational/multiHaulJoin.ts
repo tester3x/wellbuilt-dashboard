@@ -28,7 +28,8 @@ export function authorizeMultiHaulJoin(input: {
     || anchor.builderOwnership == null || (anchor.builderOwnership as Row).kind !== 'driver'
     || (anchor.builderOwnership as Row).actorId !== caller.driverId
     || birth.dispatchId !== anchorId || birth.companyId !== caller.companyId || birth.driverId !== caller.driverId
-    || DISPATCH_BINDING_KEYS.some(key => anchor[key] !== input.binding[key])) return fail('haul_anchor_unconfirmed');
+    || DISPATCH_BINDING_KEYS.some(key => anchor[key] !== input.binding[key])
+    || !same(invoice.wellName, anchor.wellName)) return fail('haul_anchor_unconfirmed');
   if (!same(invoice.hauledTo || invoice.disposal, record.hauledTo || record.disposal)
     || !same(anchor.hauledTo || anchor.disposal, record.hauledTo || record.disposal)) return fail('haul_destination_mismatch');
   if (same(anchor.wellName, record.wellName)) return fail('haul_pickup_not_distinct');
