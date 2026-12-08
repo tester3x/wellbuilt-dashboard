@@ -1081,13 +1081,18 @@ function DispatchPageInner() {
     let attempts = 0;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let refreshTimer: ReturnType<typeof setInterval> | null = null;
+    let inFlight = false;
+    let lastStartedAt = 0;
 
     // Source selection: dashboard email/password users are NEVER authorized for
     // the direct-client RTDB packets/outgoing path (it requires driver/staff/
     // wellbuiltAdmin CLAIMS they do not hold), so we do NOT attempt it and
     // produce zero expected permission-denied requests. The GOVERNED
     // adminGetWellPool callable is the authorized live-status source.
-    const load = async () => {
+    const load = async (retry = false) => {
+      if (cancelled || inFlight || (!retry && lastStartedAt && Date.now() - lastStartedAt < 60_000)) return;
+      inFlight = true;
+      lastStartedAt = Date.now();
       try {
         const pool = await adminGetWellPool(viewedCompanyId);
         if (cancelled) return;
@@ -1104,29 +1109,35 @@ function DispatchPageInner() {
         setStatusUnavailable(false);
         setReadErrors(prev => ({ ...prev, wells: undefined }));
         setDataLoading(false);
+        attempts = 0;
       } catch (err) {
         if (cancelled) return;
         attempts += 1;
         // Bounded retry ONLY because the governed callable CAN become authorized
         // once a cold-start token finishes restoring — not a permanent denial.
-        if (attempts < 2) { retryTimer = setTimeout(load, 1500); return; }
+        if (attempts < 2) { retryTimer = setTimeout(() => { void load(true); }, 1500); return; }
         // Genuine governed-source failure → honest QUEUE-LEVEL UNAVAILABLE.
         setStatusUnavailable(true);
         setWells([]); setRoutes([]);
         setReadErrors(prev => ({ ...prev, wells: classifiedReadFailure('well live status', err) }));
         setDataLoading(false);
+      } finally {
+        inFlight = false;
       }
     };
 
-    load();
-    // Periodic liveness refresh (the governed read is one-shot; no RTDB realtime
-    // is authorized for dashboard users).
-    refreshTimer = setInterval(() => { if (!cancelled) load(); }, 60000);
+    void load();
+    // Estimates advance on the local 30s clock. Fetch the governed source less
+    // often, never poll a hidden tab, and catch up when a tab returns to view.
+    const onVisible = () => { if (!document.hidden) void load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    refreshTimer = setInterval(() => { if (!document.hidden) void load(); }, 120_000);
 
     return () => {
       cancelled = true;
       if (retryTimer) clearTimeout(retryTimer);
       if (refreshTimer) clearInterval(refreshTimer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [user, loading, operatingCompanyId]);
 
