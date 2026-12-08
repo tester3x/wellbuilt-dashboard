@@ -35,7 +35,8 @@ export function sortBoardDrivers<T extends BoardDriver>(rows: T[]): T[] {
 }
 
 export interface BoardCrewMember { dispatchId: string; driverKey?: string; name: string; removable: boolean; reason?: string;
-  removalRevision: number; removalState?: string; stage?: string; destination?: string; stageUpdatedAt?: unknown }
+  removalRevision: number; removalState?: string; stage?: string; destination?: string; stageUpdatedAt?: unknown; ticketNumber?: string; invoiceNumber?: string;
+  pickup?: string; actualBarrels?: number }
 export interface BoardJob { id: string; title: string; kind: 'service' | 'production' | 'project';
   subtitle?: string; status?: string; driver?: string; crew?: string[]; crewMembers?: BoardCrewMember[]; groupId?: string;
   loads?: number; priority?: number; assignable?: boolean; requiredBarrels?: number; estimatedLoads?: number;
@@ -57,7 +58,7 @@ export function groupActiveBoardJobs(jobs: BoardJob[]): BoardJob[] {
     const existing = groups.get(key);
     const crew = [...new Set([...(existing?.crew || []), ...(job.crew || []), ...(job.driver ? [job.driver] : [])].filter(Boolean))];
     const crewMembers = [...(existing?.crewMembers || []), ...(job.crewMembers || [])];
-    if (!existing) groups.set(key, { ...job, id: key, crew, crewMembers });
+    if (!existing) groups.set(key, { ...job, id: key, title: key.startsWith('haul:') ? 'MULTI-HAUL' : job.title, crew, crewMembers });
     else groups.set(key, { ...existing, crew,
       requestedDrivers: job.requestedDrivers ?? existing.requestedDrivers,
       crewMembers: [...new Map(crewMembers.map(member => [member.dispatchId, member])).values()],
@@ -106,10 +107,12 @@ export interface BoardDispatchSource {
   wellName: string; ndicWellName?: string; jobType?: string; jobTypeId?: string; packageId?: string;
   serviceType?: string; operator?: string; disposal?: string; source?: string;
   projectId?: string; serviceGroupId?: string; splitGroupId?: string; invoiceDocId?: string;
+  verifiedHaulGroupId?: string;
   requestedDrivers?: number;
+  ticketNumber?: string; invoiceNumber?: string;
   builderOwnership?: { kind?: string }; driverCreateAssignedAt?: unknown;
   loadCount?: number; loadsCompleted?: number;
-  bbls?: number; removalState?: string; removalRevision?: number;
+  bbls?: number; totalBBL?: number; removalState?: string; removalRevision?: number;
   driverStage?: string; driverDest?: string; stageUpdatedAt?: unknown; assignedAt?: unknown;
   hauledTo?: string; disposalName?: string;
 }
@@ -142,7 +145,9 @@ export function projectActiveBoardDispatches(
     return {
       id: `dispatch:${job.id}`,
       groupId: job.projectId ? `project:${job.projectId}` : job.serviceGroupId ? `service:${job.serviceGroupId}`
-        : job.splitGroupId ? `split:${job.splitGroupId}` : undefined,
+        : job.splitGroupId ? `split:${job.splitGroupId}`
+          : job.verifiedHaulGroupId && job.companyId && job.driverId
+            ? `haul:${job.companyId}:${job.driverId}:${job.verifiedHaulGroupId}` : undefined,
       title: project?.name || job.ndicWellName || job.wellName,
       kind: job.projectId ? 'project' : job.jobType === 'service' ? 'service' : 'production',
       subtitle: job.disposal ? `→ ${job.disposal}` : job.serviceType || job.operator || '',
@@ -154,6 +159,10 @@ export function projectActiveBoardDispatches(
           : !job.driverId ? 'Canonical driver identity is needed before crew removal' : undefined,
         removalRevision: Number.isSafeInteger(job.removalRevision) ? job.removalRevision! : 0,
         removalState: job.removalState,
+        ticketNumber: job.ticketNumber,
+        invoiceNumber: job.invoiceNumber,
+        pickup: job.ndicWellName || job.wellName,
+        actualBarrels: typeof job.totalBBL === 'number' && Number.isFinite(job.totalBBL) ? job.totalBBL : undefined,
         stage: job.driverStage ? job.driverStage.replace(/_/g, ' ') : job.status.replace(/_/g, ' '),
         destination: job.driverDest,
         stageUpdatedAt: job.stageUpdatedAt }],

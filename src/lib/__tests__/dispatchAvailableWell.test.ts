@@ -38,3 +38,28 @@ test('fresh reading updates independently and no-flow snapshot is not current es
   assert.equal(missing.measuredLevel, 'Unavailable');
   assert.equal(missing.estimatedLevel, null);
 });
+
+test('company planning sizes change whole loads and ready height, never estimated barrels', () => {
+  const well = base('Sizing', { lastPullBottomLevel: "10'", bottomLevel: 3,
+    lastPullDateTimeUTC: '2026-12-08T12:00:00Z', flowRate: '24:00:00' });
+  const small = availableWellFacts(well, now, 130);
+  const normal = availableWellFacts(well, now, 140);
+  const large = availableWellFacts(well, now, 185);
+  assert.equal(small.pullableBarrels, 140);
+  assert.equal(normal.pullableBarrels, 140);
+  assert.equal(large.pullableBarrels, 140);
+  assert.deepEqual([small.availableLoads, normal.availableLoads, large.availableLoads], [1, 1, 0]);
+  assert.deepEqual([small.readyThreshold, normal.readyThreshold, large.readyThreshold], ["9'6\"", "10'", "12'3\""]);
+});
+
+test('partial load remains visible from recent measurement; stale unprojected data is unknown', () => {
+  const recent = availableWellFacts(base('Partial', { lastPullBottomLevel: "8'", flowRate: 'Unknown',
+    lastPullDateTimeUTC: '2026-12-08T11:00:00Z' }), now, 140);
+  assert.equal(recent.pullableBarrels, 100);
+  assert.equal(recent.availableLoads, 0);
+  const stale = availableWellFacts(base('Stale', { lastPullBottomLevel: "8'", flowRate: 'Unknown' }), now, 140);
+  assert.equal(stale.pullableBarrels, null);
+  assert.equal(stale.availableLoads, null);
+  const missingBank = availableWellFacts(base('Unknown bank', { tanks: undefined, bblPerFoot: undefined }), now, 140);
+  assert.equal(missingBank.pullableBarrels, null);
+});

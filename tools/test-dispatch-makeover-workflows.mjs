@@ -31,12 +31,17 @@ function Fixture() {
     {id:'well:Gabriel 4',title:'Gabriel 4',kind:'production',subtitle:'Ready well',wellFacts:{
       measuredLevel:"10'",measuredAtMs:Date.now()-48*3600000,measuredAge:'2d ago',measurementStale:true,
       estimatedLevel:"12'",estimatedAtMs:Date.now(),readyThreshold:"10'",readyAge:'2d ago',
-      trend:'Rising · 24:00:00 per ft',availableLoads:1,route:'North'}},
+      trend:'Rising 1 ft every 24h',availableLoads:1,pullableBarrels:140,planningLoadBbls:140,tankCount:1,route:'North'}},
+    {id:'well:Gabriel 5',title:'Gabriel 5',kind:'production',wellFacts:{
+      measuredLevel:"8'",measuredAtMs:Date.now()-3600000,measuredAge:'1h ago',measurementStale:false,
+      estimatedLevel:null,estimatedAtMs:null,readyThreshold:"10'",readyAge:null,
+      trend:'Inflow projection unavailable',availableLoads:0,pullableBarrels:100,planningLoadBbls:140,tankCount:1,route:'North'}},
   ]);
   const [allowCancel, setAllowCancel] = useState(true);
   window.events ||= [];
   window.setCancelPermission = setAllowCancel;
   return <DispatchMakeoverBoard drivers={[{key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0}]}
+    planningLoadBbls={140} canManagePlanningSize={true} onSavePlanningSize={async size => window.events.push(['size',size])}
     available={available} active={[{id:'dispatch:dec7',title:'Gabriel 7',kind:'production',status:'in progress',
       pickup:'Gabriel 7',dropoff:'Hydro Clear',stageCode:'en_route_dropoff',destination:'Hydro Clear',
       loadsCompleted:1,loads:0,loadsAssigned:1,crewMembers:[{dispatchId:'dec7',name:'Driver One',removable:false,removalRevision:0}]},
@@ -66,6 +71,14 @@ try {
   assert(await availableWell.getByText('Last measured after pull').isVisible());
   assert(await availableWell.getByText("12'").isVisible());
   assert(await availableWell.getByText('Verify current level').isVisible());
+  assert(await availableWell.getByText('1 full load').isVisible());
+  assert.equal(await page.locator('.job-card').filter({hasText:'Gabriel 5'}).count(), 0);
+  await page.getByRole('button', { name: 'Partials' }).click();
+  assert(await page.locator('.job-card').filter({hasText:'Gabriel 5'}).getByText('100 pullable BBL', { exact:false }).isVisible());
+  assert.equal(await page.locator('.job-card').filter({hasText:'Gabriel 4'}).count(), 0);
+  await page.getByRole('button', { name: 'All', exact:true }).click();
+  assert.equal(await page.locator('.job-card').filter({hasText:'Gabriel 4'}).count(), 1);
+  assert.equal(await page.locator('.job-card').filter({hasText:'Gabriel 5'}).count(), 1);
   assert(await activeCard.getByText('Driver One').isVisible());
   assert(await activeCard.getByText('En route to drop-off').isVisible());
   assert(await activeCard.getByText('Toward Hydro Clear').isVisible());
@@ -81,10 +94,13 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
       `active board must not overflow at ${width}px`);
   }
+  await page.getByRole('spinbutton', { name: /Company planning load/ }).fill('185');
+  await page.getByRole('button', { name: 'Save', exact:true }).click();
+  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['size',185]);
   await page.locator('.job-card').filter({ hasText: 'Saved project' }).getByRole('button', { name: 'Details' }).click();
   await page.getByRole('button', { name: 'Completed' }).click();
   await page.getByRole('button', { name: '+ Create job' }).click();
-  assert.deepEqual((await page.evaluate(() => window.events)).slice(1,4), [
+  assert.deepEqual((await page.evaluate(() => window.events)).slice(2,5), [
     ['open','project:p1'],['completed'],['create'],
   ]);
   assert.equal(await page.getByRole('button', { name: 'Cancel saved job', exact: true }).count(), 1,
@@ -95,11 +111,11 @@ try {
     'view-only role cannot cancel a saved job');
   await page.evaluate(() => window.setCancelPermission(true));
   await page.waitForFunction(() => !!document.querySelector('.dispatch-cancel-saved'));
-  assert(await page.getByText('Live well status suggestion · no saved job to cancel').isVisible());
+  assert(await page.getByText('Live well status suggestion · no saved job to cancel').first().isVisible());
   await page.getByRole('button', { name: 'Cancel saved job', exact: true }).click();
   assert(await page.getByRole('dialog', { name: 'Cancel Saved project?' }).isVisible());
   await page.getByRole('button', { name: 'Keep job' }).click();
-  assert.equal((await page.evaluate(() => window.events)).length, 4);
+  assert.equal((await page.evaluate(() => window.events)).length, 5);
   await page.getByRole('button', { name: 'Cancel saved job', exact: true }).click();
   await page.getByRole('textbox', { name: 'Reason (optional)' }).fill('No longer needed');
   await page.evaluate(() => window.rejectCancel = true);

@@ -249,7 +249,7 @@ export function parseLevelInches(str: string | null | undefined): number | null 
   return isNaN(n) ? null : n;
 }
 
-export interface ClassifyOpts { assigned?: boolean; }
+export interface ClassifyOpts { assigned?: boolean; loadBbls?: number; }
 
 /**
  * WB‑M vc58 live-level parity classifier. The estimated current level is the
@@ -280,7 +280,8 @@ export function classifyWell(well: WellResponse, nowMs: number = Date.now(), opt
   // WB‑M loadBbls = the driver's local load size (default 140), NOT config.pullBbls
   // (see wbmLevelEstimator.WBM_DEFAULT_LOAD_BBLS). The Dashboard has no per-driver
   // value, so it uses the WB‑M default for a driver-agnostic parity threshold.
-  const loadBbls = WBM_DEFAULT_LOAD_BBLS;
+  const loadBbls = opts.loadBbls && Number.isFinite(opts.loadBbls) && opts.loadBbls > 0
+    ? opts.loadBbls : WBM_DEFAULT_LOAD_BBLS;
   // bblsPerFoot = configured effective bbl/ft, else WB‑M's proven fallback 20×numTanks
   // (getBblPerFootSync, wellConfig.ts:397/410). If tanks is absent too → undeterminable
   // capacity → target unavailable (do NOT invent a tank count).

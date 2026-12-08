@@ -64,6 +64,21 @@ export default function MobilePage() {
 
   // Per-route pull BBLs override (visual planning only — doesn't save to config)
   const [routePullBbls, setRoutePullBbls] = useState<Record<string, number>>({});
+  const routeSizeStorageKey = user?.uid && userCompany?.id
+    ? `wb.mobile.routePullBbls.${user.uid}.${userCompany.id}` : null;
+  useEffect(() => {
+    if (!routeSizeStorageKey) { setRoutePullBbls({}); return; }
+    try {
+      const saved = JSON.parse(localStorage.getItem(routeSizeStorageKey) || '{}') as Record<string, unknown>;
+      setRoutePullBbls(Object.fromEntries(Object.entries(saved).filter(([, value]) =>
+        Number.isInteger(value) && (value as number) >= 50 && (value as number) <= 300)) as Record<string, number>);
+    } catch { setRoutePullBbls({}); }
+  }, [routeSizeStorageKey]);
+  const setRoutePlanningSize = (routeKey: string, value: number) => {
+    const next = { ...routePullBbls, [routeKey]: value };
+    setRoutePullBbls(next);
+    if (routeSizeStorageKey) try { localStorage.setItem(routeSizeStorageKey, JSON.stringify(next)); } catch { /* local preference unavailable */ }
+  };
 
   // Unrouted pagination (limit how many show at once)
   const UNROUTED_PAGE_SIZE = 20;
@@ -110,14 +125,14 @@ export default function MobilePage() {
     setRoutePullBbls(prev => {
       const updated = { ...prev };
       let changed = false;
-      for (const route of routes) if (updated[route] == null) {
+      for (const route of routes) if (updated[familyRouteKey('produced-water', route)] == null) {
         const firstWell = wells.find(w => w.route === route && w.pullBbls);
-        updated[route] = firstWell?.pullBbls || 140;
+        updated[familyRouteKey('produced-water', route)] = firstWell?.pullBbls || 140;
         changed = true;
       }
       return changed ? updated : prev;
     });
-  }, [routes, wells, dataLoading]);
+  }, [routes, wells, dataLoading, routeSizeStorageKey]);
 
   // Fetch the company's tickets independently of the changing well pool. Ignore
   // responses from an old auth/limit request so they cannot replace newer data.
@@ -438,7 +453,7 @@ export default function MobilePage() {
                   onToggle={() => toggleRoute(familyRouteKey('produced-water',route))}
                   pullBbls={routePullBbls[familyRouteKey('produced-water',route)] || 140}
                   defaultPullBbls={getWellsForRoute(route,false)[0]?.pullBbls || 140}
-                  onPullBblsChange={(val) => setRoutePullBbls(prev => ({ ...prev, [familyRouteKey('produced-water',route)]: val }))}
+                  onPullBblsChange={(val) => setRoutePlanningSize(familyRouteKey('produced-water',route), val)}
                   routeColor={routeColorMap.get(route) || '#888888'}
                 />
                 {route === 'Unrouted' && !unroutedShowAll && totalUnroutedWells > UNROUTED_PAGE_SIZE && expandedRoutes.has(familyRouteKey('produced-water',route)) && (
@@ -466,7 +481,7 @@ export default function MobilePage() {
                   onSort={(field) => handleRouteSort(familyRouteKey('produced-water',route), field)}
                   pullBbls={routePullBbls[familyRouteKey('produced-water',route)] || 140}
                   defaultPullBbls={getWellsForRoute(route,false)[0]?.pullBbls || 140}
-                  onPullBblsChange={(val) => setRoutePullBbls(prev => ({ ...prev, [familyRouteKey('produced-water',route)]: val }))}
+                  onPullBblsChange={(val) => setRoutePlanningSize(familyRouteKey('produced-water',route), val)}
                   routeColor={routeColorMap.get(route) || '#888888'}
                 />
                 {route === 'Unrouted' && !unroutedShowAll && totalUnroutedWells > UNROUTED_PAGE_SIZE && expandedRoutes.has(familyRouteKey('produced-water',route)) && (

@@ -68,7 +68,7 @@ import { httpsCallable } from 'firebase/functions';
 import { AddPullModal } from '@/components/AddPullModal';
 import { collection, addDoc, getDocs, getDoc, getDocFromServer, setDoc, query, where, orderBy, Timestamp, doc, updateDoc, onSnapshot, deleteDoc } from 'firebase/firestore';
 import { loadDisposals, searchDisposals, type NdicWell, loadOperators, searchOperators, type NdicOperator, loadWellsForOperator } from '@/lib/firestoreWells';
-import { loadCompanyById } from '@/lib/companySettings';
+import { loadCompanyById, updateCompanyFields } from '@/lib/companySettings';
 import { listNumberSeries, MANAGED_SERIES_SERVICE_ENABLED, type CustomerSeriesDefault, type NumberSeriesRow } from '@/lib/numberSeries';
 import { builderSeriesOverrides, presentedSeries, seriesExample } from '@/lib/numberSeriesPresentation';
 import { trackJobTypeUsage } from '@/lib/jobTypeUsage';
@@ -489,6 +489,7 @@ function DispatchPageInner() {
 
   // Data state
   const [wells, setWells] = useState<WellResponse[]>([]);
+  const [dispatchPlanningLoadBbls, setDispatchPlanningLoadBbls] = useState(140);
   const [routes, setRoutes] = useState<string[]>([]);
   // WB‑M vc58 parity: ONE shared client clock (useSharedNow). Every surface
   // (badge / Current Level (Est.) column / view filters / TTP / counts / sort / the
@@ -1237,6 +1238,7 @@ function DispatchPageInner() {
     setAllDisposals([]);
     setAllFreshWaterDepots([]);
     setCustomCatalogLocations([]);
+    setDispatchPlanningLoadBbls(140);
     const loadPackageJobTypes = async () => {
       try {
         // Driver ordering is never authority for the operating company.
@@ -1252,6 +1254,9 @@ function DispatchPageInner() {
         if (companyId) {
           companyConfig = await loadCompanyById(companyId);
           if (cancelled) return;
+          const configuredPlanningSize = companyConfig?.dispatchPlanningLoadBbls;
+          setDispatchPlanningLoadBbls(Number.isInteger(configuredPlanningSize) && configuredPlanningSize >= 50 && configuredPlanningSize <= 300
+            ? configuredPlanningSize : 140);
           setIndependentJobPackage({ companyId,
             active: hasIndependentDispatchPackage(companyConfig?.activePackages),
             onlyIndependent: hasOnlyIndependentDispatchPackage(companyConfig?.activePackages),
@@ -1779,17 +1784,42 @@ function DispatchPageInner() {
         pickup: project.wellNames?.join(', ') || undefined,
         requiredBarrels: project.requiredBarrels, estimatedLoads: project.plannedLoads,
         requestedDrivers: project.requestedDrivers, priority: 0, assignable: false })),
-    ...routeWells.filter(well => classifyWell(well, asOfMs).state === 'pull-now'
-      && !pwAssignmentByWell.has(well.wellName)
-      && !(well.ndicName && pwAssignmentByWell.has(well.ndicName))
-      && !suppressCompletedReentry(well))
+    ...routeWells.filter(well => {
+      if (well.routeType === 'freshwater') return classifyWell(well, asOfMs).state === 'pull-now'
+        && !pwAssignmentByWell.has(well.wellName)
+        && !(well.ndicName && pwAssignmentByWell.has(well.ndicName))
+        && !suppressCompletedReentry(well);
+      if (well.isDown || well.currentLevel === 'DOWN' || well.pipelineOperation?.mode === 'running') return false;
+      const facts = availableWellFacts(well, asOfMs, dispatchPlanningLoadBbls);
+      return facts.pullableBarrels != null && facts.pullableBarrels > 0
+        && !pwAssignmentByWell.has(well.wellName)
+        && !(well.ndicName && pwAssignmentByWell.has(well.ndicName))
+        && !suppressCompletedReentry(well);
+    })
       .map(well => ({ id: `well:${well.wellName}`, title: well.ndicName || well.wellName,
-      kind: 'production' as const, subtitle: `${well.route || 'No route'} · ${formatTTP(well, asOfMs)}`,
-      wellFacts: well.routeType === 'freshwater' ? undefined : availableWellFacts(well, asOfMs),
-      priority: classifyWell(well, asOfMs).sortOrder })),
-  ], [routeWells, asOfMs, pwAssignmentByWell, pwCompletedByWell, projects, dispatches]);
+      kind: well.routeType === 'freshwater' ? 'service' as const : 'production' as const, subtitle: `${well.route || 'No route'} · ${formatTTP(well, asOfMs)}`,
+      wellFacts: well.routeType === 'freshwater' ? undefined : availableWellFacts(well, asOfMs, dispatchPlanningLoadBbls),
+      priority: classifyWell(well, asOfMs, { loadBbls: dispatchPlanningLoadBbls }).sortOrder })),
+  ], [routeWells, asOfMs, dispatchPlanningLoadBbls, pwAssignmentByWell, pwCompletedByWell, projects, dispatches]);
+  const [verifiedHaulGroups, setVerifiedHaulGroups] = useState<Record<string, string>>({});
+  const makeoverHaulLinks = JSON.stringify(dispatches.filter(job => job.id && job.invoiceDocId && job.companyId)
+    .map(job => [job.id!, job.invoiceDocId!, job.companyId!, job.driverId || '']).sort((a, b) => a[0].localeCompare(b[0])));
+  useEffect(() => {
+    setVerifiedHaulGroups({});
+    let mounted = true;
+    const unsubs = (JSON.parse(makeoverHaulLinks) as string[][]).map(([dispatchId, invoiceDocId, companyId, driverId]) =>
+      onSnapshot(doc(getFirestoreDb(), 'invoices', invoiceDocId), snap => {
+        const invoice = snap.data();
+        const group = invoice?.companyId === companyId && invoice?.dispatchId === dispatchId
+          && invoice?.driverId === driverId && invoice?.status === 'open'
+          && typeof invoice?.haulGroupId === 'string' ? invoice.haulGroupId : '';
+        if (mounted) setVerifiedHaulGroups(prev => prev[dispatchId] === group ? prev : { ...prev, [dispatchId]: group });
+      }, () => { if (mounted) setVerifiedHaulGroups(prev => ({ ...prev, [dispatchId]: '' })); }));
+    return () => { mounted = false; unsubs.forEach(unsub => unsub()); };
+  }, [makeoverHaulLinks]);
   const makeoverActive = useMemo<BoardJob[]>(() => {
-    const current = projectActiveBoardDispatches(dispatches, projects, drivers, boardProjectHauls);
+    const current = projectActiveBoardDispatches(dispatches.map(job => ({ ...job,
+      verifiedHaulGroupId: job.id ? verifiedHaulGroups[job.id] : undefined })), projects, drivers, boardProjectHauls);
     const represented = new Set(current.map(job => job.groupId || job.id));
     const uncovered = projects.filter(project => project.status === 'active' && project.id
       && !represented.has(`project:${project.id}`) && dispatches.some(job => job.projectId === project.id))
@@ -1804,7 +1834,7 @@ function DispatchPageInner() {
           coverageUnknown: !!project.requiredBarrels && !haul?.complete };
       });
     return [...current, ...uncovered];
-  }, [dispatches, projects, drivers, boardProjectHauls]);
+  }, [dispatches, projects, drivers, boardProjectHauls, verifiedHaulGroups]);
 
 
   // ─── Assign PW Job ─────────────────────────────────────────────────────────
@@ -3400,6 +3430,15 @@ function DispatchPageInner() {
               stageUpdatedAt: current?.stageUpdatedAt };
           })}
           available={makeoverAvailable} active={makeoverActive}
+          planningLoadBbls={dispatchPlanningLoadBbls}
+          canManagePlanningSize={!!user && hasCapability(user, 'manageCompany', userCompany)}
+          onSavePlanningSize={async size => {
+            if (!user || !hasCapability(user, 'manageCompany', userCompany) || !viewedCompanyId)
+              throw new Error('Company settings permission is required.');
+            if (!Number.isInteger(size) || size < 50 || size > 300) throw new Error('Choose 50–300 BBL.');
+            await updateCompanyFields(viewedCompanyId, { dispatchPlanningLoadBbls: size });
+            setDispatchPlanningLoadBbls(size);
+          }}
           loading={driversLoading || !dispatchesLoaded || dataLoading}
           canAssign={canCreateDispatch && !statusUnavailable && !readErrors.wells && !dataLoading}
           canAddCrew={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' && canCreateDispatch && user?.role !== 'demo_viewer'}
@@ -3422,8 +3461,14 @@ function DispatchPageInner() {
             if (statusUnavailable || readErrors.wells || dataLoading) throw new Error('Current well status is unavailable. Wait for a fresh reading before assigning.');
             const well = routeWells.find(row => `well:${row.wellName}` === jobId);
             if (!well) throw new Error('This work is no longer available. Refresh the board.');
-            if (classifyWell(well, Date.now()).state !== 'pull-now')
-              throw new Error('This well is no longer at the ready level. Review its current status.');
+            const liveFacts = availableWellFacts(well, Date.now(), dispatchPlanningLoadBbls);
+            if ((well.routeType === 'freshwater' && classifyWell(well, Date.now()).state !== 'pull-now')
+              || (well.routeType !== 'freshwater' && (well.isDown || well.currentLevel === 'DOWN' || well.pipelineOperation?.mode === 'running'
+              || liveFacts.pullableBarrels == null || liveFacts.pullableBarrels <= 0
+              ))
+              || suppressCompletedReentry(well)
+              || pwAssignmentByWell.has(well.wellName) || (well.ndicName && pwAssignmentByWell.has(well.ndicName)))
+              throw new Error('This well is no longer eligible for assignment. Review its current status.');
             const driver = drivers.find(row => row.key === driverKey);
             if (!driver || driverShiftDot(driver).title !== 'On shift' || preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title))
               throw new Error('This driver is not currently eligible for dispatch.');
@@ -3499,7 +3544,9 @@ function DispatchPageInner() {
           const job = [...makeoverAvailable, ...makeoverActive].find(row => row.id === boardFocus || row.groupId === boardFocus);
           const project = boardFocus.startsWith('project:') ? projects.find(row => row.id === boardFocus.slice(8)) : null;
           const well = boardFocus.startsWith('well:') ? routeWells.find(row => row.wellName === boardFocus.slice(5)) : null;
-          const assignments = dispatches.filter(row => dispatchMatchesBoardFocus(row, boardFocus));
+          const assignments = dispatches.filter(row => dispatchMatchesBoardFocus(row, boardFocus)
+            || (boardFocus.startsWith('haul:') && !!row.id && !!row.companyId && !!row.driverId
+              && `haul:${row.companyId}:${row.driverId}:${verifiedHaulGroups[row.id] || ''}` === boardFocus));
           return <div className="dispatch-board-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setBoardFocus(null); }}>
             <section className={`dispatch-board-drawer${project ? ' dispatch-board-project' : ''}`} role="dialog" aria-modal="true" aria-label="Job details">
               <header><div><p className="dispatch-eyebrow">LIVE DISPATCH / JOB DETAILS</p><h2>{job?.title || project?.name || well?.ndicName || well?.wellName || 'Job unavailable'}</h2></div><button type="button" onClick={() => setBoardFocus(null)} aria-label="Close job details">×</button></header>

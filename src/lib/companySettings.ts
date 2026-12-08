@@ -415,6 +415,8 @@ export interface CompanyConfig {
   // true = driver can create jobs AND they sync to dispatch (dedicated route drivers)
   // false = dispatch-only mode, driver's New Job button greyed out
   liveDispatchSync?: boolean;
+  /** Company-wide dispatch planning size; independent of WB-M's device slider. */
+  dispatchPlanningLoadBbls?: number;
   ticketCorrectionPolicy?: { mode: 'off' | 'hours' | 'end_of_shift'; hours: number };
   // Active job packages — references to job_packages/{packageId} docs
   activePackages?: string[];

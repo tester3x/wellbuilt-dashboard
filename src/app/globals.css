@@ -115,6 +115,19 @@ body {
 .dispatch-makeover-crew {display:flex;flex-wrap:wrap;gap:.3rem;margin:.45rem 0;}
 .dispatch-makeover-crew span {border:1px solid #52748d;border-radius:999px;padding:.12rem .45rem;background:#2b455a;color:#dcebf6;font-size:.69rem;}
 .dispatch-makeover-card .card-actions {display:flex;gap:.45rem;justify-content:flex-end;}
+.dispatch-makeover-panel.drivers,.dispatch-makeover-panel.available {padding:.5rem;background:#171b21;box-shadow:none;scrollbar-color:#526270 #171b21;scrollbar-width:thin;}
+.dispatch-makeover-panel.drivers header,.dispatch-makeover-panel.available header {top:-.5rem;background:#171b21;padding:.45rem .2rem;margin-bottom:.35rem;}
+.dispatch-makeover-card.driver-card,.dispatch-makeover-card.job-card {background:#242a32;padding:.45rem .55rem .45rem .75rem;margin-bottom:.3rem;border-radius:.4rem;}
+.dispatch-makeover .dispatch-driver-select {border:0;background:transparent;padding:0;width:100%;}
+.dispatch-makeover .dispatch-driver-select:hover:not(:disabled) {background:transparent;}
+.dispatch-makeover-card.driver-card p,.dispatch-makeover-card.driver-card small {margin:.2rem 0;}
+.dispatch-makeover-card.driver-card.selected {outline:1px solid #55dafa;box-shadow:inset 3px 0 #55dafa;background:#263844;}
+.dispatch-driver-selection-status {padding:.15rem .2rem .35rem;}
+.dispatch-makeover .dispatch-driver-selection-status button {padding:0 .35rem;font-size:1rem;text-decoration:none;}
+.dispatch-makeover-card.job-card[data-drop-target=true] {outline:2px dashed #55dafa;outline-offset:-2px;background:#283c46;}
+.dispatch-makeover-card .dispatch-drop-hint {color:#8cecff;margin:.2rem 0;}
+.dispatch-makeover-card.job-card .card-actions {gap:.25rem;flex-wrap:wrap;}
+.dispatch-makeover-card.job-card .card-actions button {padding:.3rem .5rem;font-size:.72rem;}
 .dispatch-makeover .empty {color:#99adbc;font-size:.82rem;padding:2rem .5rem;text-align:center;}
 .dispatch-assign-overlay {position:fixed;inset:0;z-index:80;background:#050b12c9;display:grid;place-items:center;padding:1rem;}
 .dispatch-assign-dialog {background:#192b3e;border:1px solid #7990a4;border-radius:.8rem;width:min(100%,26rem);padding:1.25rem;box-shadow:0 18px 70px #000b;}
@@ -595,6 +608,19 @@ body {
 @keyframes dispatch-coverage-heartbeat { 50% { background: #a8424255; border-color: #f1a0a0; } }
 @media (prefers-reduced-motion: reduce) { .dispatch-coverage-warning { animation: none; border-width: 2px; } }
 .dispatch-makeover-crew em { margin-left: .35rem; color: #ffcab8; font-size: .66rem; font-style: normal; }
+.dispatch-available-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; padding:.55rem .6rem; border-bottom:1px solid #34485a; color:#c9d8e3; font-size:.72rem; }
+.dispatch-available-toolbar button { border:1px solid #587088; border-radius:.4rem; padding:.32rem .5rem; background:#172635; color:#e5f2f8; font-weight:650; }
+.dispatch-available-toolbar button[aria-pressed="true"] { border-color:#39cfe0; background:#104b59; color:white; }
+.dispatch-available-toolbar button:disabled { opacity:.45; }
+.dispatch-available-toolbar label { display:flex; align-items:center; gap:.3rem; margin-left:auto; white-space:nowrap; }
+.dispatch-available-toolbar input { width:4.2rem; padding:.28rem .35rem; border:1px solid #6a8499; border-radius:.3rem; background:#0e1d2a; color:white; text-align:right; }
+.dispatch-available-volume strong { font-size:1.02rem; color:#eafaff; }
+.dispatch-available-volume b { color:#57dcea; }
+.dispatch-haul-legs { display:grid; gap:.35rem; margin:.55rem 0; }
+.dispatch-haul-legs > div { display:flex; flex-wrap:wrap; align-items:center; gap:.25rem .65rem; padding:.4rem .55rem; border-left:3px solid #49cfe0; background:#152b37; border-radius:.25rem; }
+.dispatch-haul-legs strong { color:#f2f8fc; }
+.dispatch-haul-legs span,.dispatch-haul-legs small { color:#bfd1dc; }
+@media(max-width:700px) { .dispatch-available-toolbar label { width:100%; margin-left:0; justify-content:flex-start; } }
 @media(min-width:1240px) and (min-height:650px){
   .dispatch-live-board.dispatch-builder-focus .dispatch-workspace {display:block;overflow-y:auto;}
   .dispatch-live-board.dispatch-builder-focus .dispatch-workspace>.dispatch-builder {display:block;width:min(100%,1100px);margin:0 auto;overflow:visible;}

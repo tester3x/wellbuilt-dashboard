@@ -185,3 +185,26 @@ test('replacement action requires a complete staff service load, not an invented
   assert.equal(projectActiveBoardDispatches([{ ...base, disposal: 'Disposal' }], project, driver)[0].assignable, true);
   assert.equal(projectActiveBoardDispatches([{ ...base, disposal: 'Disposal', splitGroupId: 'split' }], project, driver)[0].assignable, false);
 });
+
+test('active board preserves app-assigned ticket and invoice numbers per dispatch', () => {
+  const rows = projectActiveBoardDispatches([
+    { id: 'n1', status: 'in_progress', wellName: 'Example', ticketNumber: 'T-0007', invoiceNumber: 'I-0008' },
+  ], [], []);
+  assert.equal(rows[0].crewMembers?.[0].ticketNumber, 'T-0007');
+  assert.equal(rows[0].crewMembers?.[0].invoiceNumber, 'I-0008');
+});
+
+test('verified multi-haul groups only same tenant, driver, and open-invoice linkage', () => {
+  const jobs = [
+    { id: 'g4', status: 'in_progress', companyId: 'c', driverId: 'd', wellName: 'Gabriel 4', verifiedHaulGroupId: 'h', ticketNumber: 'T-0004', invoiceNumber: 'I-0004', totalBBL: 65 },
+    { id: 'g5', status: 'in_progress', companyId: 'c', driverId: 'd', wellName: 'Gabriel 5', verifiedHaulGroupId: 'h', ticketNumber: 'T-0005', invoiceNumber: 'I-0005' },
+    { id: 'other-driver', status: 'in_progress', companyId: 'c', driverId: 'x', wellName: 'Other', verifiedHaulGroupId: 'h' },
+    { id: 'unverified', status: 'in_progress', companyId: 'c', driverId: 'd', wellName: 'Unlinked' },
+  ];
+  const projected = groupActiveBoardJobs(projectActiveBoardDispatches(jobs, [], []));
+  const group = projected.find(job => job.id === 'haul:c:d:h');
+  assert.equal(group?.title, 'MULTI-HAUL');
+  assert.deepEqual(group?.crewMembers?.map(member => [member.pickup, member.ticketNumber, member.invoiceNumber, member.actualBarrels]),
+    [['Gabriel 4', 'T-0004', 'I-0004', 65], ['Gabriel 5', 'T-0005', 'I-0005', undefined]]);
+  assert.equal(projected.length, 3);
+});

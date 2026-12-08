@@ -1,5 +1,5 @@
 import { classifyWell, formatAge } from './dispatchPriority';
-import { formatFeetWBM, parseFeetDecimal } from './wbmLevelEstimator';
+import { formatFeetWBM, parseFeetDecimal, parseFlowMinutesPerFoot } from './wbmLevelEstimator';
 import type { WellResponse } from './wellPoolCore';
 
 export interface AvailableWellFacts {
@@ -13,13 +13,16 @@ export interface AvailableWellFacts {
   readyAge: string | null;
   trend: string;
   availableLoads: number | null;
+  pullableBarrels: number | null;
+  tankCount: number | null;
+  planningLoadBbls: number;
   route: string;
 }
 
 /** A post-pull bottom is a measurement. outgoing.currentLevel is a snapshot
  * estimate, so it must never be relabeled as a measured tank level. */
-export function availableWellFacts(well: WellResponse, asOfMs: number): AvailableWellFacts {
-  const classification = classifyWell(well, asOfMs);
+export function availableWellFacts(well: WellResponse, asOfMs: number, planningLoadBbls = 140): AvailableWellFacts {
+  const classification = classifyWell(well, asOfMs, { loadBbls: planningLoadBbls });
   const demoSurvey = well.companyId === 'wellbuilt-demo' && typeof well.demoInitialLevelInches === 'number';
   const rawMeasured = demoSurvey ? well.demoInitialLevelInches! / 12 : parseFeetDecimal(well.lastPullBottomLevel);
   const measuredSourceTime = demoSurvey ? well.demoInitialAsOfUTC : well.lastPullDateTimeUTC;
@@ -28,8 +31,27 @@ export function availableWellFacts(well: WellResponse, asOfMs: number): Availabl
   const measuredLevel = rawMeasured != null && measuredAtMs != null ? formatFeetWBM(rawMeasured) : 'Unavailable';
   const ageHours = measuredAtMs == null ? null : Math.max(0, (asOfMs - measuredAtMs) / 3600000);
   const hasProjection = classification.hasFlow && classification.estFeet != null && measuredAtMs != null;
-  const readyAge = classification.predictedReadyAtMs != null && classification.predictedReadyAtMs <= asOfMs
-    && classification.hasFlow ? formatAge((asOfMs - classification.predictedReadyAtMs) / 3600000) : null;
+  // A prior pull resets the usable tank volume. A prediction based on an older
+  // threshold must never claim this tank has been ready since before that pull.
+  const readyAtMs = classification.predictedReadyAtMs == null || measuredAtMs == null
+    ? null : Math.max(classification.predictedReadyAtMs, measuredAtMs);
+  const readyAge = readyAtMs != null && readyAtMs <= asOfMs && classification.hasFlow
+    ? formatAge((asOfMs - readyAtMs) / 3600000) : null;
+  const bblPerFoot = typeof well.bblPerFoot === 'number' && well.bblPerFoot > 0
+    ? well.bblPerFoot : typeof well.tanks === 'number' && well.tanks > 0 ? well.tanks * 20 : null;
+  const bottom = typeof well.bottomLevel === 'number' && Number.isFinite(well.bottomLevel) ? well.bottomLevel : null;
+  const upper = typeof well.tankHeight === 'number' && Number.isFinite(well.tankHeight) && well.tankHeight > 0
+    ? well.tankHeight : 20;
+  const usableLevel = hasProjection ? classification.estFeet : ageHours != null && ageHours < 24 ? rawMeasured : null;
+  const pullableBarrels = usableLevel != null && bottom != null && bblPerFoot != null
+    ? Math.max(0, (Math.min(usableLevel, upper) - bottom) * bblPerFoot) : null;
+  const wholeLoads = pullableBarrels == null ? null : Math.floor((pullableBarrels + 1e-7) / planningLoadBbls);
+  const flowMinutes = parseFlowMinutesPerFoot(well.flowRate);
+  const trend = hasProjection && flowMinutes != null ? (() => {
+    const minutes = flowMinutes;
+    const hours = Math.floor(minutes / 60), mins = Math.round(minutes % 60);
+    return `Rising 1 ft every ${hours ? `${hours}h` : ''}${mins ? ` ${mins}m` : ''}`.trim();
+  })() : 'Inflow projection unavailable';
   return {
     measuredLevel,
     measuredAtMs,
@@ -39,8 +61,11 @@ export function availableWellFacts(well: WellResponse, asOfMs: number): Availabl
     estimatedAtMs: hasProjection ? asOfMs : null,
     readyThreshold: classification.readyFeet == null ? 'Unavailable' : formatFeetWBM(classification.readyFeet),
     readyAge,
-    trend: hasProjection ? `Rising · ${well.flowRate} per ft` : 'Inflow projection unavailable',
-    availableLoads: hasProjection && classification.state === 'pull-now' ? classification.availableLoads : null,
+    trend,
+    availableLoads: wholeLoads,
+    pullableBarrels,
+    tankCount: typeof well.tanks === 'number' && well.tanks > 0 ? well.tanks : null,
+    planningLoadBbls,
     route: well.route || 'Route unavailable',
   };
 }
