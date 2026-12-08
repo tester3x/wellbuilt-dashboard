@@ -54,7 +54,11 @@ function Fixture() {
       loadsCompleted:1,loads:0,loadsAssigned:1,crewMembers:[{dispatchId:'dec7',name:'Driver One',removable:false,removalRevision:0}]},
       {id:'dispatch:pickup',title:'Pickup test',kind:'service',status:'in progress',stageCode:'en_route_pickup',
       pickup:'Pad 2',dropoff:'SWD 2',loadsCompleted:0,loads:1,loadsAssigned:1}]} loading={false} canAssign={true} canCancel={allowCancel}
-    onAssign={async (...args) => window.events.push(['assign',...args])}
+    onAssign={async (...args) => {
+      window.assignAttempts = (window.assignAttempts || 0) + 1;
+      if (window.failFirstAssign && window.assignAttempts === 1) throw Error('temporary connection failure');
+      window.events.push(['assign',...args]);
+    }}
     onOpen={id => window.events.push(['open',id])}
     onCreate={() => window.events.push(['create'])}
     onCompleted={() => window.events.push(['completed'])}
@@ -190,7 +194,11 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
     'assignment popup must not cause horizontal page overflow');
   await loadInput.focus();
+  await page.evaluate(() => window.failFirstAssign = true);
   await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => window.assignAttempts), 2, 'an uncertain response retries only the selected driver once');
   assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['assign','well:Gabriel 4','d2',4]);
+  assert.equal(await page.getByText('Drivers save one at a time', {exact:false}).count(), 0,
+    'the assignment popup should not preannounce a technical failure');
   console.log('PASS Live Dispatch board actions, confirmation, optional reason, server refusal and retained ready well.');
 } finally { await browser.close(); server.close(); }

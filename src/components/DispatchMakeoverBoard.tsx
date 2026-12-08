@@ -157,12 +157,21 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
       setError('This job can no longer accept this assignment. Refresh the board.'); return;
     }
     setBusy(true); setError('');
-    const result = await assignBoardCrew(selection.driverKeys, key => (activeSelection ? onAssignActive! : onAssign)(selection.jobId, key, loads));
+    const result = await assignBoardCrew(selection.driverKeys, async key => {
+      const save = () => (activeSelection ? onAssignActive! : onAssign)(selection.jobId, key, loads);
+      try { await save(); }
+      catch (cause) {
+        const code = String((cause as { code?: unknown })?.code || '');
+        if (/permission-denied|invalid-argument|failed-precondition|already-exists|not-found|unauthenticated/.test(code)) throw cause;
+        // The governed writer retains this driver's operation ID and dispatch ID on uncertain responses.
+        await save();
+      }
+    });
     if (result.saved.length) setSelectedDriverKeys(previous => previous.filter(key => !result.saved.includes(key)));
     if (result.remaining.length) {
       setSelection({ ...selection, driverKeys: result.remaining });
       const failed = orderedDrivers.find(driver => driver.key === result.remaining[0]);
-      setError(`${result.saved.length} saved; ${result.remaining.length} still selected. ${failed?.name || 'Driver'}: ${result.error instanceof Error ? result.error.message : 'Assignment could not be saved.'} Retry saves only the remaining drivers.`);
+      setError(`${result.saved.length ? `${result.saved.length} assigned. ` : ''}Assignment not confirmed for ${failed?.name || 'the remaining driver'}. Check the job card before trying again.`);
     } else { setSelection(null); setError(''); }
     setBusy(false);
   }
@@ -250,7 +259,6 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
       {selectedDrivers.some(driver => !driver.onShift) && <p role="status">Pre-assignment: this job is sent as pending. The driver can accept when ready; assigning does not start their shift.</p>}
       {activeSelection && <p>{selectedJob.requiredBarrels ? `${selectedJob.requiredBarrels} BBL required · ` : ''}{selectedJob.estimatedLoads ? `${selectedJob.estimatedLoads} estimated total loads · ` : ''}This creates a new governed driver dispatch on the existing job.</p>}
       {selectedDrivers.some(driver => driver.activeJobs > 0) && <p className="warning">A selected driver is busy. Queue next is not available until the driver ticket workflow supports it. Choose free drivers for immediate assignment.</p>}
-      {selectedDrivers.length > 1 && <p>Drivers save one at a time. If one fails, successful assignments stay saved and only the remaining drivers stay selected for retry.</p>}
       {error && <p role="alert" className="warning">{error}</p>}
       <div className="assignment-controls"><label className="assignment-loads">Loads<input ref={loadInputRef} type="text" inputMode="numeric" pattern="[1-9]" value={loadsInput} onKeyDown={event => {
         if (/^[0-9]$/.test(event.key)) { event.preventDefault(); if (event.key !== '0') setLoadsInput(event.key); }
