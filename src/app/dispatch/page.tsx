@@ -782,7 +782,12 @@ function DispatchPageInner() {
   const projects = useMemo(() => allProjects.filter(p => docBelongsToTenant(p.companyId, viewedCompanyId)), [allProjects, viewedCompanyId]);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   useEffect(() => { setSelectedProject(null); }, [viewedCompanyId]);
+  const detailProjectId = boardFocus
+    ? boardFocus.startsWith('project:') ? boardFocus.slice(8) : undefined
+    : selectedProject?.id;
   const [projectInvoices, setProjectInvoices] = useState<ProjectInvoice[]>([]);
+  const [projectInvoiceState, setProjectInvoiceState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [projectDispatchState, setProjectDispatchState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [boardProjectHauls, setBoardProjectHauls] = useState<Record<string, { hauled: number; complete: boolean }>>({});
   const crewRemovalAttempts = useRef(new Map<string, { revision: number; operationId: string }>());
   const crewAddAttempts = useRef(new Map<string, string>());
@@ -1432,17 +1437,21 @@ function DispatchPageInner() {
 
   // Load project dispatches + invoices when a project is selected
   useEffect(() => {
-    if (!selectedProject?.id) {
+    if (!detailProjectId) {
       setProjectDispatches([]);
       setProjectInvoices([]);
+      setProjectInvoiceState('idle');
+      setProjectDispatchState('idle');
       return;
     }
+    setProjectInvoiceState('loading');
+    setProjectDispatchState('loading');
     const firestore = getFirestoreDb();
 
     // Subscribe to dispatches for this project
     const dq = query(
       collection(firestore, 'dispatches'),
-      where('projectId', '==', selectedProject.id)
+      where('projectId', '==', detailProjectId)
     );
     const unsubDispatches = onSnapshot(dq, (snap) => {
       const jobs: DispatchJob[] = [];
@@ -1457,12 +1466,13 @@ function DispatchPageInner() {
         return bTime - aTime;
       });
       setProjectDispatches(jobs);
-    });
+      setProjectDispatchState('ready');
+    }, () => { setProjectDispatches([]); setProjectDispatchState('error'); });
 
     // Subscribe to invoices for this project
     const iq = query(
       collection(firestore, 'invoices'),
-      where('projectId', '==', selectedProject.id),
+      where('projectId', '==', detailProjectId),
       orderBy('createdAt', 'desc')
     );
     const unsubInvoices = onSnapshot(iq, (snap) => {
@@ -1483,16 +1493,17 @@ function DispatchPageInner() {
         });
       });
       setProjectInvoices(inv);
+      setProjectInvoiceState('ready');
     }, () => {
-      // Index might not exist yet — that's fine
       setProjectInvoices([]);
+      setProjectInvoiceState('error');
     });
 
     return () => {
       unsubDispatches();
       unsubInvoices();
     };
-  }, [selectedProject?.id]);
+  }, [detailProjectId]);
 
   async function loadDriversData() {
     setDriversLoading(true);
@@ -3454,7 +3465,6 @@ function DispatchPageInner() {
           onCrewToggle={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' ? toggleBoardCrew : undefined}
           onOpen={jobId => {
             setBoardCompleted(false);
-            if (jobId.startsWith('project:')) setSelectedProject(projects.find(row => `project:${row.id}` === jobId) || null);
             setBoardFocus(jobId);
           }}
           onEdit={jobId => {
@@ -3481,13 +3491,55 @@ function DispatchPageInner() {
             <section className={`dispatch-board-drawer${project ? ' dispatch-board-project' : ''}`} role="dialog" aria-modal="true" aria-label="Job details">
               <header><div><p className="dispatch-eyebrow">LIVE DISPATCH / JOB DETAILS</p><h2>{job?.title || project?.name || well?.ndicName || well?.wellName || 'Job unavailable'}</h2></div><button type="button" onClick={() => setBoardFocus(null)} aria-label="Close job details">×</button></header>
               {job && <p>{job.subtitle || 'Ready for dispatch'} · {job.status || 'Available'}</p>}
-              {project && <dl><dt>Operator</dt><dd>{project.operatorName || '—'}</dd><dt>Required</dt><dd>{project.requiredBarrels == null ? 'Not set' : `${project.requiredBarrels} BBL`}</dd><dt>Planned loads</dt><dd>{project.plannedLoads ?? 'Not set'}</dd><dt>Drivers requested</dt><dd>{project.requestedDrivers ?? 'Not set'}</dd><dt>Pickup wells</dt><dd>{project.wellNames?.join(', ') || 'Not set'}</dd><dt>Notes</dt><dd>{project.notes || '—'}</dd></dl>}
-              {project && selectedProject?.id === project.id && renderProjectPanel(project)}
+              {project && <dl><dt>Operator</dt><dd>{project.operatorName || '—'}</dd><dt>Type</dt><dd>{project.jobType === 'pw' ? 'Production water' : project.serviceType || 'Service work'}</dd><dt>Started</dt><dd>{project.startDate || 'Not recorded'}</dd><dt>Projected end</dt><dd>{project.projectedEndDate || 'Not set'}</dd><dt>Required</dt><dd>{project.requiredBarrels == null ? 'Not set' : `${project.requiredBarrels} BBL`}</dd><dt>Planned loads</dt><dd>{project.plannedLoads ?? 'Not set'}</dd><dt>Drivers requested</dt><dd>{project.requestedDrivers ?? 'Not set'}</dd><dt>Pickup wells</dt><dd>{project.wellNames?.join(', ') || 'Chosen per load'}</dd></dl>}
+              {project && <LiveDispatchProjectDetails key={project.id} project={project}
+                projectDispatches={detailProjectId === project.id ? projectDispatches : []}
+                projectInvoices={detailProjectId === project.id ? projectInvoices : []}
+                invoiceState={detailProjectId === project.id ? projectInvoiceState : 'loading'}
+                dispatchState={detailProjectId === project.id ? projectDispatchState : 'loading'}
+                drivers={drivers} allDisposals={locationCatalog} canEdit={canCreateDispatch && user?.role !== 'demo_viewer'}
+                shiftDate={builderShiftDate} onShiftDateChange={setBuilderShiftDate}
+                onShiftChange={updateDriverShiftPlan} shiftDot={driverShiftDot}
+                onStatusChange={updateProjectStatus}
+                onUpdateProject={(id, patch) => void updateProjectFromPanel(project, id, patch)}
+                onAddDriver={hash => void addDriverToProjectToday(project.id!, hash)}
+                onDispatchLoad={(draft, workflow) => dispatchProjectLoad(project, draft, workflow)} />}
               {well && <dl><dt>Route</dt><dd>{well.route || '—'}</dd><dt>Ready estimate</dt><dd>{formatTTP(well, asOfMs)}</dd><dt>Current level</dt><dd>{projectWellLevel(well, asOfMs).estDisplay || 'Unavailable'}</dd></dl>}
-              {assignments.length > 0 && <><h3>Driver assignments</h3>{assignments.map(row => <article key={row.id} className="dispatch-board-assignment"><strong>{row.driverName || row.driverFirstName || 'Driver pending'}</strong><span>{row.status.replace(/_/g, ' ')}</span><p>{row.wellName}{row.disposal ? ` → ${row.disposal}` : ''} · {remainingDispatchLoads(row)} loads remaining</p>{(row.ticketSeriesId || row.invoiceSeriesId) && <small>Series: {row.ticketSeriesId || 'ticket default'} / {row.invoiceSeriesId || 'invoice default'}</small>}</article>)}</>}
+              {assignments.length > 0 && <><h3>Driver assignments</h3>{assignments.map(row => {
+                const member = job?.crewMembers?.find(value => value.dispatchId === row.id);
+                const canChangeCrew = process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true'
+                  && canCreateDispatch && user?.role !== 'demo_viewer' && member?.removable;
+                return <article key={row.id} className="dispatch-board-assignment dispatch-live-assignment">
+                  <div className="dispatch-live-assignment-heading"><strong>{dispatchDriverDisplayName(row, drivers)}</strong><span>{row.status.replace(/_/g, ' ')}{row.driverStage ? ` · ${row.driverStage.replace(/_/g, ' ')}` : ''}</span></div>
+                  <p>{row.ndicWellName || row.wellName}{row.hauledTo || row.disposal || row.disposalName ? ` → ${row.hauledTo || row.disposal || row.disposalName}` : ''}</p>
+                  <dl><dt>Job</dt><dd>{row.jobType === 'pw' ? 'Production water' : row.serviceType || 'Service work'}{row.splitSequence ? ` · Ticket ${String.fromCharCode(64 + row.splitSequence)} of ${row.splitTotal || '—'}` : ''}{row.isHeavyWater ? ' · Heavy water' : ''}</dd>
+                    <dt>Operator</dt><dd>{row.operator || project?.operatorName || 'Not recorded'}</dd>
+                    <dt>Loads</dt><dd>{row.loadsCompleted || 0} completed · {remainingDispatchLoads(row)} remaining{row.loadCount ? ` · ${row.loadCount} assigned` : ''}</dd>
+                    {row.bbls != null && <><dt>Planned BBL</dt><dd>{row.bbls}</dd></>}
+                    {row.totalBBL != null && <><dt>Recorded BBL</dt><dd>{row.totalBBL}</dd></>}
+                    {row.route && <><dt>Route</dt><dd>{row.route}</dd></>}
+                    {row.currentLevel && <><dt>Level at dispatch</dt><dd>{row.currentLevel}</dd></>}
+                    {row.flowRate && <><dt>Flow at dispatch</dt><dd>{row.flowRate}</dd></>}
+                    {row.onsiteBy && <><dt>On site by</dt><dd>{row.onsiteBy}</dd></>}
+                    {row.invoiceNumber && <><dt>Invoice</dt><dd>{row.invoiceNumber}</dd></>}
+                    {row.ticketNumber && <><dt>Ticket</dt><dd>{row.ticketNumber}</dd></>}
+                    {row.type === 'transfer' && <><dt>Transfer</dt><dd>{row.transferFromDriver || 'Previous driver unavailable'}{row.transferReason ? ` · ${row.transferReason}` : ''}</dd></>}
+                    <dt>Assigned</dt><dd>{formatDispatchTime(row.assignedAt)}{row.assignedBy ? ` · ${row.assignedBy}` : ''}</dd>
+                    {row.stageUpdatedAt && <><dt>Stage updated</dt><dd>{formatDispatchTime(row.stageUpdatedAt)}</dd></>}
+                    {row.notes && <><dt>Notes</dt><dd>{row.notes}</dd></>}
+                    {(row.ticketSeriesId || row.invoiceSeriesId) && <><dt>Series</dt><dd>Ticket: {row.ticketSeriesId || 'Not assigned'} · Invoice: {row.invoiceSeriesId || 'Not assigned'}</dd></>}
+                  </dl>
+                  {canCreateDispatch && user?.role !== 'demo_viewer' && <div className="dispatch-board-drawer-actions">
+                    {row.jobType === 'service' && <button type="button" onClick={() => { openEditSwModal(row); setBoardFocus(null); }}>Edit service work</button>}
+                    {(row.status === 'pending' || row.status === 'accepted') && !isDriverBuiltDispatch(row) && <button type="button" onClick={() => { openReassignModal(row); setBoardFocus(null); }}>Reassign driver</button>}
+                    {canChangeCrew && member && <button type="button" onClick={() => void toggleBoardCrew(member).catch(error => setMessage(`Error: ${error instanceof Error ? error.message : 'Crew change failed'}`))}>{member.removalState === 'after_current_load' ? 'Undo removal' : 'Remove from crew'}</button>}
+                    {!canChangeCrew && row.status === 'pending' && !row.splitGroupId && <button type="button" onClick={() => { if (row.id && window.confirm(`Cancel the pending dispatch for ${dispatchDriverDisplayName(row, drivers)}?`)) void cancelDispatch(row.id); }}>Cancel pending dispatch</button>}
+                  </div>}
+                </article>;
+              })}</>}
               <div className="dispatch-board-drawer-actions">
                 {project && canCreateDispatch && <button type="button" onClick={() => { openProjectEditor(project); setBoardMode('builder'); setBoardFocus(null); }}>Edit job</button>}
-                {well && canCreateDispatch && <button type="button" onClick={() => { openAssignModal(well); handleBuilderTabChange('pw'); setWorkspaceTab('build'); setBoardMode('builder'); setBoardFocus(null); }}>Plan assignment</button>}
+                {well && assignments.length === 0 && canCreateDispatch && <button type="button" onClick={() => { openAssignModal(well); handleBuilderTabChange('pw'); setWorkspaceTab('build'); setBoardMode('builder'); setBoardFocus(null); }}>Plan assignment</button>}
                 {!project && !well && assignments[0]?.jobType === 'service' && canCreateDispatch && <button type="button" onClick={() => { openEditSwModal(assignments[0]); setBoardFocus(null); }}>Edit service work</button>}
                 <button type="button" onClick={() => setBoardFocus(null)}>Back to board</button>
               </div>
@@ -7612,6 +7664,134 @@ function ProjectsListPanel({ projects, dispatches, drivers, onSelect }: {
 }
 
 // ─── Project Detail Panel ─────────────────────────────────────────────────
+
+/** The real project controls inside Live Dispatch. The older ProjectDetailPanel
+ * remains mounted only in the legacy workspace, never behind Open Job. */
+function LiveDispatchProjectDetails({ project, projectDispatches, projectInvoices, drivers, allDisposals,
+  canEdit, invoiceState, dispatchState, shiftDate, onShiftDateChange, onShiftChange, shiftDot,
+  onStatusChange, onUpdateProject, onAddDriver, onDispatchLoad }: {
+  project: Project; projectDispatches: DispatchJob[]; projectInvoices: ProjectInvoice[];
+  drivers: ApprovedDriver[]; allDisposals: NdicWell[]; canEdit: boolean;
+  invoiceState: 'idle' | 'loading' | 'ready' | 'error';
+  dispatchState: 'idle' | 'loading' | 'ready' | 'error';
+  shiftDate: string; onShiftDateChange: (date: string) => void;
+  onShiftChange: (driver: ApprovedDriver, date: string, shift: PlannedShift) => Promise<void>;
+  shiftDot: (driver: ApprovedDriver) => { symbol: string; title: string };
+  onStatusChange: (id: string, status: 'active' | 'paused' | 'completed') => void;
+  onUpdateProject: (id: string, patch: Partial<Project>) => void;
+  onAddDriver: (hash: string) => void;
+  onDispatchLoad: (draft: ProjectLoadDraft, workflow: ServiceWorkWorkflowState) => Promise<void>;
+}) {
+  const [notes, setNotes] = useState(project.notes || '');
+  const [editingNotes, setEditingNotes] = useState(false);
+  const [update, setUpdate] = useState('');
+  const [updateShift, setUpdateShift] = useState<'day' | 'night'>('day');
+  const [addDriver, setAddDriver] = useState('');
+  const [addShift, setAddShift] = useState<'day' | 'night'>('day');
+  const [draft, setDraft] = useState<ProjectLoadDraft>({ driverHash: '', pickup: '', dropoff: '', loadCount: 1,
+    splitTicket: false, pickupBbls: '', deliveryBbls: '' });
+  const [workflow, setWorkflow] = useState<ServiceWorkWorkflowState>(() => createServiceWorkWorkflow());
+  const [sending, setSending] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const progress = projectBarrelProgress(project.requiredBarrels, projectInvoices.map(row => row.totalBarrels || 0));
+  const ticketCount = projectInvoices.reduce((sum, row) => sum + (row.ticketCount || 0), 0);
+  const roster = [...new Set([...(project.dayDriverHashes || []), ...(project.nightDriverHashes || [])])];
+  const driverName = (hash: string) => { const driver = drivers.find(row => row.key === hash);
+    return driver?.legalName || driver?.displayName || hash; };
+  const pushUpdate = () => {
+    if (!project.id || !update.trim() || !canEdit) return;
+    onUpdateProject(project.id, { updates: [...(project.updates || []), {
+      text: update.trim(), author: 'Dispatch', shift: updateShift, timestamp: new Date().toISOString(),
+    }] });
+    setUpdate('');
+  };
+  const copySummary = (shift?: 'day' | 'night') => {
+    const driverLines = shift === 'day' ? [['Day shift', project.dayDriverHashes || []] as const]
+      : shift === 'night' ? [['Night shift', project.nightDriverHashes || []] as const]
+        : [['Day shift', project.dayDriverHashes || []] as const, ['Night shift', project.nightDriverHashes || []] as const];
+    const lines = [`${project.name} — ${project.operatorName}`,
+      `Sites: ${project.wellNames.length ? project.wellNames.join(', ') : 'Chosen per load'}`,
+      `Date: ${new Date().toLocaleDateString()}`,
+      ...driverLines.map(([label, hashes]) => `${label}: ${hashes.map(driverName).join(', ') || 'None assigned'}`)];
+    if (invoiceState === 'ready') lines.push(`Recorded: ${progress.hauled.toLocaleString()} BBL (${projectInvoices.length} invoices)`);
+    if (project.notes) lines.push(`Notes: ${project.notes}`);
+    void navigator.clipboard.writeText(lines.join('\n'));
+  };
+  return <div className="dispatch-live-project-details">
+    <div className="dispatch-live-metrics" aria-label="Project progress">
+      <div><strong>{invoiceState === 'ready' ? progress.hauled.toLocaleString() : '—'}</strong><span>BBL recorded</span></div>
+      <div><strong>{progress.required == null ? '—' : progress.required.toLocaleString()}</strong><span>BBL required</span></div>
+      <div><strong>{invoiceState !== 'ready' || progress.remaining == null ? '—' : progress.remaining.toLocaleString()}</strong><span>BBL remaining</span></div>
+      <div><strong>{invoiceState === 'ready' ? projectInvoices.length : '—'}</strong><span>Invoices</span></div>
+      <div><strong>{invoiceState === 'ready' ? ticketCount : '—'}</strong><span>Linked tickets</span></div>
+      <div><strong>{roster.length}</strong><span>Roster drivers</span></div>
+    </div>
+    {invoiceState === 'error' && <p role="alert">Recorded load history is unavailable. Retry by reopening this job.</p>}
+    <div className="dispatch-board-drawer-actions">
+      <button type="button" onClick={() => copySummary()}>Copy job summary</button>
+      {!!project.dayDriverHashes?.length && <button type="button" onClick={() => copySummary('day')}>Copy day shift</button>}
+      {!!project.nightDriverHashes?.length && <button type="button" onClick={() => copySummary('night')}>Copy night shift</button>}
+      {canEdit && project.id && project.status === 'active' && <><button type="button" onClick={() => onStatusChange(project.id!, 'paused')}>Pause job</button><button type="button" disabled={invoiceState !== 'ready'} title={invoiceState !== 'ready' ? 'Load history must be available before completing this job' : undefined} onClick={() => onStatusChange(project.id!, 'completed')}>Complete job</button></>}
+      {canEdit && project.id && project.status === 'paused' && <><button type="button" onClick={() => onStatusChange(project.id!, 'active')}>Resume job</button><button type="button" disabled={invoiceState !== 'ready'} title={invoiceState !== 'ready' ? 'Load history must be available before completing this job' : undefined} onClick={() => onStatusChange(project.id!, 'completed')}>Complete job</button></>}
+    </div>
+    <section><h3>Job description</h3>
+      {editingNotes ? <><textarea aria-label="Job description" value={notes} onChange={event => setNotes(event.target.value)} rows={3} />
+        <div className="dispatch-board-drawer-actions"><button type="button" onClick={() => { setNotes(project.notes || ''); setEditingNotes(false); }}>Cancel</button><button type="button" onClick={() => { if (project.id) onUpdateProject(project.id, { notes }); setEditingNotes(false); }}>Save description</button></div></>
+        : <><p>{project.notes || 'No description recorded'}</p>{canEdit && <button type="button" onClick={() => setEditingNotes(true)}>Edit description</button>}</>}
+    </section>
+    <details open><summary>Dispatch activity ({projectDispatches.length})</summary>
+      {dispatchState === 'loading' && <p>Loading dispatch activity…</p>}
+      {dispatchState === 'error' && <p role="alert">Dispatch activity is unavailable. Retry by reopening this job.</p>}
+      {dispatchState === 'ready' && projectDispatches.length ? projectDispatches.map(row => <article key={row.id} className="dispatch-live-activity">
+        <strong>{row.ndicWellName || row.wellName}</strong><span>{row.status.replace(/_/g, ' ')}{row.driverStage ? ` · ${row.driverStage.replace(/_/g, ' ')}` : ''}</span>
+        <p>{driverName(row.driverHash)}{row.disposal ? ` · ${row.disposal}` : ''}{row.serviceType ? ` · ${row.serviceType}` : ''}</p>
+        <small>{remainingDispatchLoads(row)} load(s) remaining{row.invoiceNumber ? ` · invoice #${row.invoiceNumber}` : ''}{row.ticketNumber ? ` · ticket #${row.ticketNumber}` : ''}</small>
+      </article>) : dispatchState === 'ready' && <p>No dispatches recorded for this project.</p>}
+    </details>
+    <details><summary>Plan a project load</summary>
+      {canEdit && project.status === 'active' ? <div className="dispatch-live-form">
+        <label>Driver<select value={draft.driverHash} onChange={event => setDraft(value => ({ ...value, driverHash: event.target.value, dropoff: project.driverDisposals?.[event.target.value]?.name || value.dropoff }))}><option value="">Select driver</option>{roster.map(hash => <option key={hash} value={hash}>{driverName(hash)}</option>)}</select></label>
+        <label>Pickup well / location<input value={draft.pickup} onChange={event => setDraft(value => ({ ...value, pickup: event.target.value }))} list="live-project-pickups" /></label>
+        <datalist id="live-project-pickups">{allDisposals.filter(row => !draft.pickup || row.well_name.toLowerCase().includes(draft.pickup.toLowerCase())).slice(0, 40).map((row, index) => <option key={`${row.well_name}-${index}`} value={row.well_name} />)}</datalist>
+        <label>Drop-off<input value={draft.dropoff} onChange={event => setDraft(value => ({ ...value, dropoff: event.target.value }))} list="live-project-dropoffs" /></label>
+        <datalist id="live-project-dropoffs">{allDisposals.filter(row => !draft.dropoff || row.well_name.toLowerCase().includes(draft.dropoff.toLowerCase())).slice(0, 40).map((row, index) => <option key={`${row.well_name}-${index}`} value={row.well_name} />)}</datalist>
+        <label>Loads<input type="number" min={1} max={20} value={draft.loadCount} onChange={event => setDraft(value => ({ ...value, loadCount: Number(event.target.value) }))} /></label>
+        {project.jobType !== 'pw' && <label className="dispatch-live-checkbox"><input type="checkbox" checked={draft.splitTicket} onChange={event => setDraft(value => ({ ...value, splitTicket: event.target.checked }))} />Split tickets</label>}
+        {draft.splitTicket && <><label>Pickup BBL per load<input inputMode="decimal" value={draft.pickupBbls} onChange={event => setDraft(value => ({ ...value, pickupBbls: event.target.value }))} /></label><label>Planned delivery BBL per load<input inputMode="decimal" value={draft.deliveryBbls} onChange={event => setDraft(value => ({ ...value, deliveryBbls: event.target.value }))} /></label></>}
+        {loadError && <p role="alert">{loadError}</p>}
+        <button type="button" disabled={sending || !draft.driverHash || !draft.pickup.trim() || (draft.splitTicket && !draft.dropoff.trim())} onClick={async () => {
+          setSending(true); setLoadError('');
+          try { await onDispatchLoad(draft, workflow); setDraft({ driverHash: draft.driverHash, pickup: '', dropoff: draft.dropoff, loadCount: 1, splitTicket: false, pickupBbls: '', deliveryBbls: '' }); setWorkflow(createServiceWorkWorkflow()); }
+          catch (error) { setLoadError(error instanceof Error ? error.message : 'Could not dispatch this load'); }
+          finally { setSending(false); }
+        }}>{sending ? 'Sending…' : 'Dispatch load'}</button>
+      </div> : <p>Load planning is available while this project is active.</p>}
+    </details>
+    <details><summary>Driver roster ({roster.length})</summary>
+      <DispatchDriverPicker title="Shift availability" drivers={drivers.filter(row => roster.includes(row.key))}
+        selectedKeys={new Set(roster)} onSelect={() => {}} selection="multiple" disabledSelection
+        shiftDate={shiftDate} onShiftDateChange={onShiftDateChange} onShiftChange={onShiftChange}
+        shiftDot={shiftDot} readOnlyShifts={!canEdit} />
+      {(['day', 'night'] as const).map(shift => <div key={shift}><h3>{shift === 'day' ? 'Day' : 'Night'} shift</h3>{(shift === 'day' ? project.dayDriverHashes || [] : project.nightDriverHashes || []).map(hash => canEdit ? <DriverDisposalRow key={hash} hash={hash} name={driverName(hash)} disposal={project.driverDisposals?.[hash]}
+        borderColor="border-slate-600" allDisposals={allDisposals}
+        onRemove={() => { if (!project.id) return; const field = shift === 'day' ? 'dayDriverHashes' : 'nightDriverHashes'; onUpdateProject(project.id, { [field]: (project[field] || []).filter(value => value !== hash) }); }}
+        onSetDisposal={value => { if (project.id) onUpdateProject(project.id, { [`driverDisposals.${hash}`]: value }); }} />
+        : <div key={hash} className="dispatch-live-roster"><span>{driverName(hash)}{project.driverDisposals?.[hash]?.name ? ` · ${project.driverDisposals[hash].name}` : ''}</span></div>)}{!(shift === 'day' ? project.dayDriverHashes || [] : project.nightDriverHashes || []).length && <p>No drivers assigned.</p>}</div>)}
+      {canEdit && <div className="dispatch-live-form"><label>Shift<select value={addShift} onChange={event => setAddShift(event.target.value as 'day' | 'night')}><option value="day">Day</option><option value="night">Night</option></select></label><label>Driver<select value={addDriver} onChange={event => setAddDriver(event.target.value)}><option value="">Select driver</option>{drivers.map(row => <option key={row.key} value={row.key}>{row.legalName || row.displayName}</option>)}</select></label><button type="button" disabled={!addDriver} onClick={() => { if (!project.id || !addDriver) return; const field = addShift === 'day' ? 'dayDriverHashes' : 'nightDriverHashes'; const other = addShift === 'day' ? 'nightDriverHashes' : 'dayDriverHashes'; onUpdateProject(project.id, { [field]: [...new Set([...(project[field] || []), addDriver])], [other]: (project[other] || []).filter(value => value !== addDriver) }); if (!roster.includes(addDriver)) onAddDriver(addDriver); setAddDriver(''); }}>Add / move driver</button></div>}
+    </details>
+    <details><summary>Shift updates ({project.updates?.length || 0})</summary>
+      {[...(project.updates || [])].reverse().map((entry, index) => <article key={`${entry.timestamp}-${index}`} className="dispatch-live-activity"><strong>{entry.shift === 'day' ? 'Day' : 'Night'} · {entry.author}</strong><span>{formatDispatchTime(entry.timestamp)}</span><p>{entry.text}</p></article>)}
+      {!(project.updates || []).length && <p>No shift updates recorded.</p>}
+      {canEdit && <div className="dispatch-live-form"><label>Shift<select value={updateShift} onChange={event => setUpdateShift(event.target.value as 'day' | 'night')}><option value="day">Day</option><option value="night">Night</option></select></label><label>Update<textarea value={update} onChange={event => setUpdate(event.target.value)} rows={3} /></label><button type="button" disabled={!update.trim()} onClick={pushUpdate}>Post update</button></div>}
+    </details>
+    <details><summary>Recorded load history ({projectInvoices.length})</summary>
+      {invoiceState === 'loading' && <p>Loading recorded loads…</p>}
+      {invoiceState === 'error' && <p role="alert">Recorded load history is unavailable.</p>}
+      {invoiceState === 'ready' && projectInvoices.map(row => <article key={row.id} className="dispatch-live-activity"><strong>{row.invoiceNumber || 'Invoice number unavailable'}</strong><span>{row.status || 'Status unavailable'}</span><p>{row.driverName || 'Driver unavailable'} · {row.wellName || 'Well unavailable'}</p><small>{row.totalBarrels == null ? 'BBL unavailable' : `${row.totalBarrels.toLocaleString()} BBL`} · {row.ticketCount || 0} tickets · {formatDispatchTime(row.createdAt)}</small></article>)}
+      {invoiceState === 'ready' && !projectInvoices.length && <p>No recorded loads yet.</p>}
+    </details>
+  </div>;
+}
 
 function ProjectDetailPanel({ project, projectDispatches, projectInvoices, drivers, shiftDate, onShiftDateChange, onShiftChange, shiftDot, readOnlyShifts, allDisposals, cancelDispatch, onStatusChange, onAddDriver, onUpdateProject, onDispatchLoad }: {
   project: Project;

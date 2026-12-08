@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+
+// Keep the real page bridge inside Live Dispatch. The board fixture below
+// exercises the click; these assertions catch a later rewire to legacy cards.
+const dispatchPage = readFileSync('src/app/dispatch/page.tsx', 'utf8');
+const openHandler = dispatchPage.match(/onOpen=\{jobId => \{([\s\S]*?)\}\}\s*onEdit=/)?.[1] || '';
+assert.match(openHandler, /setBoardFocus\(jobId\)/);
+assert.doesNotMatch(openHandler, /setBoardMode\('builder'\)|setWorkspaceTab\('jobs'\)|router\.push/);
+const detailDrawer = dispatchPage.match(/boardMode === 'overview' && boardFocus[\s\S]*?boardMode === 'overview' && boardCompleted/)?.[0] || '';
+assert.match(detailDrawer, /LiveDispatchProjectDetails/);
+assert.doesNotMatch(detailDrawer, /renderProjectPanel\(project\)|<ProjectDetailPanel/);
+assert.match(detailDrawer, /well && assignments\.length === 0 && canCreateDispatch/,
+  'an active production job must not offer a second assignment from its details');
 
 const output = await build({ stdin: { contents: `
 import React, { useState } from 'react';
