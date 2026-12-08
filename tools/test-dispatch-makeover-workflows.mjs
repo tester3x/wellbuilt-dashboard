@@ -168,12 +168,15 @@ try {
   assert.equal(await loadInput.inputValue(), '1');
   assert.equal(await loadInput.evaluate(input => document.activeElement === input && input.selectionStart === 0 && input.selectionEnd === 1), true,
     'opening assignment selects the default count so typing replaces it');
-  await page.keyboard.type('12');
-  assert.equal(await loadInput.inputValue(), '12');
+  await page.keyboard.type('3');
+  assert.equal(await loadInput.inputValue(), '3');
+  await page.keyboard.type('4');
+  assert.equal(await loadInput.inputValue(), '4', 'each digit replaces the previous load count');
   await loadInput.fill('');
   assert.equal(await loadInput.inputValue(), '', 'the field can be cleared before entering a new count');
   assert(await assignDialog.getByRole('button', {name:'Assign now'}).isDisabled());
-  await loadInput.fill('12');
+  await loadInput.fill('34');
+  assert.equal(await loadInput.inputValue(), '4', 'mobile keypad input uses the newest digit');
   assert.equal(await loadInput.evaluate(input => Number.parseFloat(getComputedStyle(input).fontSize)), 48,
     'load count should be visually prominent');
   const actions = assignDialog.locator('.assignment-actions button');
@@ -186,7 +189,8 @@ try {
     'assignment controls must fit a narrow phone');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
     'assignment popup must not cause horizontal page overflow');
-  await page.getByRole('button', {name:'Assign now'}).click();
-  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['assign','well:Gabriel 4','d2',12]);
+  await loadInput.focus();
+  await page.keyboard.press('Enter');
+  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['assign','well:Gabriel 4','d2',4]);
   console.log('PASS Live Dispatch board actions, confirmation, optional reason, server refusal and retained ready well.');
 } finally { await browser.close(); server.close(); }

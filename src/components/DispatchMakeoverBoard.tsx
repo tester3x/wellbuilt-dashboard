@@ -87,7 +87,7 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
   const [loadsInput, setLoadsInput] = useState('1');
   const loadInputRef = useRef<HTMLInputElement>(null);
   const loads = Number(loadsInput);
-  const validLoads = /^\d+$/.test(loadsInput) && Number.isSafeInteger(loads) && loads >= 1 && loads <= 20;
+  const validLoads = /^[1-9]$/.test(loadsInput);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [crewBusy, setCrewBusy] = useState<string | null>(null);
@@ -149,7 +149,7 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
   }
   async function confirmAssignment() {
     if (!selection || !selectedJob || busy) return;
-    if (!validLoads) { setError('Enter 1–20 loads.'); loadInputRef.current?.focus(); return; }
+    if (!validLoads) { setError('Enter 1–9 loads.'); loadInputRef.current?.focus(); return; }
     if (selectedDrivers.length !== selection.driverKeys.length || selectedDrivers.some(driver => !driver.eligible || driver.activeJobs > 0)) {
       setError('One or more selected drivers are unavailable or already working. Refresh the roster and remove them before assigning.'); return;
     }
@@ -252,9 +252,16 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
       {selectedDrivers.some(driver => driver.activeJobs > 0) && <p className="warning">A selected driver is busy. Queue next is not available until the driver ticket workflow supports it. Choose free drivers for immediate assignment.</p>}
       {selectedDrivers.length > 1 && <p>Drivers save one at a time. If one fails, successful assignments stay saved and only the remaining drivers stay selected for retry.</p>}
       {error && <p role="alert" className="warning">{error}</p>}
-      <div className="assignment-controls"><label className="assignment-loads">Loads<input ref={loadInputRef} type="text" inputMode="numeric" pattern="[0-9]*" value={loadsInput} onChange={event => setLoadsInput(event.target.value.replace(/\D/g, ''))} onFocus={event => event.currentTarget.select()} aria-invalid={!validLoads} aria-describedby="assignment-loads-hint" /></label>
+      <div className="assignment-controls"><label className="assignment-loads">Loads<input ref={loadInputRef} type="text" inputMode="numeric" pattern="[1-9]" value={loadsInput} onKeyDown={event => {
+        if (/^[0-9]$/.test(event.key)) { event.preventDefault(); if (event.key !== '0') setLoadsInput(event.key); }
+        else if (event.key === 'Enter') { event.preventDefault(); if (!event.repeat) void confirmAssignment(); }
+      }} onChange={event => {
+        const digit = [...event.target.value].reverse().find(character => /^[1-9]$/.test(character));
+        if (digit) setLoadsInput(digit);
+        else if (!event.target.value) setLoadsInput('');
+      }} onFocus={event => event.currentTarget.select()} aria-invalid={!validLoads} aria-describedby="assignment-loads-hint" /></label>
         <div className="dialog-actions assignment-actions"><button type="button" disabled={busy} onClick={() => setSelection(null)}>Cancel</button><button type="button" className="primary" disabled={busy || !validLoads || selectedDrivers.some(driver => driver.activeJobs > 0)} onClick={confirmAssignment}>{busy ? 'Assigning…' : activeSelection ? 'Add to job' : 'Assign now'}</button></div></div>
-      <small id="assignment-loads-hint" className="assignment-loads-hint">1–20 loads</small>
+      <small id="assignment-loads-hint" className="assignment-loads-hint">1–9 loads · Enter to assign</small>
     </div></div>}
     {cancelJob && <div className="dispatch-assign-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !cancelBusy) setCancelJobId(null); }}><div role="dialog" aria-modal="true" aria-labelledby="dispatch-cancel-title" className="dispatch-assign-dialog">
       <h2 id="dispatch-cancel-title">Cancel {cancelJob.title}?</h2>
