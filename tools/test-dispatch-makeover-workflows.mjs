@@ -77,8 +77,8 @@ try {
   assert(identityBox && volumeBox && volumeBox.x > identityBox.x + identityBox.width && Math.abs(volumeBox.y - identityBox.y) < 10,
     'desktop well identity and estimated volume must occupy one horizontal row');
   if (process.env.WB_COMPACT_SCREENSHOT_DIR) await availableWell.screenshot({path:`${process.env.WB_COMPACT_SCREENSHOT_DIR}/available-desktop.png`});
-  assert(await availableWell.getByText('Measured', { exact:true }).isVisible());
-  assert(await availableWell.getByText("12'").isVisible());
+  assert(await availableWell.locator('.dispatch-available-reading').getByText('Level:', { exact:false }).isVisible());
+  assert(await availableWell.getByText("12'", { exact:false }).isVisible());
   assert(await availableWell.getByText('Verify current level').isVisible());
   assert(await availableWell.getByText('1 Load').isVisible());
   assert(await availableWell.getByText('Pull at', { exact:false }).isVisible());
