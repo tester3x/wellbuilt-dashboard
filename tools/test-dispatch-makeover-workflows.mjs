@@ -162,8 +162,31 @@ try {
     .getByRole('button', {name:'Select Driver Day Off'}).isDisabled());
   await offShift.getByRole('button', {name:'Select Driver Two'}).click();
   await page.locator('.job-card').filter({hasText:'Gabriel 4'}).getByRole('button', {name:'Assign'}).click();
-  assert(await page.getByRole('dialog', {name:'Assign drivers to Gabriel 4'}).getByText(/Pre-assignment: this job is sent as pending/).isVisible());
+  const assignDialog = page.getByRole('dialog', {name:'Assign drivers to Gabriel 4'});
+  assert(await assignDialog.getByText(/Pre-assignment: this job is sent as pending/).isVisible());
+  const loadInput = assignDialog.getByRole('textbox', {name:'Loads'});
+  assert.equal(await loadInput.inputValue(), '1');
+  assert.equal(await loadInput.evaluate(input => document.activeElement === input && input.selectionStart === 0 && input.selectionEnd === 1), true,
+    'opening assignment selects the default count so typing replaces it');
+  await page.keyboard.type('12');
+  assert.equal(await loadInput.inputValue(), '12');
+  await loadInput.fill('');
+  assert.equal(await loadInput.inputValue(), '', 'the field can be cleared before entering a new count');
+  assert(await assignDialog.getByRole('button', {name:'Assign now'}).isDisabled());
+  await loadInput.fill('12');
+  assert.equal(await loadInput.evaluate(input => Number.parseFloat(getComputedStyle(input).fontSize)), 48,
+    'load count should be visually prominent');
+  const actions = assignDialog.locator('.assignment-actions button');
+  const cancelBox = await actions.nth(0).boundingBox();
+  const assignBox = await actions.nth(1).boundingBox();
+  assert(cancelBox && assignBox && assignBox.y > cancelBox.y + cancelBox.height - 1 && assignBox.width < 130,
+    'compact actions should stack on the right');
+  await page.setViewportSize({width:344,height:800});
+  assert.equal(await assignDialog.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth), true,
+    'assignment controls must fit a narrow phone');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
+    'assignment popup must not cause horizontal page overflow');
   await page.getByRole('button', {name:'Assign now'}).click();
-  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['assign','well:Gabriel 4','d2',1]);
+  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['assign','well:Gabriel 4','d2',12]);
   console.log('PASS Live Dispatch board actions, confirmation, optional reason, server refusal and retained ready well.');
 } finally { await browser.close(); server.close(); }
