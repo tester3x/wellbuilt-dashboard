@@ -1,7 +1,7 @@
 const fs=require('fs'),cp=require('child_process'),assert=require('assert/strict'),ts=require('typescript'),esbuild=require('esbuild'),http=require('http'),{chromium}=require('playwright');
 const pageFile='src/app/settings/page.tsx',before=cp.execFileSync('git',['show','73db5392:'+pageFile],{encoding:'utf8'}),after=fs.readFileSync(pageFile,'utf8');
 function contracts(s){const sf=ts.createSourceFile('x.tsx',s,99,true,4),out=[];function visit(n){if(ts.isJsxSelfClosingElement(n)&&/Card$/.test(n.tagName.getText(sf))){out.push(n.getText(sf).replace(/\s+/g,' ').replace(/onCreateJobType=\{[^\n]+?\}\s*\/>/,'/>'));}ts.forEachChild(n,visit)}visit(sf);return out.sort()}
-const old=contracts(before),cur=contracts(after);assert.equal(old.length,cur.length);for(const x of old.filter(x=>!x.startsWith('<RateSheetsCard')))assert(cur.includes(x),'Retained card/permission props: '+x);assert(after.includes("setActiveSection('field'); setNewJobTypeRequest"));
+const old=contracts(before),cur=contracts(after);assert.equal(cur.length,old.length+1);assert.equal(cur.filter(x=>x.startsWith('<NumberSeriesCard')).length,1);for(const x of old.filter(x=>!x.startsWith('<RateSheetsCard')))assert(cur.includes(x),'Retained card/permission props: '+x);assert(after.includes("setActiveSection('field'); setNewJobTypeRequest"));
 const cards=[...after.matchAll(/import \{ (\w+Card) \} from '([^']+)'/g)].map(m=>[m[2],m[1]]);const mocks={
  '@/contexts/AuthContext':`const state=({user:{uid:'local',role:'admin',companyId:'test'},userCompany:{id:'test'},authResolved:true,loading:false,operatingCompanyId:'test',selectOperatingCompany:()=>{}});export const useAuth=()=>state`,
  '@/lib/auth':`export const hasCapability=()=>true`,
