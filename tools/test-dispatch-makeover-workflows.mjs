@@ -21,6 +21,10 @@ assert.doesNotMatch(detailDrawer, /boardFocus === `well:\$\{row\.wellName\}`/,
   'a well name cannot join previous jobs into current details');
 assert.match(detailDrawer, /Well History — separate completed jobs/);
 assert.match(detailDrawer, /Live well status suggestion · no saved job to cancel/);
+const boardAssignHandlers = dispatchPage.match(/onAssign=\{async \(jobId, driverKey, loads\) => \{([\s\S]*?)onCrewToggle=/)?.[1] || '';
+assert.match(boardAssignHandlers, /preDispatchBlocked\(/, 'dated day-off safeguards remain');
+assert.doesNotMatch(boardAssignHandlers, /driverShiftDot\(driver\)\.title !== 'On shift'/,
+  'off-shift drivers must remain assignable for pre-dispatch');
 
 const output = await build({ stdin: { contents: `
 import React, { useState } from 'react';
@@ -41,7 +45,9 @@ function Fixture() {
   const [allowCancel, setAllowCancel] = useState(true);
   window.events ||= [];
   window.setCancelPermission = setAllowCancel;
-  return <DispatchMakeoverBoard drivers={[{key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0}]}
+  return <DispatchMakeoverBoard drivers={[{key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0},
+    {key:'d2',name:'Driver Two',eligible:true,onShift:false,activeJobs:0,queuedJobs:0},
+    {key:'d3',name:'Driver Day Off',eligible:false,onShift:false,activeJobs:0,queuedJobs:0}]}
     planningLoadBbls={140} canManagePlanningSize={true} onSavePlanningSize={async size => window.events.push(['size',size])}
     available={available} active={[{id:'dispatch:dec7',title:'Gabriel 7',kind:'production',status:'in progress',
       pickup:'Gabriel 7',dropoff:'Hydro Clear',stageCode:'en_route_dropoff',destination:'Hydro Clear',
@@ -149,5 +155,15 @@ try {
   assert.deepEqual((await page.evaluate(() => window.events)).filter(row => row[0] === 'cancel'), [
     ['cancel','project:p1','No longer needed'],['cancel','project:p1','No longer needed'],
   ]);
+  const offShift = page.locator('.driver-card').filter({hasText:'Driver Two'});
+  assert(await offShift.getByText('Off shift · pre-assign').isVisible());
+  assert(await offShift.getByRole('button', {name:'Select Driver Two'}).isEnabled());
+  assert(await page.locator('.driver-card').filter({hasText:'Driver Day Off'})
+    .getByRole('button', {name:'Select Driver Day Off'}).isDisabled());
+  await offShift.getByRole('button', {name:'Select Driver Two'}).click();
+  await page.locator('.job-card').filter({hasText:'Gabriel 4'}).getByRole('button', {name:'Assign'}).click();
+  assert(await page.getByRole('dialog', {name:'Assign drivers to Gabriel 4'}).getByText(/Pre-assignment: this job is sent as pending/).isVisible());
+  await page.getByRole('button', {name:'Assign now'}).click();
+  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['assign','well:Gabriel 4','d2',1]);
   console.log('PASS Live Dispatch board actions, confirmation, optional reason, server refusal and retained ready well.');
 } finally { await browser.close(); server.close(); }

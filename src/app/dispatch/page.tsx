@@ -3481,16 +3481,16 @@ function DispatchPageInner() {
               || pwAssignmentByWell.has(well.wellName) || (well.ndicName && pwAssignmentByWell.has(well.ndicName)))
               throw new Error('This well is no longer eligible for assignment. Review its current status.');
             const driver = drivers.find(row => row.key === driverKey);
-            if (!driver || driverShiftDot(driver).title !== 'On shift' || preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title))
-              throw new Error('This driver is not currently eligible for dispatch.');
+            if (!driver || preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title))
+              throw new Error('This driver is unavailable on the planned date. Review their schedule.');
             if (user?.role === 'demo_viewer' && loads !== 1) throw new Error('Demo dispatch supports one load at a time.');
             await submitPWDispatch({ well, driverKey, loads });
           }}
           onAssignActive={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' && user?.role !== 'demo_viewer' ? async (jobId, driverKey, loads) => {
             if (user?.role === 'demo_viewer') throw new Error('Demo crew changes are unavailable.');
             const driver = drivers.find(row => row.key === driverKey);
-            if (!driver || driverShiftDot(driver).title !== 'On shift' || preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title))
-              throw new Error('This driver is not currently eligible for dispatch.');
+            if (!driver || preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title))
+              throw new Error('This driver is unavailable on the planned date. Review their schedule.');
             if (hasActiveDriverCommitment(dispatches, drivers, driverKey))
               throw new Error('This driver has another active job. Refresh and review their current work.');
             const sourceRows = dispatches.filter(row => isActiveDispatchCard(row)
