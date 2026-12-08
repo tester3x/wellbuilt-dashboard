@@ -74,6 +74,8 @@ export interface ExecuteServiceWorkInput {
   splitLoadCount?: number;
   splitLoadPlans?: SplitLoadPlanInput[];
   projectId?: string;
+  ticketSeriesId?: string;
+  invoiceSeriesId?: string;
   onsiteBy?: string;
   notes?: string;
   isSplitTicket?: boolean;
@@ -321,6 +323,8 @@ export async function executeServiceWorkWorkflow(
           assignedAt: new Date().toISOString(),
           assignedBy: userEmail || assignedBy || 'dashboard',
           ...(projectId ? { projectId } : {}),
+          ...(input.ticketSeriesId ? { ticketSeriesId: input.ticketSeriesId } : {}),
+          ...(input.invoiceSeriesId ? { invoiceSeriesId: input.invoiceSeriesId } : {}),
           ...(workflow.serviceGroupId ? { serviceGroupId: workflow.serviceGroupId } : {}),
           ...(requestedDrivers !== undefined ? { requestedDrivers } : {}),
           ...(assignedDrivers ? { assignedDrivers } : {}),

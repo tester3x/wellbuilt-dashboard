@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+
+const output = await build({ stdin: { contents: `
+import React, { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { DispatchMakeoverBoard } from './src/components/DispatchMakeoverBoard';
+function Fixture() {
+  const [available, setAvailable] = useState([
+    {id:'project:p1',title:'Saved project',kind:'project',subtitle:'Two drivers requested',assignable:false},
+    {id:'well:Gabriel 4',title:'Gabriel 4',kind:'production',subtitle:'Ready well'},
+  ]);
+  window.events ||= [];
+  return <DispatchMakeoverBoard drivers={[{key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0}]}
+    available={available} active={[]} loading={false} canAssign={true} canCancel={true}
+    onAssign={async (...args) => window.events.push(['assign',...args])}
+    onOpen={id => window.events.push(['open',id])}
+    onCreate={() => window.events.push(['create'])}
+    onCompleted={() => window.events.push(['completed'])}
+    onCancel={async (id, reason) => {window.events.push(['cancel',id,reason]);if(window.rejectCancel) throw Error('project_changed');setAvailable(rows => rows.filter(row => row.id !== id));}} />;
+}
+createRoot(document.getElementById('root')).render(<Fixture/>);
+`, loader: 'tsx', resolveDir: process.cwd() }, bundle: true, write: false, jsx: 'automatic', alias: { '@': process.cwd() + '/src' } });
+const server = http.createServer((req, res) => { res.setHeader('Content-Type', req.url === '/bundle.js' ? 'text/javascript' : 'text/html'); res.end(req.url === '/bundle.js' ? output.outputFiles[0].text : '<div id="root"></div><script src="/bundle.js"></script>'); });
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const browser = await chromium.launch({ headless: true });
+try {
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.locator('.job-card').filter({ hasText: 'Saved project' }).getByRole('button', { name: 'Details' }).click();
+  await page.getByRole('button', { name: 'Completed' }).click();
+  await page.getByRole('button', { name: '+ Create job' }).click();
+  assert.deepEqual((await page.evaluate(() => window.events)).slice(0,3), [
+    ['open','project:p1'],['completed'],['create'],
+  ]);
+  assert.equal(await page.getByRole('button', { name: 'Cancel', exact: true }).count(), 1,
+    'derived ready wells cannot be canceled like saved work');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert(await page.getByRole('dialog', { name: 'Cancel Saved project?' }).isVisible());
+  await page.getByRole('button', { name: 'Keep job' }).click();
+  assert.equal((await page.evaluate(() => window.events)).length, 3);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Reason (optional)' }).fill('No longer needed');
+  await page.evaluate(() => window.rejectCancel = true);
+  await page.getByRole('button', { name: 'Confirm cancellation' }).click();
+  assert(await page.getByRole('alert').getByText('project_changed').isVisible());
+  assert(await page.getByText('Saved project').first().isVisible());
+  await page.evaluate(() => window.rejectCancel = false);
+  await page.getByRole('button', { name: 'Confirm cancellation' }).click();
+  assert.equal(await page.getByText('Saved project').count(), 0);
+  assert.deepEqual((await page.evaluate(() => window.events)).filter(row => row[0] === 'cancel'), [
+    ['cancel','project:p1','No longer needed'],['cancel','project:p1','No longer needed'],
+  ]);
+  console.log('PASS Live Dispatch board actions, confirmation, optional reason, server refusal and retained ready well.');
+} finally { await browser.close(); server.close(); }

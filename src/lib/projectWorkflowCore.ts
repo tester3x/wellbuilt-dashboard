@@ -59,6 +59,8 @@ export interface ProjectDataInput {
   requiredBarrels?: number;
   plannedLoads?: number;
   requestedDrivers?: number;
+  ticketSeriesId?: string;
+  invoiceSeriesId?: string;
   driverSchedule: Record<string, string[]>;
   dayDriverHashes?: string[];
   nightDriverHashes?: string[];
@@ -155,6 +157,8 @@ export function projectImmutableIdentityMatches(
   if (Number(existing.requiredBarrels || 0) !== Number(input.requiredBarrels || 0)) return false;
   if (Number(existing.plannedLoads || 0) !== Number(input.plannedLoads || 0)) return false;
   if (Number(existing.requestedDrivers || 0) !== Number(input.requestedDrivers || 0)) return false;
+  if (String(existing.ticketSeriesId || '') !== String(input.ticketSeriesId || '')) return false;
+  if (String(existing.invoiceSeriesId || '') !== String(input.invoiceSeriesId || '')) return false;
 
   const existingWells = Array.isArray(existing.wellNames)
     ? [...existing.wellNames].map(w => String(w).trim()).sort()
@@ -249,6 +253,8 @@ export async function executeCreateProjectWorkflow(
           assignedAt: new Date().toISOString(),
           assignedBy: assignedBy || 'dashboard',
           projectId: workflow.projectId,
+          ...(projectData.ticketSeriesId ? { ticketSeriesId: projectData.ticketSeriesId } : {}),
+          ...(projectData.invoiceSeriesId ? { invoiceSeriesId: projectData.invoiceSeriesId } : {}),
           notes: projectData.notes || null,
           ...(driverDisposal ? {
             disposal: driverDisposal.name,

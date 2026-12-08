@@ -588,6 +588,7 @@ test('Repeated split plans mint one A/B family per physical load and retain iden
     splitLoadPlans: [{ id: 'pickup-b', wellName: 'Pickup B', ndicWellName: 'Pickup B',
       pickupBbls: '80', loadCount: 3, dropoff: 'SWD', splitBBbls: '80' }],
     isSplitTicket: true, serviceType: 'Flowback', assignedBy: 'tester', projectId: 'project-1',
+    ticketSeriesId: 'white-test', invoiceSeriesId: 'gold-test',
     onUiComplete: async () => { if (failUi) { failUi = false; throw new Error('ui_failed'); } },
   };
   await assert.rejects(() => executeServiceWorkWorkflow(params), /ui_failed/);
@@ -595,6 +596,8 @@ test('Repeated split plans mint one A/B family per physical load and retain iden
   const groups = new Map<string, Array<Record<string, any>>>();
   for (const record of records) {
     assert.equal(record.projectId, 'project-1');
+    assert.equal(record.ticketSeriesId, 'white-test');
+    assert.equal(record.invoiceSeriesId, 'gold-test');
     const family = groups.get(record.splitGroupId) || [];
     family.push(record);
     groups.set(record.splitGroupId, family);
@@ -678,6 +681,8 @@ test('Item 18: Project write succeeds', async () => {
       projectedEndDate: null,
       status: 'active',
       jobType: 'pw',
+      ticketSeriesId: 'white-test',
+      invoiceSeriesId: 'gold-test',
       serviceType: null,
       notes: null,
       driverSchedule: {},
@@ -688,6 +693,8 @@ test('Item 18: Project write succeeds', async () => {
   });
 
   assert.equal(store.has(pwf.projectId), true, 'project document written');
+  assert.equal(store.get(pwf.projectId)?.ticketSeriesId, 'white-test');
+  assert.equal(store.get(pwf.projectId)?.invoiceSeriesId, 'gold-test');
   assert.equal(pwf.projectCommitted, true, 'project marked committed');
 });
 

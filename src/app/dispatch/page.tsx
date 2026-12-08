@@ -242,13 +242,16 @@ interface Project {
   startDate: string;           // ISO date
   projectedEndDate?: string;   // ISO date
   actualEndDate?: string;
-  status: 'active' | 'paused' | 'completed';
+  status: 'active' | 'paused' | 'completed' | 'cancelled';
+  cancelReason?: string;
   jobType?: 'service' | 'pw';  // Default: 'service' (99% of projects are SW)
   serviceType?: string;        // e.g. 'Flowback', 'Rig Move', 'Mud Move'
   notes?: string;              // Job description (editable)
   requiredBarrels?: number;    // Authoritative target; never inferred from load count
   plannedLoads?: number;       // Scheduling estimate only
   requestedDrivers?: number;  // Staffing target, never an assignment cap
+  ticketSeriesId?: string;
+  invoiceSeriesId?: string;
   updates?: ProjectUpdate[];   // Shift handoff log
   dayDriverHashes?: string[];  // Day shift drivers
   nightDriverHashes?: string[];// Night shift drivers
@@ -687,7 +690,9 @@ function DispatchPageInner() {
     return tab === 'jobs' || tab === 'completed' || tab === 'cancelled' || tab === 'projects' ? 'jobs'
       : tab === 'queue' ? 'queue' : 'build';
   });
-  const [boardMode, setBoardMode] = useState<'overview' | 'detail'>(() => readInitialParam('tab') ? 'detail' : 'overview');
+  const [boardMode, setBoardMode] = useState<'overview' | 'detail' | 'builder'>(() => readInitialParam('tab') ? 'detail' : 'overview');
+  const [boardFocus, setBoardFocus] = useState<string | null>(null);
+  const [boardCompleted, setBoardCompleted] = useState(false);
   const [expandedBuilder,setExpandedBuilder]=useState(false);
   const [showBoardExceptions,setShowBoardExceptions]=useState(false);
   const [demoTourTarget, setDemoTourTarget] = useState<string | null>(null);
@@ -849,6 +854,8 @@ function DispatchPageInner() {
     setNewProjectWells(project.wellNames || []);
     setNewProjectServiceType(project.serviceType || '');
     setNewProjectJobType(project.jobType || 'service');
+    setTicketSeriesOverride(project.ticketSeriesId || '');
+    setInvoiceSeriesOverride(project.invoiceSeriesId || '');
     setBoardMode('detail'); setWorkspaceTab('build'); handleBuilderTabChange('projects');
   }
 
@@ -1383,7 +1390,7 @@ function DispatchPageInner() {
     if (!user) return;
     const firestore = getFirestoreDb();
     const constraints: any[] = [
-      where('status', 'in', ['active', 'paused']),
+      where('status', 'in', ['active', 'paused', 'cancelled']),
       orderBy('createdAt', 'desc'),
     ];
     // Hauler admin: only their company's projects. WB admin: all.
@@ -2365,6 +2372,18 @@ function DispatchPageInner() {
         ...(requiredBarrels !== null ? { requiredBarrels } : {}),
         ...(plannedLoads !== null ? { plannedLoads } : {}),
         ...(requestedDrivers !== null ? { requestedDrivers } : {}),
+        ...(MANAGED_SERIES_SERVICE_ENABLED && managedSeries.length ? (() => {
+          const ticket = presentedSeries({ companyId: viewedCompanyId || '', kind: 'ticket', operator: newProjectOperator,
+            overrideId: ticketSeriesOverride, companyDefaultId: seriesDefaults.ticket,
+            customerDefaults: seriesCustomerDefaults, rows: managedSeries });
+          const invoice = presentedSeries({ companyId: viewedCompanyId || '', kind: 'invoice', operator: newProjectOperator,
+            overrideId: invoiceSeriesOverride, companyDefaultId: seriesDefaults.invoice,
+            customerDefaults: seriesCustomerDefaults, rows: managedSeries });
+          if ((ticket.selectedId && !ticket.row) || (invoice.selectedId && !invoice.row))
+            throw new Error('Selected number series is no longer available. Refresh and review the job.');
+          return { ...(ticket.row ? { ticketSeriesId: ticket.row.id } : {}),
+            ...(invoice.row ? { invoiceSeriesId: invoice.row.id } : {}) };
+        })() : {}),
         driverSchedule: schedule,
         ...(dayHashes.length > 0 ? { dayDriverHashes: dayHashes } : {}),
         ...(nightHashes.length > 0 ? { nightDriverHashes: nightHashes } : {}),
@@ -2481,6 +2500,7 @@ function DispatchPageInner() {
     setNewProjectDriverDisposals({});
     setNewProjectJobType('service');
     setNewProjectServiceType('');
+    setTicketSeriesOverride(''); setInvoiceSeriesOverride('');
     setProjectWellSearch('');
     setProjectWorkflow(createProjectWorkflow());
   }
@@ -2586,6 +2606,7 @@ function DispatchPageInner() {
         operator: project.operatorName, serviceType: project.serviceType || 'Service Work',
         packageId: jobTypeToPackageId[project.serviceType || ''] || 'water-hauling',
         projectId: project.id, dropoff, splitABbls: draft.pickupBbls,
+        ticketSeriesId: project.ticketSeriesId, invoiceSeriesId: project.invoiceSeriesId,
         splitBBbls: draft.deliveryBbls, splitLoadCount: draft.loadCount,
         isSplitTicket: true, assignedBy: user?.email || 'dashboard',
         tenantId: sessionTenantId, userId: sessionUserId,
@@ -2607,6 +2628,8 @@ function DispatchPageInner() {
         status: 'pending', priority: 500,
         assignedAt: Timestamp.now(), assignedBy: user?.email || 'dashboard',
         projectId: project.id,
+        ...(project.ticketSeriesId ? { ticketSeriesId: project.ticketSeriesId } : {}),
+        ...(project.invoiceSeriesId ? { invoiceSeriesId: project.invoiceSeriesId } : {}),
         notes: project.notes || '',
         ...(dropoff ? { disposal: dropoff } : {}),
         ...(draft.loadCount > 1 ? { loadCount: draft.loadCount } : {}),
@@ -3274,7 +3297,7 @@ function DispatchPageInner() {
     <WellSearchStatusProvider wells={catalogRouteWells} nowMs={asOfMs}><div className="dashboard-viewport-shell bg-gray-900">
       <AppHeader />
 
-      <main data-dashboard-scroll="dispatch" data-dispatch-scroll="primary" className="dispatch-scroll-main dispatch-live-board px-4 py-4">
+      <main data-dashboard-scroll="dispatch" data-dispatch-scroll="primary" className={`dispatch-scroll-main dispatch-live-board px-4 py-4${boardMode === 'builder' ? ' dispatch-builder-focus' : ''}`}>
 
         {(message || readErrors.dispatches || readErrors.drivers || readErrors.wells || readErrors.operatorCatalog) && <div className="flex-shrink-0 mb-4">
           {/* Status message */}
@@ -3310,6 +3333,20 @@ function DispatchPageInner() {
           canAssign={canCreateDispatch && !statusUnavailable && !readErrors.wells && !dataLoading}
           canAddCrew={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' && canCreateDispatch && user?.role !== 'demo_viewer'}
           canManageCrew={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' && canCreateDispatch && user?.role !== 'demo_viewer'}
+          canCancel={process.env.NEXT_PUBLIC_DISPATCH_AVAILABLE_CANCEL_ENABLED === 'true' && canCreateDispatch && user?.role !== 'demo_viewer'}
+          onCancel={async (jobId, reason) => {
+            if (!jobId.startsWith('project:')) throw new Error('Only saved unassigned jobs can be canceled.');
+            ensureCanCreateDispatch();
+            const project = projects.find(row => row.id === jobId.slice(8));
+            if (!project || project.companyId !== viewedCompanyId || project.status !== 'active'
+              || dispatches.some(row => row.projectId === project.id)) {
+              throw new Error('This job changed or already has an assignment. Refresh the board.');
+            }
+            await httpsCallable(getFirebaseFunctions(), 'staffCancelAvailableProject')({
+              projectId: project.id, expectedRevision: project.revision || 0, reason,
+            });
+            setMessage(`${project.name} canceled. Its history is retained.`);
+          }}
           onAssign={async (jobId, driverKey, loads) => {
             if (statusUnavailable || readErrors.wells || dataLoading) throw new Error('Current well status is unavailable. Wait for a fresh reading before assigning.');
             const well = routeWells.find(row => `well:${row.wellName}` === jobId);
@@ -3371,32 +3408,63 @@ function DispatchPageInner() {
             setMessage(`Added ${driver.legalName || driver.displayName} to ${source.wellName}. Dispatch ${created.dispatchId} was saved for the driver's job drawer.`);
           } : undefined}
           onCrewToggle={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' ? toggleBoardCrew : undefined}
-          onOpen={jobId => {
-            if (jobId.startsWith('well:')) {
-              const well = routeWells.find(row => `well:${row.wellName}` === jobId);
-              if (well) openAssignModal(well);
-            } else if (jobId.startsWith('project:')) {
-              setSelectedProject(projects.find(project => `project:${project.id}` === jobId) || null);
-              setWorkspaceTab('jobs'); setRightPanelTab('projects');
-            } else { setWorkspaceTab('jobs'); setRightPanelTab('jobs'); }
-            setBoardMode('detail');
-          }}
+          onOpen={jobId => { setBoardCompleted(false); setBoardFocus(jobId); }}
           onEdit={jobId => {
             const project = jobId.startsWith('project:') ? projects.find(row => `project:${row.id}` === jobId) : null;
-            if (project) openProjectEditor(project);
-            else { setMessage('This job uses its existing details editor.'); setBoardMode('detail'); setWorkspaceTab('jobs'); }
+            if (project) { openProjectEditor(project); setBoardFocus(null); setBoardMode('builder'); }
+            else {
+              const source = dispatches.find(row => row.id && (
+                jobId === `dispatch:${row.id}` || jobId === `service:${row.serviceGroupId}` || jobId === `well:${row.wellName}`));
+              if (source?.jobType === 'service') openEditSwModal(source);
+              else setBoardFocus(jobId);
+            }
           }}
-          onCreate={() => { cancelProject(); handleBuilderTabChange('projects'); setBoardMode('detail'); setWorkspaceTab('build'); }}
-          onCompleted={() => { setBoardMode('detail'); setWorkspaceTab('jobs'); setRightPanelTab('completed'); }}
+          onCreate={() => { cancelProject(); handleBuilderTabChange('projects'); setBoardMode('builder'); setWorkspaceTab('build'); setBoardFocus(null); }}
+          onCompleted={() => { setBoardFocus(null); setBoardCompleted(true); }}
         />}
-        {boardMode === 'detail' && <><div className="dispatch-board-heading"><div><h1>Dispatch details</h1><p>Build assignments, review all wells, and manage job history.</p></div><div className="dispatch-board-summary" aria-label="Dispatch overview"><span>{queueReady?needsPullSplit.unassigned:'—'} ready · unassigned</span><button type="button" onClick={()=>{setRightPanelTab('cancelled');setWorkspaceTab('jobs');}}>{dispatches.filter(isCancelledDispatchCard).length} jobs need review</button></div></div>
+        {boardMode === 'overview' && boardFocus && (() => {
+          const job = [...makeoverAvailable, ...makeoverActive].find(row => row.id === boardFocus || row.groupId === boardFocus);
+          const project = boardFocus.startsWith('project:') ? projects.find(row => row.id === boardFocus.slice(8)) : null;
+          const well = boardFocus.startsWith('well:') ? routeWells.find(row => row.wellName === boardFocus.slice(5)) : null;
+          const assignments = dispatches.filter(row => row.id && (boardFocus === `dispatch:${row.id}`
+            || boardFocus === `project:${row.projectId}` || boardFocus === `service:${row.serviceGroupId}`
+            || boardFocus === `split:${row.splitGroupId}` || boardFocus === `well:${row.wellName}`));
+          return <div className="dispatch-board-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setBoardFocus(null); }}>
+            <section className="dispatch-board-drawer" role="dialog" aria-modal="true" aria-label="Job details">
+              <header><div><p className="dispatch-eyebrow">LIVE DISPATCH / JOB DETAILS</p><h2>{job?.title || project?.name || well?.ndicName || well?.wellName || 'Job unavailable'}</h2></div><button type="button" onClick={() => setBoardFocus(null)} aria-label="Close job details">×</button></header>
+              {job && <p>{job.subtitle || 'Ready for dispatch'} · {job.status || 'Available'}</p>}
+              {project && <dl><dt>Operator</dt><dd>{project.operatorName || '—'}</dd><dt>Required</dt><dd>{project.requiredBarrels == null ? 'Not set' : `${project.requiredBarrels} BBL`}</dd><dt>Planned loads</dt><dd>{project.plannedLoads ?? 'Not set'}</dd><dt>Drivers requested</dt><dd>{project.requestedDrivers ?? 'Not set'}</dd><dt>Pickup wells</dt><dd>{project.wellNames?.join(', ') || 'Not set'}</dd><dt>Notes</dt><dd>{project.notes || '—'}</dd></dl>}
+              {well && <dl><dt>Route</dt><dd>{well.route || '—'}</dd><dt>Ready estimate</dt><dd>{formatTTP(well, asOfMs)}</dd><dt>Current level</dt><dd>{projectWellLevel(well, asOfMs).estDisplay || 'Unavailable'}</dd></dl>}
+              {assignments.length > 0 && <><h3>Driver assignments</h3>{assignments.map(row => <article key={row.id} className="dispatch-board-assignment"><strong>{row.driverName || row.driverFirstName || 'Driver pending'}</strong><span>{row.status.replace(/_/g, ' ')}</span><p>{row.wellName}{row.disposal ? ` → ${row.disposal}` : ''} · {remainingDispatchLoads(row)} loads remaining</p>{(row.ticketSeriesId || row.invoiceSeriesId) && <small>Series: {row.ticketSeriesId || 'ticket default'} / {row.invoiceSeriesId || 'invoice default'}</small>}</article>)}</>}
+              <div className="dispatch-board-drawer-actions">
+                {project && canCreateDispatch && <button type="button" onClick={() => { openProjectEditor(project); setBoardMode('builder'); setBoardFocus(null); }}>Edit job</button>}
+                {well && canCreateDispatch && <button type="button" onClick={() => { openAssignModal(well); handleBuilderTabChange('pw'); setWorkspaceTab('build'); setBoardMode('builder'); setBoardFocus(null); }}>Plan assignment</button>}
+                {!project && !well && assignments[0]?.jobType === 'service' && canCreateDispatch && <button type="button" onClick={() => { openEditSwModal(assignments[0]); setBoardFocus(null); }}>Edit service work</button>}
+                <button type="button" onClick={() => setBoardFocus(null)}>Back to board</button>
+              </div>
+            </section>
+          </div>;
+        })()}
+        {boardMode === 'overview' && boardCompleted && <div className="dispatch-board-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setBoardCompleted(false); }}>
+          <section className="dispatch-board-drawer dispatch-board-completed" role="dialog" aria-modal="true" aria-label="Completed jobs">
+            <header><div><p className="dispatch-eyebrow">LIVE DISPATCH / HISTORY</p><h2>Completed jobs</h2></div><button type="button" onClick={() => setBoardCompleted(false)} aria-label="Close completed jobs">×</button></header>
+            <CompletedJobsPanel jobs={dispatches.filter(row => row.status === 'completed')} drivers={drivers}
+              allWells={locationCatalog} allDisposals={locationCatalog} highlightJobId={highlightJobId}
+              onHighlightClear={() => setHighlightJobId(null)} authenticatedCompanyId={user?.companyId || null}
+              updateCompletedJob={staffUpdateDispatch} />
+            {projects.some(row => row.status === 'cancelled') && <section aria-label="Canceled available jobs"><h3>Canceled available jobs</h3>
+              {projects.filter(row => row.status === 'cancelled').map(row => <article key={row.id} className="dispatch-board-assignment"><strong>{row.name}</strong><span>Canceled</span><p>{row.operatorName || 'No operator'} · {row.cancelReason || 'No reason entered'}</p></article>)}
+            </section>}
+          </section>
+        </div>}
+        {boardMode !== 'overview' && <><div className="dispatch-board-heading"><div><h1>{boardMode === 'builder' ? editingProject ? 'Edit job' : 'Create job' : 'Dispatch details'}</h1><p>{boardMode === 'builder' ? 'Build and review the assignment before sending it.' : 'Build assignments, review all wells, and manage job history.'}</p></div>{boardMode === 'detail' && <div className="dispatch-board-summary" aria-label="Dispatch overview"><span>{queueReady?needsPullSplit.unassigned:'—'} ready · unassigned</span><button type="button" onClick={()=>{setRightPanelTab('cancelled');setWorkspaceTab('jobs');}}>{dispatches.filter(isCancelledDispatchCard).length} jobs need review</button></div>}</div>
         <nav aria-label="Dispatch workspace" className="dispatch-board-navigation flex flex-wrap gap-2 mb-3 border-b border-gray-700 pb-2">
           <button type="button" className="dispatch-board-live-link" onClick={()=>{setBoardMode('overview');setRightPanelTab('jobs');setWorkspaceTab('jobs');if(builderTab==='water'||builderTab==='projects')handleBuilderTabChange('pw');setExpandedBuilder(false);}}>← Live board</button>
-          {independentJobPackage?.companyId === viewedCompanyId && independentJobPackage?.active === true && (
+          {boardMode === 'detail' && independentJobPackage?.companyId === viewedCompanyId && independentJobPackage?.active === true && (
             <a href="/dispatch/independent" className="inline-flex items-center rounded px-4 py-2 text-sm font-medium text-cyan-300 hover:bg-gray-800">Independent Dispatch</a>
           )}
-          <a href="/dispatch/fresh-water" className="inline-flex items-center rounded px-4 py-2 text-sm font-medium text-cyan-300 hover:bg-gray-800">Fresh Water Tanks</a>
-          {([
+          {boardMode === 'detail' && <a href="/dispatch/fresh-water" className="inline-flex items-center rounded px-4 py-2 text-sm font-medium text-cyan-300 hover:bg-gray-800">Fresh Water Tanks</a>}
+          {boardMode === 'detail' && ([
             ['jobs', 'Drivers & jobs'],
             ['build', 'Assignment'],
             ['queue', 'Wells to pull'],
@@ -3413,7 +3481,7 @@ function DispatchPageInner() {
           })}
         </nav>
 
-        <details className="dispatch-board-exceptions" onToggle={e=>setShowBoardExceptions(e.currentTarget.open)}><summary>Outside-driver assignments</summary>
+        {boardMode === 'detail' && <details className="dispatch-board-exceptions" onToggle={e=>setShowBoardExceptions(e.currentTarget.open)}><summary>Outside-driver assignments</summary>
           {showBoardExceptions&&<>
           {independentDispatchAccess?.companyId === viewedCompanyId && independentDispatchAccess?.enabled === true && (
           <ExternalAssignmentDeliveryPanel
@@ -3424,8 +3492,8 @@ function DispatchPageInner() {
           />
           )}
           </>}
-        </details>
-        {workspaceTab==='jobs'&&<LoadTransferPanel companyId={viewedCompanyId || null} />}
+        </details>}
+        {boardMode === 'detail' && workspaceTab==='jobs'&&<LoadTransferPanel companyId={viewedCompanyId || null} />}
 
         <div className={`dispatch-workspace${queueDetached ? ' is-queue-detached' : ''}${jobsDetached ? ' is-jobs-detached' : ''}${expandedBuilder||builderTab==='water'||builderTab==='projects'||builderTab==='sw'&&swSplitTicket?' is-builder-expanded':''}`}>
 
@@ -3489,13 +3557,13 @@ function DispatchPageInner() {
                   </select>
                 </div>
               )}
-              {(builderTab === 'pw' || builderTab === 'sw') && managedSeries.length > 0 && (
+              {(builderTab === 'pw' || builderTab === 'sw' || builderTab === 'projects') && managedSeries.length > 0 && (
                 <div className="mb-3 grid grid-cols-2 gap-2">
                   {(['ticket', 'invoice'] as const).map(bookKind => <label key={bookKind} className="text-xs text-gray-400">
                     {bookKind === 'ticket' ? 'White ticket series' : 'Gold invoice series'}
                     {(() => {
                       const mixedWells = builderTab === 'pw' && selectedWells.size > 1 && !builderOperator;
-                      const previewOperator = builderTab === 'pw' && assignTarget
+                      const previewOperator = builderTab === 'projects' ? newProjectOperator : builderTab === 'pw' && assignTarget
                         ? operatorForBuilderWell(assignTarget.wellName, allOperatorWells, assignTarget.ndicName) || builderOperator
                         : builderOperator;
                       const selected = presentedSeries({companyId: viewedCompanyId || '', kind: bookKind, operator: previewOperator,
@@ -3509,12 +3577,14 @@ function DispatchPageInner() {
                       </span>;
                     })()}
                     <select value={bookKind === 'ticket' ? ticketSeriesOverride : invoiceSeriesOverride}
+                      disabled={builderTab === 'projects' && !!editingProject}
                       onChange={e => bookKind === 'ticket' ? setTicketSeriesOverride(e.target.value) : setInvoiceSeriesOverride(e.target.value)}
                       className="block w-full bg-gray-900 border border-gray-700 rounded text-white p-1.5">
                       <option value="">Use customer / company default</option>
                       {managedSeries.filter(row => row.kind === bookKind).map(row => <option value={row.id} key={row.id}>{seriesExample(row)}</option>)}
                     </select>
                   </label>)}
+                  {builderTab === 'projects' && <p className="col-span-2 text-[11px] text-gray-400">The chosen series IDs are saved with this job and carried to each driver assignment. Existing jobs keep their original bindings.</p>}
                 </div>
               )}
 

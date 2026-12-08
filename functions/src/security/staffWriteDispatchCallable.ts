@@ -254,6 +254,15 @@ export const staffWriteDispatch = httpsV2.onCall(
         if (replay.result === 'already_exists') {
           return { result: 'already_exists' as const, dispatchId: id.dispatchId };
         }
+        const projectId = typeof fields.projectId === 'string' ? fields.projectId.trim() : '';
+        const projectRef = projectId ? fs.collection('projects').doc(projectId) : null;
+        if (projectRef) {
+          const projectSnap = await tx.get(projectRef);
+          const project = projectSnap.exists ? projectSnap.data() : null;
+          if (!project || project.companyId !== decided.companyId || project.status !== 'active') {
+            throw new httpsV2.HttpsError('failed-precondition', 'project_not_available');
+          }
+        }
         for (const [key, kind] of [['ticketSeriesId', 'ticket'], ['invoiceSeriesId', 'invoice']] as const) {
           let seriesId: string | null;
           try { seriesId = selectDispatchSeries({kind, jobOverride: fields[key],
@@ -289,6 +298,7 @@ export const staffWriteDispatch = httpsV2.onCall(
           if (conflict) throw new httpsV2.HttpsError('failed-precondition', 'driver_commitment_conflict');
         }
         if (batchRef) tx.update(batchRef, { dispatchByWell: { ...used, [wellName]: id.dispatchId } });
+        if (projectRef) tx.update(projectRef, { assignmentGateRevision: FieldValue.increment(1) });
         tx.create(ref, {
           ...fields,
           ...binding,

@@ -42,6 +42,7 @@ export {
 } from './adminDashboardCatalog';
 export { dismissDispatch } from './dismissDispatchCallable';
 export { staffWriteDispatch } from './staffWriteDispatchCallable';
+export { staffCancelAvailableProject } from './staffCancelAvailableProjectCallable';
 export { staffIssueDispatchBatch } from './staffIssueDispatchBatchCallable';
 export { staffReviseProject } from './staffReviseProjectCallable';
 export { staffSetDispatchRemoval } from './staffSetDispatchRemovalCallable';

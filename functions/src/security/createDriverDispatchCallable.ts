@@ -117,6 +117,9 @@ export const createDriverDispatchIfAbsent = httpsV2.onCall(
         assignedAt: FieldValue.serverTimestamp(),
         driverCreateAssignedAt: FieldValue.serverTimestamp(),
       });
+      if (projectId) tx.update(fs.collection('projects').doc(projectId), {
+        assignmentGateRevision: FieldValue.increment(1),
+      });
       // Immutable birth evidence; never backfill from a mutable assignment on replay.
       tx.create(fs.collection('driver_dispatch_births').doc(dispatchId), {
         dispatchId, companyId: driver.companyId, driverId: driver.driverId,

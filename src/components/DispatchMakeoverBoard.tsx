@@ -18,9 +18,11 @@ interface Props {
   onEdit?: (jobId: string) => void;
   onCreate: () => void;
   onCompleted: () => void;
+  canCancel?: boolean;
+  onCancel?: (jobId: string, reason: string) => Promise<void>;
 }
 
-export function DispatchMakeoverBoard({ drivers, available, active, loading, canAssign, canAddCrew, canManageCrew, onAssign, onAssignActive, onCrewToggle, onOpen, onEdit, onCreate, onCompleted }: Props) {
+export function DispatchMakeoverBoard({ drivers, available, active, loading, canAssign, canAddCrew, canManageCrew, canCancel, onCancel, onAssign, onAssignActive, onCrewToggle, onOpen, onEdit, onCreate, onCompleted }: Props) {
   const [dragged, setDragged] = useState<{ type: 'driver' | 'job'; id: string; driverKeys?: string[] } | null>(null);
   const [selectedDriverKeys, setSelectedDriverKeys] = useState<string[]>([]);
   const [selection, setSelection] = useState<{ jobId: string; driverKeys: string[] } | null>(null);
@@ -29,12 +31,25 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
   const [error, setError] = useState('');
   const [crewBusy, setCrewBusy] = useState<string | null>(null);
   const [crewError, setCrewError] = useState('');
+  const [cancelJobId, setCancelJobId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelError, setCancelError] = useState('');
   const orderedDrivers = sortBoardDrivers(drivers);
   const work = uniqueBoardJobs(available).sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99) || a.title.localeCompare(b.title));
   const activeJobs = groupActiveBoardJobs(active);
   const selectedDrivers = selection?.driverKeys.map(key => orderedDrivers.find(driver => driver.key === key)).filter((driver): driver is BoardDriver => !!driver) || [];
   const selectedJob = [...work, ...activeJobs].find(job => job.id === selection?.jobId);
   const activeSelection = activeJobs.some(job => job.id === selection?.jobId);
+  const cancelJob = work.find(job => job.id === cancelJobId);
+
+  async function confirmCancel() {
+    if (!cancelJob || !canCancel || !onCancel || cancelBusy) return;
+    setCancelBusy(true); setCancelError('');
+    try { await onCancel(cancelJob.id, cancelReason.trim()); setCancelJobId(null); setCancelReason(''); }
+    catch (cause) { setCancelError(cause instanceof Error ? cause.message : 'Cancellation failed. Refresh and retry.'); }
+    finally { setCancelBusy(false); }
+  }
 
   function select(jobId: string, driverKeys: string[]) {
     const selected = [...new Set(driverKeys)];
@@ -103,7 +118,7 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
       <section className="dispatch-makeover-panel available" aria-label="Available work"><header><h2>Available work</h2><span>{work.length} jobs</span></header>
         {loading ? <p role="status">Loading available work…</p> : work.length ? work.map(job => <article key={job.id} draggable={canAssign && job.assignable !== false} onDragStart={event => beginDrag(event, 'job', job.id)} onDragEnd={() => setDragged(null)} onDragOver={event => { if (dragged?.type === 'driver' && job.assignable !== false) event.preventDefault(); }} onDrop={event => { if (job.assignable !== false) drop(event, 'job', job.id); }} className="dispatch-makeover-card job-card">
           <div className="card-top"><strong>{job.title}</strong><span>{job.kind}</span></div><p>{job.subtitle || 'Ready for dispatch'}</p><small>{job.loads ? `${job.loads} load${job.loads === 1 ? '' : 's'}` : 'Assignment needed'}</small>
-          <div className="card-actions"><button type="button" onClick={() => onOpen(job.id)}>Details</button>{job.assignable === false
+          <div className="card-actions"><button type="button" onClick={() => onOpen(job.id)}>Details</button>{canCancel && onCancel && job.id.startsWith('project:') && <button type="button" onClick={() => { setCancelJobId(job.id); setCancelReason(''); setCancelError(''); }}>Cancel</button>}{job.assignable === false
             ? <button type="button" onClick={() => onOpen(job.id)}>Plan crew</button>
             : <button type="button" disabled={!canAssign || !orderedDrivers.some(row => row.eligible && row.onShift)} onClick={() => { const chosen = selectedDriverKeys.length ? selectedDriverKeys : orderedDrivers.filter(row => row.eligible && row.onShift && !row.activeJobs).slice(0, 1).map(row => row.key); select(job.id, chosen); }}>Assign</button>}</div>
         </article>) : <p className="empty">No work waiting for a driver.</p>}
@@ -121,6 +136,13 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
       {selectedDrivers.length > 1 && <p>Drivers save one at a time. If one fails, successful assignments stay saved and only the remaining drivers stay selected for retry.</p>}
       {error && <p role="alert" className="warning">{error}</p>}
       <div className="dialog-actions"><button type="button" disabled={busy} onClick={() => setSelection(null)}>Cancel</button><button type="button" className="primary" disabled={busy || selectedDrivers.some(driver => driver.activeJobs > 0)} onClick={confirmAssignment}>{busy ? 'Assigning…' : activeSelection ? 'Add to job' : 'Assign now'}</button></div>
+    </div></div>}
+    {cancelJob && <div className="dispatch-assign-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !cancelBusy) setCancelJobId(null); }}><div role="dialog" aria-modal="true" aria-labelledby="dispatch-cancel-title" className="dispatch-assign-dialog">
+      <h2 id="dispatch-cancel-title">Cancel {cancelJob.title}?</h2>
+      <p>This removes an unassigned saved job from Available Work and retains its canceled history. If a driver was assigned while this dialog was open, cancellation will be refused.</p>
+      <label>Reason (optional)<textarea value={cancelReason} maxLength={500} onChange={event => setCancelReason(event.target.value)} rows={3} /></label>
+      {cancelError && <p role="alert" className="warning">{cancelError}</p>}
+      <div className="dialog-actions"><button type="button" disabled={cancelBusy} onClick={() => setCancelJobId(null)}>Keep job</button><button type="button" className="primary" disabled={cancelBusy} onClick={() => void confirmCancel()}>{cancelBusy ? 'Canceling…' : 'Confirm cancellation'}</button></div>
     </div></div>}
   </div>;
 }
