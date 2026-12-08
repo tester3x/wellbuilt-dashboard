@@ -5,6 +5,7 @@ import { requireSecureDriver } from './requireDriverAuth';
 import { ACCEPT_REQUEST_KEYS, runAcceptDriverDispatch } from './operational/acceptDriverDispatch';
 import { DISPATCH_BINDING_KEYS } from './operational/dispatchPacketPin';
 import { REVISION_COLLECTION } from './operational/jobPacketRevisionStore';
+import { stageManagedAcceptanceProof } from './operational/managedAcceptanceProof';
 
 function throwFail(decided: { ok: false; reason: string; field?: string }): never {
   const msg = decided.field ? `${decided.reason}:${decided.field}` : decided.reason;
@@ -50,6 +51,12 @@ export const acceptDriverDispatch = httpsV2.onCall(
           const snap = await tx.get(fs.collection('companies').doc(id));
           return snap.exists ? (snap.data() as Record<string, unknown>) : null;
         },
+        stageManagedAcceptance: async verified => stageManagedAcceptanceProof(tx, fs, {
+          actor: { uid: driver.uid, driverId: driver.driverId, companyId: driver.companyId as string },
+          dispatchId: verified.dispatchId, invoiceDocId: verified.invoiceDocId,
+          deviceId: raw.deviceId, dispatch: verified.dispatch, invoice: null,
+          company: verified.company, jobTypeId: verified.jobTypeId, result: verified.result,
+        }),
         applyUpdate: (id, patch) => {
           const mapped: Record<string, unknown> = { ...patch };
           if (mapped.acceptedAt === true) mapped.acceptedAt = FieldValue.serverTimestamp();

@@ -536,6 +536,27 @@ describe('F1 acceptDriverDispatch provenance', () => {
     expect(updates).toHaveLength(0);
   });
 
+  it('stages protected acceptance after packet verification and before dispatch update', async () => {
+    const store = new MemoryStore();
+    const rev = await publishRevision(store);
+    const order: string[] = [];
+    const outcome = await runAcceptDriverDispatch({
+      dispatchId: 'd1', invoiceDocId: 'invoice_1',
+      caller: { driverId: DRIVER, companyId: COMPANY },
+      getDispatch: async () => boundJob(rev, { ticketSeriesId: 'a'.repeat(64) }),
+      getRevision: async id => ({ exists: true, data: store.revisions.get(id) }),
+      getCompany: async () => ({ managedTicketSeriesEnabled: true }),
+      stageManagedAcceptance: async verified => {
+        order.push('proof');
+        expect(verified).toMatchObject({ dispatchId: 'd1', invoiceDocId: 'invoice_1',
+          jobTypeId: 'pw', result: 'accepted' });
+      },
+      applyUpdate: () => { order.push('dispatch'); },
+    });
+    expect(outcome.ok).toBe(true);
+    expect(order).toEqual(['proof', 'dispatch']);
+  });
+
   it('callable loads the stored revision through the transaction reader', () => {
     const callable = readFileSync(join(__dirname, '..', '..', 'acceptDriverDispatchCallable.ts'), 'utf8');
     expect(callable).toMatch(/runAcceptDriverDispatch/);

@@ -117,6 +117,7 @@ export const ACCEPT_REQUEST_KEYS = Object.freeze([
   'invoiceDocId',
   'invoiceNumber',
   'targetStatus',
+  'deviceId',
 ] as const);
 
 export async function runAcceptDriverDispatch(input: {
@@ -129,6 +130,14 @@ export async function runAcceptDriverDispatch(input: {
   getInvoice?: (id: string) => Promise<Record<string, unknown> | null>;
   getRevision: (id: string) => Promise<{ exists: boolean; data?: Record<string, unknown> }>;
   getCompany?: (id: string) => Promise<Record<string, unknown> | null>;
+  stageManagedAcceptance?: (verified: {
+    dispatchId: string;
+    invoiceDocId?: string;
+    dispatch: Record<string, unknown>;
+    company: Record<string, unknown> | null;
+    jobTypeId: string;
+    result: 'accepted' | 'already_accepted';
+  }) => Promise<void>;
   applyUpdate: (id: string, patch: Record<string, unknown>) => void;
 }): Promise<StoreResult<{ result: 'accepted' | 'already_accepted'; status: string; dispatchId: string; revisionDocId: string }>> {
   const id = parseDispatchId(input.dispatchId);
@@ -172,6 +181,9 @@ export async function runAcceptDriverDispatch(input: {
   const pins = verifyDispatchPinsAgainstEnvelope(existing, loaded.envelope, input.caller.companyId, customJobTypes);
   if (!pins.ok) return pins;
   const revisionDocIdStr = loaded.revisionDocId;
+  await input.stageManagedAcceptance?.({ dispatchId: id.dispatchId, invoiceDocId: decided.invoiceDocId,
+    dispatch: existing, company: companyData, jobTypeId: pins.resolvedJobType.jobTypeId,
+    result: decided.result });
   if (decided.result === 'already_accepted') {
     return {
       ok: true,
