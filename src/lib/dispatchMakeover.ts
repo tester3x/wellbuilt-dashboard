@@ -1,6 +1,7 @@
 import { isActiveDispatchCard } from './dispatchActiveVisibility';
 import { dispatchDriverDisplayName, resolveDispatchDriver, type DriverIdentity } from './dispatchDriverIdentity';
 import { remainingDispatchLoads } from './dispatchJobStacks';
+import type { AvailableWellFacts } from './dispatchAvailableWell';
 
 export interface BoardDriver {
   key: string;
@@ -11,6 +12,9 @@ export interface BoardDriver {
   queuedJobs: number;
   currentWork?: string;
   nextAvailableAt?: number | null;
+  currentStage?: string;
+  destination?: string;
+  stageUpdatedAt?: unknown;
 }
 
 /** Free eligible drivers precede busy drivers; an unknown return time is never
@@ -37,7 +41,8 @@ export interface BoardJob { id: string; title: string; kind: 'service' | 'produc
   loads?: number; priority?: number; assignable?: boolean; requiredBarrels?: number; estimatedLoads?: number;
   hauledBarrels?: number; remainingBarrels?: number; needsDriver?: boolean; coverageUnknown?: boolean; requestedDrivers?: number;
   pickup?: string; dropoff?: string; stage?: string; destination?: string; stageUpdatedAt?: unknown;
-  stageCode?: string; loadsCompleted?: number; loadsAssigned?: number; stageKnown?: boolean; }
+  stageCode?: string; loadsCompleted?: number; loadsAssigned?: number; stageKnown?: boolean;
+  wellFacts?: AvailableWellFacts; operator?: string; serviceType?: string; }
 
 export function uniqueBoardJobs<T extends BoardJob>(jobs: T[]): T[] {
   return [...new Map(jobs.map(job => [job.id, job])).values()];

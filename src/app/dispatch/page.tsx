@@ -5,6 +5,7 @@ import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
 import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
 import { fillEmptyDraftField, parseJobRequest } from '@/lib/dispatchJobRequestParser';
 import { actualCompletedInvoiceBarrels, dispatchMatchesBoardFocus, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, type BoardCrewMember, type BoardJob } from '@/lib/dispatchMakeover';
+import { availableWellFacts } from '@/lib/dispatchAvailableWell';
 
 import { useEffect, useState, useMemo, useCallback, useRef, Suspense, type ReactNode } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
@@ -1773,13 +1774,18 @@ function DispatchPageInner() {
     ...projects.filter(project => project.status === 'active' && project.id
       && !dispatches.some(job => job.projectId === project.id))
       .map(project => ({ id: `project:${project.id}`, title: project.name, kind: 'project' as const,
-        subtitle: `${project.operatorName} · crew and load planning`, priority: 0, assignable: false })),
+        subtitle: `${project.serviceType || (project.jobType === 'pw' ? 'Production water' : 'Service work')} · ${project.operatorName || 'Operator not recorded'}`,
+        operator: project.operatorName, serviceType: project.serviceType,
+        pickup: project.wellNames?.join(', ') || undefined,
+        requiredBarrels: project.requiredBarrels, estimatedLoads: project.plannedLoads,
+        requestedDrivers: project.requestedDrivers, priority: 0, assignable: false })),
     ...routeWells.filter(well => classifyWell(well, asOfMs).state === 'pull-now'
       && !pwAssignmentByWell.has(well.wellName)
       && !(well.ndicName && pwAssignmentByWell.has(well.ndicName))
       && !suppressCompletedReentry(well))
       .map(well => ({ id: `well:${well.wellName}`, title: well.ndicName || well.wellName,
       kind: 'production' as const, subtitle: `${well.route || 'No route'} · ${formatTTP(well, asOfMs)}`,
+      wellFacts: well.routeType === 'freshwater' ? undefined : availableWellFacts(well, asOfMs),
       priority: classifyWell(well, asOfMs).sortOrder })),
   ], [routeWells, asOfMs, pwAssignmentByWell, pwCompletedByWell, projects, dispatches]);
   const makeoverActive = useMemo<BoardJob[]>(() => {
@@ -3379,12 +3385,19 @@ function DispatchPageInner() {
             const jobs = dispatches.filter(job => isActiveDispatchCard(job) && resolveDispatchDriver(job, drivers)?.key === driver.key);
             // Pending work is already committed to this driver. Do not show the
             // driver as free or describe that commitment as a safe next-job queue.
-            const active = jobs;
+            const active = [...jobs].sort((a, b) => {
+              const priority = (row: DispatchJob) => row.status === 'in_progress' ? 0 : row.status === 'accepted' ? 1 : row.status === 'paused' ? 2 : 3;
+              return priority(a) - priority(b);
+            });
+            const current = active[0];
             const shift = driverShiftDot(driver).title;
             return { key: driver.key, name: operationalDriverName(driver),
               onShift: shift === 'On shift', eligible: !preDispatchBlocked(driver, builderShiftDate, shift),
               activeJobs: active.length, queuedJobs: 0,
-              currentWork: active[0]?.ndicWellName || active[0]?.wellName || '' };
+              currentWork: current?.ndicWellName || current?.wellName || '',
+              currentStage: current?.driverStage?.replace(/_/g, ' ') || current?.status?.replace(/_/g, ' '),
+              destination: current?.driverDest || current?.hauledTo || current?.disposal || current?.disposalName,
+              stageUpdatedAt: current?.stageUpdatedAt };
           })}
           available={makeoverAvailable} active={makeoverActive}
           loading={driversLoading || !dispatchesLoaded || dataLoading}
