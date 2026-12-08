@@ -3333,7 +3333,7 @@ function DispatchPageInner() {
           canAssign={canCreateDispatch && !statusUnavailable && !readErrors.wells && !dataLoading}
           canAddCrew={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' && canCreateDispatch && user?.role !== 'demo_viewer'}
           canManageCrew={process.env.NEXT_PUBLIC_DISPATCH_CREW_LIFECYCLE_ENABLED === 'true' && canCreateDispatch && user?.role !== 'demo_viewer'}
-          canCancel={process.env.NEXT_PUBLIC_DISPATCH_AVAILABLE_CANCEL_ENABLED === 'true' && canCreateDispatch && user?.role !== 'demo_viewer'}
+          canCancel={canCreateDispatch && user?.role !== 'demo_viewer'}
           onCancel={async (jobId, reason) => {
             if (!jobId.startsWith('project:')) throw new Error('Only saved unassigned jobs can be canceled.');
             ensureCanCreateDispatch();
