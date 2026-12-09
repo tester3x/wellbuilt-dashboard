@@ -18,6 +18,8 @@ export interface CommitmentJob {
   source?: unknown;
   builderOwnership?: unknown;
   driverCreateAssignedAt?: unknown;
+  dispatchLoadGroupId?: unknown;
+  chatDispatchRequestId?: unknown;
 }
 
 export interface NextCommitment {
@@ -120,7 +122,7 @@ export function queuedDispatchId(companyId: string, driverId: string, commitment
 }
 
 export function conflictingCommitment(
-  jobs: CommitmentJob[], input: { companyId: string; driverId: string; dispatchId: string; splitGroupId?: string; staffBatchId?: string; verifiedHaulGroupId?: string; verifiedHaulAnchorId?: string; source: 'staff' | 'driver' },
+  jobs: CommitmentJob[], input: { companyId: string; driverId: string; dispatchId: string; splitGroupId?: string; staffBatchId?: string; verifiedHaulGroupId?: string; verifiedHaulAnchorId?: string; allowPendingProductionWater?: boolean; source: 'staff' | 'driver' },
 ): string | null {
   const group = input.splitGroupId?.trim() || '';
   for (const job of jobs) {
@@ -129,6 +131,9 @@ export function conflictingCommitment(
     // Planned split stops are one job family. A different independent job is
     // never silently made current or queued behind it.
     if (group && job.splitGroupId === group) continue;
+    // Only the server-verified PW chat birth requests this narrow exception.
+    // It creates pending loads, not permission to start another active job.
+    if (input.source === 'staff' && input.allowPendingProductionWater === true) continue;
     if (input.source === 'driver' && input.verifiedHaulGroupId && input.verifiedHaulAnchorId
       && (job.id === input.verifiedHaulAnchorId || job.haulGroupId === input.verifiedHaulGroupId)) continue;
     // A declared staff multi-well action is one intentional commitment family.
@@ -141,7 +146,7 @@ export function conflictingCommitment(
 
 export async function reserveDriverCommitment(
   tx: Transaction, fs: Firestore,
-  input: { companyId: string; driverId: string; dispatchId: string; splitGroupId?: string; staffBatchId?: string; verifiedHaulGroupId?: string; verifiedHaulAnchorId?: string; source: 'staff' | 'driver' },
+  input: { companyId: string; driverId: string; dispatchId: string; splitGroupId?: string; staffBatchId?: string; verifiedHaulGroupId?: string; verifiedHaulAnchorId?: string; allowPendingProductionWater?: boolean; source: 'staff' | 'driver' },
 ): Promise<string | null> {
   const guard = fs.collection(DRIVER_COMMITMENTS_COLLECTION).doc(commitmentDocumentId(input.companyId, input.driverId));
   await tx.get(guard);

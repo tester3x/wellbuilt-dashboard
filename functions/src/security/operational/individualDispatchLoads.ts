@@ -85,3 +85,14 @@ export function planChatBirthLoads(scope: LoadScope, requestId: string, count: n
   if (!planned) return null;
   return planned.map((row,i)=>({...row, id:i===0 ? requestId : row.id}));
 }
+
+/** Advance assignments may exist in DDJD while another load is running.
+ * A grouped individual load must not start while another independent load
+ * is active, and another job cannot start while such a load is active.
+ * Existing non-chat split and multi-haul behavior remains unchanged. */
+export function groupedLoadStartConflict(rows: LoadRow[], scope: LoadScope, target: LoadRow): string | null {
+  if (!inScope(target, scope)) return null; // caller separately enforces identity
+  const governed = (row: LoadRow) => validId(row.dispatchLoadGroupId) || validId(row.chatDispatchRequestId);
+  return rows.find(row => inScope(row, scope) && row.id !== target.id &&
+    active.has(text(row.status)) && (governed(target) || governed(row)))?.id || null;
+}

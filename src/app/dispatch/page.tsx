@@ -3491,7 +3491,7 @@ function DispatchPageInner() {
             const well = matches[0], driver = matchingDrivers[0];
             const facts = availableWellFacts(well, Date.now(), dispatchPlanningLoadBbls);
             if (well.routeType === 'freshwater' || well.isDown || well.currentLevel === 'DOWN' || well.pipelineOperation?.mode === 'running' || facts.measurementStale || (facts.availableLoads ?? 0) < count || suppressCompletedReentry(well)) throw new Error('Current well availability does not support this request');
-            if (preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title) || hasActiveDriverCommitment(dispatches, drivers, driver.key)) throw new Error('Requesting driver is not currently available');
+            if (preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title)) throw new Error('Requesting driver is not currently available');
             await submitPWDispatch({ well, driverKey: driver.key, loads: count, chatRequestId: request.id.slice(5) });
             setChatRequestRefresh(value => value + 1);
           }}

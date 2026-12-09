@@ -366,6 +366,7 @@ export async function writeDispatchWithVerifiedAccess(
             companyId: decided.companyId, driverId: fields.driverId,
             dispatchId: id.dispatchId,
             source: 'staff',
+            allowPendingProductionWater: !!chatLoads && jobType.jobTypeId === 'pw',
             splitGroupId: typeof fields.splitGroupId === 'string' ? fields.splitGroupId : undefined,
             staffBatchId: typeof fields.staffBatchId === 'string' ? fields.staffBatchId : undefined,
           });

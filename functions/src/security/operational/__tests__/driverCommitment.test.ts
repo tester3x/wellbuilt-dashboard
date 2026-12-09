@@ -93,3 +93,10 @@ test('a queue draft needs the exact selected pickup, destination, quantity, load
     { ...draft, extra: 'caller authority' },
   ]) expect(parseQueuedProjectDraft(invalid)).toBeNull();
 });
+
+test('verified staff PW advance reservations do not change existing work or authorize driver bypass', () => {
+  const jobs = [{id:'active',companyId:'company-a',driverId:'driver-a',status:'in_progress'}];
+  expect(conflictingCommitment(jobs,{...input,source:'staff',allowPendingProductionWater:true})).toBeNull();
+  expect(conflictingCommitment(jobs,{...input,source:'staff'})).toBe('active');
+  expect(conflictingCommitment(jobs,{...input,source:'driver',allowPendingProductionWater:true})).toBe('active');
+});

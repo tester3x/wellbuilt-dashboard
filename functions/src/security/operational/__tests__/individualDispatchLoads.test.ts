@@ -1,4 +1,4 @@
-import { planChatBirthLoads, individualLoadGroupId, planIndividualLoads, resolveExtraLoadTarget, selectRemovableLoad } from '../individualDispatchLoads';
+import { groupedLoadStartConflict, planChatBirthLoads, individualLoadGroupId, planIndividualLoads, resolveExtraLoadTarget, selectRemovableLoad } from '../individualDispatchLoads';
 
 const scope = {companyId:'company-a',driverId:'driver-a'};
 const group = individualLoadGroupId(scope,'anchor');
@@ -43,4 +43,14 @@ test('initial chat assignment keeps its first ID and creates distinct one-load c
   expect(rows.every(row=>row.loadCount===1 && row.loadsCompleted===0)).toBe(true);
   expect(planChatBirthLoads(scope,requestId,5)).toEqual(rows);
   expect(planChatBirthLoads(scope,'not-a-request',5)).toBeNull();
+});
+
+test('advance assignments remain pending until independent active work finishes', () => {
+  const other={...pending,id:'other',wellName:'Gabriel 5',dispatchLoadGroupId:'other-group'};
+  expect(groupedLoadStartConflict([anchor,other],scope,other)).toBe('anchor');
+  expect(groupedLoadStartConflict([{...anchor,status:'completed'},other],scope,other)).toBeNull();
+  expect(groupedLoadStartConflict([anchor,pending],scope,anchor)).toBeNull();
+  expect(groupedLoadStartConflict([anchor,{...other,driverId:'foreign',status:'accepted'}],scope,anchor)).toBeNull();
+  const service={...other,dispatchLoadGroupId:undefined,jobType:'service'};
+  expect(groupedLoadStartConflict([anchor,service],scope,service)).toBe('anchor');
 });

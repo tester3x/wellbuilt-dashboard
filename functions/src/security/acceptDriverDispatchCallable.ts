@@ -6,6 +6,7 @@ import { ACCEPT_REQUEST_KEYS, runAcceptDriverDispatch } from './operational/acce
 import { DISPATCH_BINDING_KEYS } from './operational/dispatchPacketPin';
 import { REVISION_COLLECTION } from './operational/jobPacketRevisionStore';
 import { stageManagedAcceptanceProof } from './operational/managedAcceptanceProof';
+import { groupedLoadStartConflict } from './operational/individualDispatchLoads';
 
 function throwFail(decided: { ok: false; reason: string; field?: string }): never {
   const msg = decided.field ? `${decided.reason}:${decided.field}` : decided.reason;
@@ -37,6 +38,13 @@ export const acceptDriverDispatch = httpsV2.onCall(
         targetStatus: raw.targetStatus,
         getDispatch: async (id) => {
           const snap = await tx.get(fs.collection('dispatches').doc(id));
+          const row = snap.data();
+          if (row && row.driverId === driver.driverId && row.companyId === driver.companyId) {
+            const jobs = await tx.get(fs.collection('dispatches').where('driverId', '==', driver.driverId));
+            const conflict = groupedLoadStartConflict(jobs.docs.map(doc=>({...doc.data(), id: doc.id})),
+              {companyId: driver.companyId as string, driverId: driver.driverId}, {...row,id});
+            if (conflict) throw new httpsV2.HttpsError('failed-precondition', 'finish_current_load_before_starting_another');
+          }
           return snap.exists ? (snap.data() as Record<string, unknown>) : null;
         },
         getInvoice: async (id) => {
