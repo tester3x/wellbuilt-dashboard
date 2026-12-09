@@ -63,7 +63,7 @@ export async function processChatAutoAssignment(requestId: string): Promise<void
     await writeDispatchWithVerifiedAccess({op: 'create', dispatchId: requestId,
       record: {driverId, wellName, ndicWellName, operator,
         route: typeof config.route === 'string' ? config.route : '',
-        jobTypeId: 'pw', jobType: 'pw', packageId: 'water-hauling', status: 'pending', loadCount: count}},
+        jobTypeId: 'pw', jobType: 'pw', packageId: 'water-hauling', loadCount: count}},
       {ok: true, uid: 'system:chat_auto', companyId, isPlatformAdmin: false}, 'chat_auto', capacity.basisMs);
   } catch (error) {
     if (error instanceof HttpsError && ['failed-precondition','permission-denied','already-exists','invalid-argument'].includes(error.code)) {

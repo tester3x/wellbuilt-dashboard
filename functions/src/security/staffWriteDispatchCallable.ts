@@ -40,6 +40,7 @@ import { validStaffBatchUse } from './operational/staffBatch';
 import { ASSIGNMENT_OUTBOX } from './operational/assignmentChat';
 import { chatBirthMatches, protectedChatAssignmentMode, autoModeApplies, autoWellHasConflict } from './operational/chatDispatchAssignment';
 import { decideResolve, type ShiftAuthorityRecord } from './operational/shiftAuthority';
+import { planChatBirthLoads } from './operational/individualDispatchLoads';
 
 const ALLOWED_KEYS = new Set(['op', 'dispatchId', 'record', 'packetRef']);
 
@@ -291,6 +292,14 @@ export async function writeDispatchWithVerifiedAccess(
             throw new httpsV2.HttpsError('failed-precondition', 'automatic_well_already_committed');
           }
         }
+        const chatLoads = chatRef ? planChatBirthLoads({companyId: decided.companyId,
+          driverId: String(fields.driverId || '')}, id.dispatchId, Number(fields.loadCount ?? 1)) : null;
+        if (chatRef && (!chatLoads || fields.splitGroupId || fields.projectId || fields.staffBatchId ||
+            fields.serviceGroupId || Number(fields.loadsCompleted ?? 0) !== 0)) {
+          throw new httpsV2.HttpsError('failed-precondition', 'chat_load_family_needs_review');
+        }
+        const childRefs = chatLoads?.slice(1).map(load => fs.collection('dispatches').doc(load.id)) || [];
+        const childSnaps = childRefs.length ? await tx.getAll(...childRefs) : [];
         const companySettings = companyCurrent.data() || {};
         const existing = snap.exists ? (snap.data() as Record<string, unknown>) : null;
         const replay = evaluateCreateIfAbsent({ existing, expected: identity });
@@ -299,7 +308,25 @@ export async function writeDispatchWithVerifiedAccess(
         }
         if (replay.result === 'already_exists') {
           if (chatRef && chat?.status !== 'assigned') throw new httpsV2.HttpsError('failed-precondition', 'chat_request_replay_conflict');
+          if (chatRef && chatLoads) {
+            if (Array.isArray(chat?.dispatchIds)) {
+              const ids = chatLoads.map(load => load.id);
+              if (JSON.stringify(chat.dispatchIds) !== JSON.stringify(ids) ||
+                  existing?.dispatchLoadGroupId !== chatLoads[0].dispatchLoadGroupId ||
+                  childSnaps.some((child,i) => !child.exists || child.get('companyId') !== decided.companyId ||
+                    child.get('driverId') !== fields.driverId || child.get('dispatchLoadGroupId') !== chatLoads[i+1].dispatchLoadGroupId)) {
+                throw new httpsV2.HttpsError('failed-precondition', 'chat_load_replay_conflict');
+              }
+              return { result: 'already_exists' as const, dispatchId: id.dispatchId, dispatchIds: ids };
+            }
+            if (Number(existing?.loadCount ?? 1) !== chatLoads.length) {
+              throw new httpsV2.HttpsError('failed-precondition', 'chat_legacy_load_replay_conflict');
+            }
+          }
           return { result: 'already_exists' as const, dispatchId: id.dispatchId };
+        }
+        if (childSnaps.some(child => child.exists)) {
+          throw new httpsV2.HttpsError('already-exists', 'chat_load_child_conflict');
         }
         const projectId = typeof fields.projectId === 'string' ? fields.projectId.trim() : '';
         const projectRef = projectId ? fs.collection('projects').doc(projectId) : null;
@@ -346,7 +373,7 @@ export async function writeDispatchWithVerifiedAccess(
         }
         if (batchRef) tx.update(batchRef, { dispatchByWell: { ...used, [wellName]: id.dispatchId } });
         if (projectRef) tx.update(projectRef, { assignmentGateRevision: FieldValue.increment(1) });
-        tx.create(ref, {
+        const birth = {
           ...fields,
           ...binding,
           jobTypeId: jobType.jobTypeId,
@@ -358,7 +385,16 @@ export async function writeDispatchWithVerifiedAccess(
           assignedAt: FieldValue.serverTimestamp(),
           assignedBy: origin === 'chat_auto' ? 'system:chat_auto' : (fields.assignedBy || access.uid),
           builderOwnership: { kind: 'staff', actorId: origin === 'chat_auto' ? 'system:chat_auto' : access.uid },
-        });
+        };
+        if (chatLoads) {
+          for (const load of chatLoads) {
+            const {id: loadId, ...loadFields} = load;
+            tx.create(fs.collection('dispatches').doc(loadId), {...birth, ...loadFields,
+              chatDispatchRequestId: id.dispatchId});
+          }
+        } else {
+          tx.create(ref, birth);
+        }
         // The DDJD dispatch and its one-per-driver WB Chat notice are born
         // together. Retry of the same dispatch ID returns above without a
         // second outbox row; delivery has a separate deterministic message ID.
@@ -366,11 +402,12 @@ export async function writeDispatchWithVerifiedAccess(
           tx.create(fs.collection(ASSIGNMENT_OUTBOX).doc(id.dispatchId), {
             dispatchId: id.dispatchId, companyId: decided.companyId,
             driverId: fields.driverId, status: 'pending',
+            ...(chatLoads ? {assignedLoadCount: chatLoads.length} : {}),
             createdAt: FieldValue.serverTimestamp(),
           });
         }
-        if (chatRef) tx.update(chatRef, { status: 'assigned', dispatchId: id.dispatchId, assignedBy: origin === 'chat_auto' ? 'system:chat_auto' : access.uid, assignmentMode: origin === 'chat_auto' ? 'auto' : 'manual', updatedAt: FieldValue.serverTimestamp() });
-        return { result: 'created' as const, dispatchId: id.dispatchId };
+        if (chatRef && chatLoads) tx.update(chatRef, { status: 'assigned', dispatchId: id.dispatchId, dispatchIds: chatLoads.map(load=>load.id), assignedBy: origin === 'chat_auto' ? 'system:chat_auto' : access.uid, assignmentMode: origin === 'chat_auto' ? 'auto' : 'manual', updatedAt: FieldValue.serverTimestamp() });
+        return { result: 'created' as const, dispatchId: id.dispatchId, ...(chatLoads ? {dispatchIds: chatLoads.map(load=>load.id)} : {}) };
       });
       return { ok: true as const, op, ...outcome };
     }

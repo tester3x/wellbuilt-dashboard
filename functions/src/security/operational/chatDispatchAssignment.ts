@@ -31,7 +31,7 @@ export function chatBirthMatches(input: {
   loadCount: unknown;
 }): boolean {
   const row = input.request;
-  if (!row || row.companyId !== input.companyId || typeof input.driverId !== 'string' ||
+  if (!row || row.requestAction !== undefined || row.companyId !== input.companyId || typeof input.driverId !== 'string' ||
       !input.driverId.trim() || row.requestedByDriverId !== input.driverId ||
       !['needs_resolution', 'assigned'].includes(String(row.status)) ||
       row.requestedType !== 'Production Water' || input.jobTypeId !== 'pw') return false;

@@ -75,3 +75,13 @@ export function selectRemovableLoad(rows: LoadRow[], scope: LoadScope, groupId: 
     !row.splitGroupId && !row.haulGroupId && !row.projectId);
   return eligible.slice().sort((a,b) => b.id.localeCompare(a.id))[0]?.id || null;
 }
+
+/** First load keeps the original request ID for existing callable clients.
+ * Every additional load gets a unique, deterministic execution ID. */
+export function planChatBirthLoads(scope: LoadScope, requestId: string, count: number) {
+  if (!/^chat_[a-f0-9]{64}$/.test(requestId)) return null;
+  const groupId = individualLoadGroupId(scope, requestId);
+  const planned = planIndividualLoads({...scope, operationId:requestId, groupId, count});
+  if (!planned) return null;
+  return planned.map((row,i)=>({...row, id:i===0 ? requestId : row.id}));
+}

@@ -1,4 +1,4 @@
-import { individualLoadGroupId, planIndividualLoads, resolveExtraLoadTarget, selectRemovableLoad } from '../individualDispatchLoads';
+import { planChatBirthLoads, individualLoadGroupId, planIndividualLoads, resolveExtraLoadTarget, selectRemovableLoad } from '../individualDispatchLoads';
 
 const scope = {companyId:'company-a',driverId:'driver-a'};
 const group = individualLoadGroupId(scope,'anchor');
@@ -31,4 +31,16 @@ test('minus selects only an unstarted single-load child and protects history', (
   expect(selectRemovableLoad([anchor,pending],scope,group)).toBe('pending');
   expect(selectRemovableLoad([anchor,{...pending,loadCount:4},{...pending,id:'invoice',invoiceDocId:'inv'},
     {...pending,id:'completed',status:'completed'},{...pending,id:'foreign',companyId:'foreign'}],scope,group)).toBeNull();
+});
+
+test('initial chat assignment keeps its first ID and creates distinct one-load children', () => {
+  const requestId='chat_'+'a'.repeat(64);
+  const rows=planChatBirthLoads(scope,requestId,5)!;
+  expect(rows).toHaveLength(5);
+  expect(rows[0].id).toBe(requestId);
+  expect(new Set(rows.map(row=>row.id)).size).toBe(5);
+  expect(new Set(rows.map(row=>row.dispatchLoadGroupId)).size).toBe(1);
+  expect(rows.every(row=>row.loadCount===1 && row.loadsCompleted===0)).toBe(true);
+  expect(planChatBirthLoads(scope,requestId,5)).toEqual(rows);
+  expect(planChatBirthLoads(scope,'not-a-request',5)).toBeNull();
 });
