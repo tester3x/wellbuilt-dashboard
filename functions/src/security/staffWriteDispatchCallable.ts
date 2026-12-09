@@ -38,7 +38,8 @@ import { INDEX_COLLECTION } from './operational/jobPacketRevisionStore';
 import { reserveDriverCommitment } from './operational/driverCommitment';
 import { validStaffBatchUse } from './operational/staffBatch';
 import { ASSIGNMENT_OUTBOX } from './operational/assignmentChat';
-import { chatBirthMatches, protectedChatAssignmentMode } from './operational/chatDispatchAssignment';
+import { chatBirthMatches, protectedChatAssignmentMode, autoModeApplies, autoWellHasConflict } from './operational/chatDispatchAssignment';
+import { decideResolve, type ShiftAuthorityRecord } from './operational/shiftAuthority';
 
 const ALLOWED_KEYS = new Set(['op', 'dispatchId', 'record', 'packetRef']);
 
@@ -140,7 +141,7 @@ type StaffDispatchAccess = Extract<ReturnType<typeof staffWriteDispatchAccessFro
  * caller-supplied company/actor authority. */
 export async function writeDispatchWithVerifiedAccess(
   raw: Record<string, unknown>, access: StaffDispatchAccess,
-  origin: 'staff' | 'chat_auto' = 'staff',
+  origin: 'staff' | 'chat_auto' = 'staff', autoBasisMs?: number,
 ) {
     if (origin === 'chat_auto' && (raw.op !== 'create' ||
         typeof raw.dispatchId !== 'string' || !/^chat_[a-f0-9]{64}$/.test(raw.dispatchId))) {
@@ -271,8 +272,23 @@ export async function writeDispatchWithVerifiedAccess(
         }
         if (origin === 'chat_auto') {
           const modeDoc = await tx.get(fs.collection('chat_dispatch_assignment_settings').doc(decided.companyId));
-          if (protectedChatAssignmentMode(decided.companyId, modeDoc.data()) !== 'auto') {
+          if (protectedChatAssignmentMode(decided.companyId, modeDoc.data()) !== 'auto' ||
+              !chat || !autoModeApplies(decided.companyId, modeDoc.data(), chat)) {
             throw new httpsV2.HttpsError('failed-precondition', 'automatic_assignment_disabled');
+          }
+          const driverId = String(fields.driverId || '');
+          const shift = await tx.get(fs.collection('driver_shift_authority').doc(driverId));
+          if (decideResolve((shift.data() || null) as ShiftAuthorityRecord | null,
+              {driverId, companyId: decided.companyId}).state !== 'open') {
+            throw new httpsV2.HttpsError('failed-precondition', 'automatic_shift_unverified');
+          }
+          if (typeof autoBasisMs !== 'number' || !Number.isFinite(autoBasisMs)) {
+            throw new httpsV2.HttpsError('failed-precondition', 'automatic_well_basis_missing');
+          }
+          const companyJobs = await tx.get(fs.collection('dispatches').where('companyId', '==', decided.companyId));
+          if (autoWellHasConflict(companyJobs.docs.map(doc => ({...doc.data(), id: doc.id})),
+              {companyId: decided.companyId, wellName, ndicWellName, dispatchId: id.dispatchId, basisMs: autoBasisMs})) {
+            throw new httpsV2.HttpsError('failed-precondition', 'automatic_well_already_committed');
           }
         }
         const companySettings = companyCurrent.data() || {};

@@ -40,3 +40,71 @@ export function chatBirthMatches(input: {
   return count !== null && count === (input.loadCount ?? 1) &&
     !!well && [normalize(input.wellName), normalize(input.ndicWellName)].includes(well);
 }
+
+export function chatTimestampMs(raw: unknown): number | null {
+  if (!raw || typeof raw !== 'object' || typeof (raw as {toMillis?: unknown}).toMillis !== 'function') return null;
+  const value = (raw as {toMillis(): number}).toMillis();
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** A delayed creation event must not retroactively auto-assign a request
+ * received while Manual was selected. */
+export function autoModeApplies(companyId: string, settings: Record<string, unknown> | undefined, request: Record<string, unknown>): boolean {
+  const enabled = chatTimestampMs(settings?.updatedAt);
+  const created = chatTimestampMs(request.createdAt);
+  return protectedChatAssignmentMode(companyId, settings) === 'auto' &&
+    enabled !== null && created !== null && created >= enabled;
+}
+
+export function autoWellNameMatches(a: unknown, b: unknown): boolean {
+  return !!normalize(a) && normalize(a) === normalize(b);
+}
+
+/** Conservative inventory projection, with no invented tank geometry or flow.
+ * Uses the same last-pull bottom and minutes-per-foot basis as Dispatch.
+ * The configured planning load size is required for automatic assignment. */
+export function autoWellCapacity(input: {
+  config: Record<string, unknown>;
+  status: Record<string, unknown>;
+  planningLoadBbls: unknown;
+  nowMs: number;
+}): { availableLoads: number; basisMs: number } | null {
+  const {config, status, planningLoadBbls, nowMs} = input;
+  if (config.isDemo === true || config.routeType === 'freshwater' || config.isDown === true ||
+      status.wellDown === true || status.isDown === true ||
+      (config.pipelineOperation as {mode?: unknown} | undefined)?.mode === 'running' ||
+      ['down','offline','shut in','--',''].includes(normalize(status.currentLevel))) return null;
+  const bottom = config.bottomLevel ?? config.allowedBottom;
+  const height = config.tankHeight;
+  const perFoot = config.bblPerFoot;
+  if (typeof bottom !== 'number' || !Number.isFinite(bottom) || bottom < 0 ||
+      typeof height !== 'number' || !Number.isFinite(height) || height <= bottom ||
+      typeof perFoot !== 'number' || !Number.isFinite(perFoot) || perFoot <= 0 ||
+      typeof planningLoadBbls !== 'number' || !Number.isInteger(planningLoadBbls) ||
+      planningLoadBbls < 50 || planningLoadBbls > 300) return null;
+  const reading = typeof status.lastPullBottomLevel === 'string' ? /^(\d+)'(?:(\d{1,2})"?)?$/.exec(status.lastPullBottomLevel.trim()) : null;
+  const rate = typeof status.flowRate === 'string' ? /^(\d+):(\d{1,2}):(\d{1,2})$/.exec(status.flowRate.trim()) : null;
+  const basisMs = typeof status.lastPullDateTimeUTC === 'string' ? Date.parse(status.lastPullDateTimeUTC) : NaN;
+  if (!reading || !rate || !Number.isFinite(basisMs) || !Number.isFinite(nowMs) ||
+      basisMs > nowMs || nowMs - basisMs >= 86400000 ||
+      Number(reading[2] || 0) >= 12 || Number(rate[2]) >= 60 || Number(rate[3]) >= 60) return null;
+  const level = Number(reading[1]) + Number(reading[2] || 0) / 12;
+  const minutesPerFoot = Number(rate[1]) * 60 + Number(rate[2]) + Number(rate[3]) / 60;
+  if (minutesPerFoot < 1 || level > height) return null;
+  const projected = Math.min(height, 20, level + (nowMs - basisMs) / 60000 / minutesPerFoot);
+  return {availableLoads: Math.floor(Math.max(0, projected - bottom) * perFoot / planningLoadBbls), basisMs};
+}
+
+export function autoWellHasConflict(rows: Record<string, unknown>[], input: {
+  companyId: string; wellName: string; ndicWellName: string; dispatchId: string; basisMs: number;
+}): boolean {
+  return rows.some(row => {
+    if (row.id === input.dispatchId || row.companyId !== input.companyId) return false;
+    if (![row.wellName, row.ndicWellName].some(name =>
+      [input.wellName, input.ndicWellName].some(well => autoWellNameMatches(name, well)))) return false;
+    if (['pending','pending_approval','accepted','in_progress','paused'].includes(String(row.status))) return true;
+    if (row.status !== 'completed' || (row.jobTypeId !== 'pw' && row.jobType !== 'pw')) return false;
+    const assigned = chatTimestampMs(row.assignedAt);
+    return assigned === null || assigned > input.basisMs;
+  });
+}
