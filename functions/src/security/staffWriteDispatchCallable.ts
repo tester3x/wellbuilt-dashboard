@@ -246,11 +246,29 @@ export const staffWriteDispatch = httpsV2.onCall(
         splitTotal: typeof fields.splitTotal === 'number' ? fields.splitTotal : undefined,
         projectId: typeof fields.projectId === 'string' ? fields.projectId : undefined,
       };
+      const chatId = /^chat_[a-f0-9]{64}$/.test(id.dispatchId) ? id.dispatchId : null;
+      const chatRef = chatId ? fs.collection('chat_dispatch_requests').doc(chatId) : null;
       const outcome = await fs.runTransaction(async (tx) => {
         const ref = fs.collection('dispatches').doc(id.dispatchId);
         const [snap, companyCurrent] = await Promise.all([
           tx.get(ref), tx.get(fs.collection('companies').doc(decided.companyId)),
         ]);
+        const chatSnap = chatRef ? await tx.get(chatRef) : null;
+        const chat = chatSnap?.data();
+        if (chatRef) {
+          const normalize = (v: unknown) => typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').toLowerCase() : '';
+          const quantity = chat?.requestedLoadCount ?? (chat?.quantityIntent ? null : 1);
+          if (!chat || chat.companyId !== decided.companyId || chat.requestedByDriverId !== fields.driverId ||
+              !['needs_resolution', 'assigned'].includes(chat.status) || chat.requestedType !== 'Production Water' ||
+              jobType.jobTypeId !== 'pw' || !Number.isInteger(quantity) || quantity < 1 || quantity > 20 ||
+              quantity !== (fields.loadCount ?? 1) || !normalize(chat.requestedWell) ||
+              ![normalize(wellName), normalize(ndicWellName)].includes(normalize(chat.requestedWell))) {
+            throw new httpsV2.HttpsError('failed-precondition', 'chat_request_mismatch_or_unresolved');
+          }
+          if (chat.status === 'assigned' && (chat.dispatchId !== id.dispatchId || !snap.exists)) {
+            throw new httpsV2.HttpsError('failed-precondition', 'chat_request_already_assigned');
+          }
+        }
         const companySettings = companyCurrent.data() || {};
         const existing = snap.exists ? (snap.data() as Record<string, unknown>) : null;
         const replay = evaluateCreateIfAbsent({ existing, expected: identity });
@@ -258,6 +276,7 @@ export const staffWriteDispatch = httpsV2.onCall(
           throwDecided({ ok: false, reason: 'create_conflict', field: 'dispatchId' });
         }
         if (replay.result === 'already_exists') {
+          if (chatRef && chat?.status !== 'assigned') throw new httpsV2.HttpsError('failed-precondition', 'chat_request_replay_conflict');
           return { result: 'already_exists' as const, dispatchId: id.dispatchId };
         }
         const projectId = typeof fields.projectId === 'string' ? fields.projectId.trim() : '';
@@ -328,6 +347,7 @@ export const staffWriteDispatch = httpsV2.onCall(
             createdAt: FieldValue.serverTimestamp(),
           });
         }
+        if (chatRef) tx.update(chatRef, { status: 'assigned', dispatchId: id.dispatchId, assignedBy: access.uid, updatedAt: FieldValue.serverTimestamp() });
         return { result: 'created' as const, dispatchId: id.dispatchId };
       });
       return { ok: true as const, op, ...outcome };

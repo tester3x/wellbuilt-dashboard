@@ -59,7 +59,7 @@ async function directory(companyId: string, verifiedUser?: {uid:string;profile:R
 
 export const staffChat = https.onCall({ timeoutSeconds: 30, memory: '256MiB', enforceAppCheck: false, invoker: 'public' }, async request => {
   const data = request.data || {}, action = data.action;
-  const readActions = ['threads', 'messages', 'profiles', 'read', 'directory'];
+  const readActions = ['threads', 'messages', 'profiles', 'read', 'directory', 'dispatchRequests'];
   if (![...readActions, 'saveProfile', 'deleteProfile', 'send', 'dispatch', 'private', 'direct', 'group', 'members', 'archive', 'broadcast', 'clear'].includes(action)) throw new https.HttpsError('invalid-argument', 'Unknown chat action');
   const staff = await requireTrustedCompanyCapability(request.auth?.uid,
     ['saveProfile', 'deleteProfile'].includes(action) ? 'manageCompany' : readActions.includes(action) ? 'viewChat' : 'sendChat');
@@ -68,6 +68,19 @@ export const staffChat = https.onCall({ timeoutSeconds: 30, memory: '256MiB', en
   const authority = (await db.doc(`trusted_staff_authority/${staff.uid}`).get()).data();
   const dispatchDecision = decideTrustedCompanyCapability(staff.uid, authority, 'viewDispatch');
   const dispatchAccess = dispatchDecision.ok && dispatchDecision.companyId === staff.companyId && decideTrustedCompanyCapability(staff.uid, authority, 'viewChat').ok;
+  if (action === 'dispatchRequests') {
+    if (!dispatchAccess) throw new https.HttpsError('permission-denied', 'Dispatch access required');
+    const snap = await db.collection('chat_dispatch_requests').where('companyId', '==', staff.companyId)
+      .where('status', '==', 'needs_resolution').limit(100).get();
+    const rows = snap.docs.map(doc => {
+      const row = doc.data();
+      return { id: doc.id, requestedWell: row.requestedWell, requestedType: row.requestedType ?? null,
+        requestedByDriverId: row.requestedByDriverId, requestedByName: row.requestedByName,
+        requestedLoadCount: row.requestedLoadCount ?? (row.quantityIntent ? null : 1),
+        quantityIntent: row.quantityIntent ?? 'exact', createdAtMs: time(row.createdAt) };
+    }).sort((a,b) => b.createdAtMs - a.createdAtMs);
+    return { companyId: staff.companyId, rows, atLimit: snap.size === 100 };
+  }
   const admits = (row: any, id: string): boolean => row.companyId === staff.companyId &&
     (!governedId(id) || (validConversation(row, id) && dispatchAccess &&
       (row.audience === 'dispatch_team' || row.staffUid === staff.uid)));

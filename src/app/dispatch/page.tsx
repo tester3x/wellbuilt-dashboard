@@ -1786,7 +1786,30 @@ function DispatchPageInner() {
   const queueRows = showingSearchHits ? searchHits : pwQueue;
   const searchActive = wellQueueSearchActive(search);
 
+  const [chatRequestRefresh, setChatRequestRefresh] = useState(0);
+  const [chatRequestState, setChatRequestState] = useState<{ companyId: string; jobs: BoardJob[]; error?: string } | null>(null);
+  const chatRequestCompany = user && viewedCompanyId && user.companyId === viewedCompanyId && hasCapability(user, 'viewChat') && hasCapability(user, 'viewDispatch') ? viewedCompanyId : '';
+  useEffect(() => {
+    let current = true;
+    if (!chatRequestCompany) return () => { current = false; };
+    void httpsCallable(getFirebaseFunctions(), 'staffChat')({ action: 'dispatchRequests', companyId: chatRequestCompany }).then(result => {
+      if (!current) return;
+      const data = result.data as { companyId?: string; rows?: any[]; atLimit?: boolean };
+      if (data.companyId !== chatRequestCompany || !Array.isArray(data.rows)) throw new Error('Request scope unavailable');
+      const jobs: BoardJob[] = data.rows.map(row => ({
+        id: 'chat:' + row.id, title: row.requestedWell, kind: row.requestedType === 'Service Work' ? 'service' : 'production',
+        subtitle: 'Requested by ' + row.requestedByName + ' · ' + (row.requestedLoadCount == null ? (row.quantityIntent === 'shift_fit' ? 'Fit remaining shift' : 'Quantity needs review') : row.requestedLoadCount + ' load(s)') + ' · ' + (row.requestedType || 'Job type needs review'),
+        chatRequesterId: row.requestedByDriverId, chatRequesterName: row.requestedByName,
+        chatRequestedType: row.requestedType, chatRequestedLoads: row.requestedLoadCount,
+        assignable: false, priority: -100,
+      }));
+      setChatRequestState({ companyId: chatRequestCompany, jobs, error: data.atLimit ? 'Request list reached its limit; additional requests may exist.' : undefined });
+    }).catch(() => { if (current) setChatRequestState({ companyId: chatRequestCompany, jobs: [], error: 'Driver requests unavailable. Refresh to retry.' }); });
+    return () => { current = false; };
+  }, [chatRequestCompany, chatRequestRefresh, user]);
+  const chatRequestJobs = useMemo(() => chatRequestState?.companyId === chatRequestCompany ? chatRequestState.jobs : [], [chatRequestState, chatRequestCompany]);
   const makeoverAvailable = useMemo<BoardJob[]>(() => [
+    ...chatRequestJobs,
     ...projects.filter(project => project.status === 'active' && project.id
       && !dispatches.some(job => job.projectId === project.id))
       .map(project => ({ id: `project:${project.id}`, title: project.name, kind: 'project' as const,
@@ -1811,7 +1834,7 @@ function DispatchPageInner() {
       kind: well.routeType === 'freshwater' ? 'service' as const : 'production' as const, subtitle: `${well.route || 'No route'} · ${formatTTP(well, asOfMs)}`,
       wellFacts: well.routeType === 'freshwater' ? undefined : availableWellFacts(well, asOfMs, dispatchPlanningLoadBbls),
       priority: classifyWell(well, asOfMs, { loadBbls: dispatchPlanningLoadBbls }).sortOrder })),
-  ], [routeWells, asOfMs, dispatchPlanningLoadBbls, pwAssignmentByWell, pwCompletedByWell, projects, dispatches]);
+  ], [routeWells, asOfMs, dispatchPlanningLoadBbls, pwAssignmentByWell, pwCompletedByWell, projects, dispatches, chatRequestJobs]);
   const [verifiedHaulGroups, setVerifiedHaulGroups] = useState<Record<string, string>>({});
   const makeoverHaulLinks = JSON.stringify(dispatches.filter(job => job.id && job.invoiceDocId && job.companyId)
     .map(job => [job.id!, job.invoiceDocId!, job.companyId!, job.driverId || '']).sort((a, b) => a[0].localeCompare(b[0])));
@@ -2007,7 +2030,7 @@ function DispatchPageInner() {
     }
   }
 
-  async function submitPWDispatch(quick?: { well: WellResponse; driverKey: string; loads: number }) {
+  async function submitPWDispatch(quick?: { well: WellResponse; driverKey: string; loads: number; chatRequestId?: string }) {
     const target = quick?.well || assignTarget;
     const driverKey = quick?.driverKey || assignDriverHash;
     const loadCount = quick?.loads || assignLoadCount;
@@ -2064,7 +2087,7 @@ function DispatchPageInner() {
         } : {}),
       };
 
-      const actionId = `assign_${target.wellName}_${driver.key}`;
+      const actionId = quick?.chatRequestId || `assign_${target.wellName}_${driver.key}`;
       if (user?.role === 'demo_viewer') {
         const demoDriverId = driver.driverId || driver.key;
         await httpsCallable(getFirebaseFunctions(), 'dispatchDemoViewerJob')({
@@ -2075,7 +2098,7 @@ function DispatchPageInner() {
           notes: quick ? '' : assignNotes,
         });
       } else {
-        const created = await staffCreateDispatch(job, {
+        const created = await staffCreateDispatch({ ...job, ...(quick?.chatRequestId ? { dispatchId: quick.chatRequestId } : {}) }, {
           actionId,
           actionScope: 'assign-modal',
           unitId: `${target.wellName}::${driver.key}`,
@@ -3441,6 +3464,23 @@ function DispatchPageInner() {
               stageUpdatedAt: current?.stageUpdatedAt };
           })}
           available={makeoverAvailable} active={makeoverActive}
+          onRefreshRequests={chatRequestCompany ? () => setChatRequestRefresh(value => value + 1) : undefined}
+          onAssignRequest={async request => {
+            ensureCanCreateDispatch();
+            if (!chatRequestCompany || user?.role === 'demo_viewer' || statusUnavailable || readErrors.wells || dataLoading) throw new Error('Current dispatch data unavailable');
+            const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+            const matches = routeWells.filter(w => [w.wellName, w.ndicName || ''].some(name => normalize(name) === normalize(request.title)));
+            const matchingDrivers = drivers.filter(d => assignmentIdentityForDriver(d).driverId === request.chatRequesterId);
+            const count = request.chatRequestedLoads;
+            if (request.chatRequestedType !== 'Production Water' || typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 20 || matches.length !== 1 || matchingDrivers.length !== 1) throw new Error('Request needs dispatcher review');
+            const well = matches[0], driver = matchingDrivers[0];
+            const facts = availableWellFacts(well, Date.now(), dispatchPlanningLoadBbls);
+            if (well.routeType === 'freshwater' || well.isDown || well.currentLevel === 'DOWN' || well.pipelineOperation?.mode === 'running' || facts.measurementStale || (facts.availableLoads ?? 0) < count || suppressCompletedReentry(well)) throw new Error('Current well availability does not support this request');
+            if (preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title) || hasActiveDriverCommitment(dispatches, drivers, driver.key)) throw new Error('Requesting driver is not currently available');
+            await submitPWDispatch({ well, driverKey: driver.key, loads: count, chatRequestId: request.id.slice(5) });
+            setChatRequestRefresh(value => value + 1);
+          }}
+          requestError={chatRequestState?.companyId === chatRequestCompany ? chatRequestState.error : undefined}
           planningLoadBbls={dispatchPlanningLoadBbls}
           canManagePlanningSize={!!user && hasCapability(user, 'manageCompany', userCompany)}
           onSavePlanningSize={async size => {
