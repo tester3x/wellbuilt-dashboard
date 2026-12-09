@@ -38,6 +38,7 @@ import { INDEX_COLLECTION } from './operational/jobPacketRevisionStore';
 import { reserveDriverCommitment } from './operational/driverCommitment';
 import { validStaffBatchUse } from './operational/staffBatch';
 import { ASSIGNMENT_OUTBOX } from './operational/assignmentChat';
+import { chatBirthMatches } from './operational/chatDispatchAssignment';
 
 const ALLOWED_KEYS = new Set(['op', 'dispatchId', 'record', 'packetRef']);
 
@@ -256,13 +257,9 @@ export const staffWriteDispatch = httpsV2.onCall(
         const chatSnap = chatRef ? await tx.get(chatRef) : null;
         const chat = chatSnap?.data();
         if (chatRef) {
-          const normalize = (v: unknown) => typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').toLowerCase() : '';
-          const quantity = chat?.requestedLoadCount ?? (chat?.quantityIntent ? null : 1);
-          if (!chat || chat.companyId !== decided.companyId || chat.requestedByDriverId !== fields.driverId ||
-              !['needs_resolution', 'assigned'].includes(chat.status) || chat.requestedType !== 'Production Water' ||
-              jobType.jobTypeId !== 'pw' || !Number.isInteger(quantity) || quantity < 1 || quantity > 20 ||
-              quantity !== (fields.loadCount ?? 1) || !normalize(chat.requestedWell) ||
-              ![normalize(wellName), normalize(ndicWellName)].includes(normalize(chat.requestedWell))) {
+          if (!chat || !chatBirthMatches({ request: chat, companyId: decided.companyId,
+            driverId: fields.driverId, wellName, ndicWellName,
+            jobTypeId: jobType.jobTypeId, loadCount: fields.loadCount })) {
             throw new httpsV2.HttpsError('failed-precondition', 'chat_request_mismatch_or_unresolved');
           }
           if (chat.status === 'assigned' && (chat.dispatchId !== id.dispatchId || !snap.exists)) {
