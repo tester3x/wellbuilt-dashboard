@@ -38,7 +38,7 @@ import { INDEX_COLLECTION } from './operational/jobPacketRevisionStore';
 import { reserveDriverCommitment } from './operational/driverCommitment';
 import { validStaffBatchUse } from './operational/staffBatch';
 import { ASSIGNMENT_OUTBOX } from './operational/assignmentChat';
-import { chatBirthMatches } from './operational/chatDispatchAssignment';
+import { chatBirthMatches, protectedChatAssignmentMode } from './operational/chatDispatchAssignment';
 
 const ALLOWED_KEYS = new Set(['op', 'dispatchId', 'record', 'packetRef']);
 
@@ -133,16 +133,19 @@ function throwDecided(decided: { ok: false; reason: string; field?: string }): n
   throw new httpsV2.HttpsError(code, msg);
 }
 
-export const staffWriteDispatch = httpsV2.onCall(
-  { timeoutSeconds: 30, memory: '256MiB', enforceAppCheck: false },
-  async (request) => {
-    const trusted = await requireTrustedCompanyCapability(
-      request.auth?.uid,
-      TRUSTED_CAPABILITY_MANAGE_DRIVERS,
-    );
-    const access = staffWriteDispatchAccessFromTrusted(trusted);
-    if (!access.ok) throwDecided(access);
-    const raw = (request.data || {}) as Record<string, unknown>;
+type StaffDispatchAccess = Extract<ReturnType<typeof staffWriteDispatchAccessFromTrusted>, { ok: true }>;
+
+/** The authenticated callable and internal, explicitly authorized automation
+ * share one birth transaction. Automation cannot use update/cancel or
+ * caller-supplied company/actor authority. */
+export async function writeDispatchWithVerifiedAccess(
+  raw: Record<string, unknown>, access: StaffDispatchAccess,
+  origin: 'staff' | 'chat_auto' = 'staff',
+) {
+    if (origin === 'chat_auto' && (raw.op !== 'create' ||
+        typeof raw.dispatchId !== 'string' || !/^chat_[a-f0-9]{64}$/.test(raw.dispatchId))) {
+      throw new httpsV2.HttpsError('permission-denied', 'auto_chat_birth_only');
+    }
     for (const key of Object.keys(raw)) {
       if ((STAFF_WRITE_DISPATCH_FORBIDDEN_REQUEST_KEYS as readonly string[]).includes(key)) {
         throwDecided({ ok: false, reason: 'caller_authority_field', field: key });
@@ -266,6 +269,12 @@ export const staffWriteDispatch = httpsV2.onCall(
             throw new httpsV2.HttpsError('failed-precondition', 'chat_request_already_assigned');
           }
         }
+        if (origin === 'chat_auto') {
+          const modeDoc = await tx.get(fs.collection('chat_dispatch_assignment_settings').doc(decided.companyId));
+          if (protectedChatAssignmentMode(decided.companyId, modeDoc.data()) !== 'auto') {
+            throw new httpsV2.HttpsError('failed-precondition', 'automatic_assignment_disabled');
+          }
+        }
         const companySettings = companyCurrent.data() || {};
         const existing = snap.exists ? (snap.data() as Record<string, unknown>) : null;
         const replay = evaluateCreateIfAbsent({ existing, expected: identity });
@@ -331,8 +340,8 @@ export const staffWriteDispatch = httpsV2.onCall(
           companyId: decided.companyId,
           status: decided.status || 'pending',
           assignedAt: FieldValue.serverTimestamp(),
-          assignedBy: fields.assignedBy || access.uid,
-          builderOwnership: { kind: 'staff', actorId: access.uid },
+          assignedBy: origin === 'chat_auto' ? 'system:chat_auto' : (fields.assignedBy || access.uid),
+          builderOwnership: { kind: 'staff', actorId: origin === 'chat_auto' ? 'system:chat_auto' : access.uid },
         });
         // The DDJD dispatch and its one-per-driver WB Chat notice are born
         // together. Retry of the same dispatch ID returns above without a
@@ -344,7 +353,7 @@ export const staffWriteDispatch = httpsV2.onCall(
             createdAt: FieldValue.serverTimestamp(),
           });
         }
-        if (chatRef) tx.update(chatRef, { status: 'assigned', dispatchId: id.dispatchId, assignedBy: access.uid, updatedAt: FieldValue.serverTimestamp() });
+        if (chatRef) tx.update(chatRef, { status: 'assigned', dispatchId: id.dispatchId, assignedBy: origin === 'chat_auto' ? 'system:chat_auto' : access.uid, assignmentMode: origin === 'chat_auto' ? 'auto' : 'manual', updatedAt: FieldValue.serverTimestamp() });
         return { result: 'created' as const, dispatchId: id.dispatchId };
       });
       return { ok: true as const, op, ...outcome };
@@ -399,5 +408,16 @@ export const staffWriteDispatch = httpsV2.onCall(
     });
 
     return { ok: true as const, op, ...outcome };
+}
+
+export const staffWriteDispatch = httpsV2.onCall(
+  { timeoutSeconds: 30, memory: '256MiB', enforceAppCheck: false },
+  async (request) => {
+    const trusted = await requireTrustedCompanyCapability(
+      request.auth?.uid, TRUSTED_CAPABILITY_MANAGE_DRIVERS,
+    );
+    const access = staffWriteDispatchAccessFromTrusted(trusted);
+    if (!access.ok) throwDecided(access);
+    return writeDispatchWithVerifiedAccess((request.data || {}) as Record<string, unknown>, access);
   },
 );

@@ -259,7 +259,10 @@ describe('production callable wiring', () => {
     expect(callable).toMatch(/callerCompanyId: access\.companyId/);
     expect(callable).toMatch(/companyId: decided\.companyId/);
     expect(callable).toMatch(/loadVerifiedRevision\(decided\.companyId/);
-    expect(callable).toMatch(/assignedBy: fields\.assignedBy \|\| access\.uid/);
+    expect(callable).toContain("assignedBy: origin === 'chat_auto' ? 'system:chat_auto' : (fields.assignedBy || access.uid)");
+    expect(callable).toContain("protectedChatAssignmentMode(decided.companyId, modeDoc.data()) !== 'auto'");
+    expect(callable).toContain("return writeDispatchWithVerifiedAccess((request.data || {}) as Record<string, unknown>, access)");
+    expect(callable).toContain("auto_chat_birth_only");
   });
 
   it('R1: server requires dispatchId on create; zero randomUUID auto-minting', () => {
