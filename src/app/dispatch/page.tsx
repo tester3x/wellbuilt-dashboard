@@ -1792,20 +1792,35 @@ function DispatchPageInner() {
   useEffect(() => {
     let current = true;
     if (!chatRequestCompany) return () => { current = false; };
-    void httpsCallable(getFirebaseFunctions(), 'staffChat')({ action: 'dispatchRequests', companyId: chatRequestCompany }).then(result => {
-      if (!current) return;
-      const data = result.data as { companyId?: string; rows?: any[]; atLimit?: boolean };
-      if (data.companyId !== chatRequestCompany || !Array.isArray(data.rows)) throw new Error('Request scope unavailable');
-      const jobs: BoardJob[] = data.rows.map(row => ({
-        id: 'chat:' + row.id, title: row.requestedWell, kind: row.requestedType === 'Service Work' ? 'service' : 'production',
-        subtitle: 'Requested by ' + row.requestedByName + ' · ' + (row.requestedLoadCount == null ? (row.quantityIntent === 'shift_fit' ? 'Fit remaining shift' : 'Quantity needs review') : row.requestedLoadCount + ' load(s)') + ' · ' + (row.requestedType || 'Job type needs review'),
-        chatRequesterId: row.requestedByDriverId, chatRequesterName: row.requestedByName,
-        chatRequestedType: row.requestedType, chatRequestedLoads: row.requestedLoadCount,
-        assignable: false, priority: -100,
-      }));
-      setChatRequestState({ companyId: chatRequestCompany, jobs, error: data.atLimit ? 'Request list reached its limit; additional requests may exist.' : undefined });
-    }).catch(() => { if (current) setChatRequestState({ companyId: chatRequestCompany, jobs: [], error: 'Driver requests unavailable. Refresh to retry.' }); });
-    return () => { current = false; };
+    let inFlight = false;
+    const refreshRequests = () => {
+      if (!current || inFlight || document.visibilityState === 'hidden') return;
+      inFlight = true;
+      void httpsCallable(getFirebaseFunctions(), 'staffChat')({ action: 'dispatchRequests', companyId: chatRequestCompany }).then(result => {
+        if (!current) return;
+        const data = result.data as { companyId?: string; rows?: any[]; atLimit?: boolean };
+        if (data.companyId !== chatRequestCompany || !Array.isArray(data.rows)) throw new Error('Request scope unavailable');
+        const jobs: BoardJob[] = data.rows.map(row => ({
+          id: 'chat:' + row.id, title: row.requestedWell, kind: row.requestedType === 'Service Work' ? 'service' : 'production',
+          subtitle: 'Requested by ' + row.requestedByName + ' · ' + (row.requestedLoadCount == null ? (row.quantityIntent === 'shift_fit' ? 'Fit remaining shift' : 'Quantity needs review') : row.requestedLoadCount + ' load(s)') + ' · ' + (row.requestedType || 'Job type needs review'),
+          chatRequesterId: row.requestedByDriverId, chatRequesterName: row.requestedByName,
+          chatRequestedType: row.requestedType, chatRequestedLoads: row.requestedLoadCount,
+          assignable: false, priority: -100,
+        }));
+        setChatRequestState({ companyId: chatRequestCompany, jobs, error: data.atLimit ? 'Request list reached its limit; additional requests may exist.' : undefined });
+      }).catch(() => { if (current) setChatRequestState({ companyId: chatRequestCompany, jobs: [], error: 'Driver requests unavailable. Refresh to retry.' }); })
+        .finally(() => { inFlight = false; });
+    };
+    refreshRequests();
+    const timer = window.setInterval(refreshRequests, 30_000);
+    window.addEventListener('focus', refreshRequests);
+    document.addEventListener('visibilitychange', refreshRequests);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshRequests);
+      document.removeEventListener('visibilitychange', refreshRequests);
+    };
   }, [chatRequestCompany, chatRequestRefresh, user]);
   const chatRequestJobs = useMemo(() => chatRequestState?.companyId === chatRequestCompany ? chatRequestState.jobs : [], [chatRequestState, chatRequestCompany]);
   const makeoverAvailable = useMemo<BoardJob[]>(() => [
