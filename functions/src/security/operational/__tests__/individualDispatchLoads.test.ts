@@ -1,0 +1,34 @@
+import { individualLoadGroupId, planIndividualLoads, resolveExtraLoadTarget, selectRemovableLoad } from '../individualDispatchLoads';
+
+const scope = {companyId:'company-a',driverId:'driver-a'};
+const group = individualLoadGroupId(scope,'anchor');
+const anchor = {...scope,id:'anchor',wellName:'Gabriel 7',jobType:'pw',status:'in_progress',
+  dispatchLoadGroupId:group,loadCount:1,loadsCompleted:0};
+const pending = {...anchor,id:'pending',status:'pending'};
+test('every planned load has its own retry-stable ID and one load', () => {
+  const input={...scope,operationId:'request-1',groupId:group,count:5};
+  const first=planIndividualLoads(input)!;
+  expect(first).toHaveLength(5);
+  expect(new Set(first.map(row=>row.id)).size).toBe(5);
+  expect(first.every(row=>row.loadCount===1 && row.loadsCompleted===0 && row.dispatchLoadGroupId===group)).toBe(true);
+  expect(planIndividualLoads(input)).toEqual(first);
+  expect(planIndividualLoads({...input,operationId:'request-2'})!.some(row=>first.some(old=>old.id===row.id))).toBe(false);
+  expect(planIndividualLoads({...input,count:21})).toBeNull();
+});
+test('current load is distinct from waiting cards and foreign driver work', () => {
+  const other={...pending,id:'other',wellName:'Gabriel 5',dispatchLoadGroupId:'other-group'};
+  const rows=[anchor,pending,other,{...anchor,id:'foreign',driverId:'other-driver'}];
+  expect(resolveExtraLoadTarget(rows,scope,{kind:'current_job'})).toMatchObject({ok:true,anchor:{id:'anchor'},groupId:group});
+  expect(resolveExtraLoadTarget(rows,scope,{kind:'named_well',well:'Gabriel 5'})).toMatchObject({ok:true,anchor:{id:'other'}});
+  expect(resolveExtraLoadTarget([...rows,{...other,status:'accepted'}],scope,{kind:'current_job'})).toEqual({ok:false,reason:'ambiguous_job'});
+});
+test('named well does not collapse different groups or guess complex families', () => {
+  expect(resolveExtraLoadTarget([anchor,{...pending,dispatchLoadGroupId:'another'}],scope,{kind:'named_well',well:'Gabriel 7'})).toEqual({ok:false,reason:'ambiguous_job'});
+  expect(resolveExtraLoadTarget([{...anchor,splitGroupId:'split'}],scope,{kind:'current_job'})).toEqual({ok:false,reason:'complex_family_needs_review'});
+  expect(resolveExtraLoadTarget([{...anchor,status:'completed'}],scope,{kind:'current_job'})).toEqual({ok:false,reason:'job_not_found'});
+});
+test('minus selects only an unstarted single-load child and protects history', () => {
+  expect(selectRemovableLoad([anchor,pending],scope,group)).toBe('pending');
+  expect(selectRemovableLoad([anchor,{...pending,loadCount:4},{...pending,id:'invoice',invoiceDocId:'inv'},
+    {...pending,id:'completed',status:'completed'},{...pending,id:'foreign',companyId:'foreign'}],scope,group)).toBeNull();
+});
