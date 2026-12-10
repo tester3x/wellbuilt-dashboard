@@ -45,6 +45,7 @@ export interface ChatThread {
 
   // Denormalized last message for thread list rendering (no subcollection reads)
   lastMessage?: LastMessagePreview;
+  lastUnreadMessage?: LastMessagePreview;
 
   // Per-participant last-read timestamp for unread tracking
   lastRead: Record<string, Timestamp | string>;
