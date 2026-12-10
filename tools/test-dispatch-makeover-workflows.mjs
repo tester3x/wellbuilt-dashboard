@@ -27,7 +27,12 @@ assert.doesNotMatch(boardAssignHandlers, /driverShiftDot\(driver\)\.title !== 'O
   'off-shift drivers must remain assignable for pre-dispatch');
 assert.match(dispatchPage, /chatRequestCompany = user && viewedCompanyId && \(user\.companyId === viewedCompanyId \|\| isPlatformAdmin\(user\)\)/,
   'an Owner using a selected company can reach the server-authorized request list');
-const chatAssign = dispatchPage.match(/onAssignRequest=\{async request => \{([\s\S]*?)requestError=/)?.[1] || '';
+const chatAssign = dispatchPage.match(/async function planChatRequest[\s\S]*?function openAssignModal/)?.[0] || '';
+assert.match(dispatchPage, /onAssignRequest=\{planChatRequest\}/);
+assert.match(detailDrawer, /chatRequest\?\.chatWellKey[\s\S]*catalogRouteWells\.find[\s\S]*availableWellFacts\(well/);
+assert.match(detailDrawer, /Last measured after pull[\s\S]*Pullable volume[\s\S]*BBL at last reading/);
+assert.match(detailDrawer, /planChatRequest\(chatRequest\)/,
+  'planning from the detail drawer uses the same request-bound job form as the card');
 assert.match(chatAssign, /openAssignModal\(well\)[\s\S]*setBuilderChatRequest[\s\S]*setAssignDriverHash[\s\S]*setAssignLoadCount/,
   'the request prefills the standard builder with the catalog well, driver and quantity');
 assert.doesNotMatch(chatAssign, /staffCreateDispatch|submitPWDispatch|window\.confirm/,

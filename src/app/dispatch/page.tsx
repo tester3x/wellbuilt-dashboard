@@ -698,6 +698,7 @@ function DispatchPageInner() {
   });
   const [boardMode, setBoardMode] = useState<'overview' | 'detail' | 'builder'>(() => readInitialParam('tab') ? 'detail' : 'overview');
   const [boardFocus, setBoardFocus] = useState<string | null>(null);
+  const [chatDetailsError, setChatDetailsError] = useState('');
   const [boardCompleted, setBoardCompleted] = useState(false);
   const [expandedBuilder,setExpandedBuilder]=useState(false);
   const [showBoardExceptions,setShowBoardExceptions]=useState(false);
@@ -1907,6 +1908,23 @@ function DispatchPageInner() {
 
 
   // ─── Assign PW Job ─────────────────────────────────────────────────────────
+
+  async function planChatRequest(request: BoardJob) {
+    ensureCanCreateDispatch();
+    if (!chatRequestCompany || user?.role === 'demo_viewer' || statusUnavailable || readErrors.wells || dataLoading) throw new Error('Current dispatch data unavailable');
+    const well = resolveBoardChatWell(request.chatRequestedWell || '', catalogRouteWells);
+    const matchingDrivers = drivers.filter(d => assignmentIdentityForDriver(d).driverId === request.chatRequesterId);
+    const count = request.chatRequestedLoads;
+    if (request.chatRequestedType !== 'Production Water' || typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 20 || !well || matchingDrivers.length !== 1) throw new Error('Request needs dispatcher review');
+    openAssignModal(well);
+    setTicketSeriesOverride('');
+    setInvoiceSeriesOverride('');
+    setBuilderChatRequest({ companyId: chatRequestCompany, request });
+    setAssignDriverHash(matchingDrivers[0].key);
+    setAssignLoadCount(count);
+    setBoardMode('builder');
+    setBoardFocus(null);
+  }
 
   function openAssignModal(well: WellResponse) {
     setBuilderChatRequest(null);
@@ -3537,22 +3555,7 @@ function DispatchPageInner() {
           }}
           requestModeControl={chatRequestCompany && user ? <ChatAssignmentModeControl key={user.uid + ':' + chatRequestCompany} companyId={chatRequestCompany} canManage={hasCapability(user, 'manageCompany', userCompany)} /> : undefined}
           onRefreshRequests={chatRequestCompany ? () => setChatRequestRefresh(value => value + 1) : undefined}
-          onAssignRequest={async request => {
-            ensureCanCreateDispatch();
-            if (!chatRequestCompany || user?.role === 'demo_viewer' || statusUnavailable || readErrors.wells || dataLoading) throw new Error('Current dispatch data unavailable');
-            const well = resolveBoardChatWell(request.chatRequestedWell || '', catalogRouteWells);
-            const matchingDrivers = drivers.filter(d => assignmentIdentityForDriver(d).driverId === request.chatRequesterId);
-            const count = request.chatRequestedLoads;
-            if (request.chatRequestedType !== 'Production Water' || typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 20 || !well || matchingDrivers.length !== 1) throw new Error('Request needs dispatcher review');
-            openAssignModal(well);
-            setTicketSeriesOverride('');
-            setInvoiceSeriesOverride('');
-            setBuilderChatRequest({ companyId: chatRequestCompany, request });
-            setAssignDriverHash(matchingDrivers[0].key);
-            setAssignLoadCount(count);
-            setBoardMode('builder');
-            setBoardFocus(null);
-          }}
+          onAssignRequest={planChatRequest}
           requestError={chatRequestState?.companyId === chatRequestCompany ? chatRequestState.error : undefined}
           planningLoadBbls={dispatchPlanningLoadBbls}
           canManagePlanningSize={!!user && hasCapability(user, 'manageCompany', userCompany)}
@@ -3662,6 +3665,7 @@ function DispatchPageInner() {
             }
           }}
           onOpen={jobId => {
+            setChatDetailsError('');
             setBoardCompleted(false);
             setBoardFocus(jobId);
           }}
@@ -3680,7 +3684,11 @@ function DispatchPageInner() {
         {boardMode === 'overview' && boardFocus && (() => {
           const job = [...makeoverAvailable, ...makeoverActive].find(row => row.id === boardFocus || row.groupId === boardFocus);
           const project = boardFocus.startsWith('project:') ? projects.find(row => row.id === boardFocus.slice(8)) : null;
-          const well = boardFocus.startsWith('well:') ? routeWells.find(row => row.wellName === boardFocus.slice(5)) : null;
+          const chatRequest = boardFocus.startsWith('chat:') ? job : undefined;
+          const well = chatRequest?.chatWellKey
+            ? catalogRouteWells.find(row => row.wellName === chatRequest.chatWellKey)
+            : boardFocus.startsWith('well:') ? routeWells.find(row => row.wellName === boardFocus.slice(5)) : undefined;
+          const markedDown = !!well && (well.isDown || well.currentLevel === 'DOWN');
           const detailWellFacts = well && well.routeType !== 'freshwater' ? availableWellFacts(well, asOfMs, dispatchPlanningLoadBbls) : null;
           const assignments = dispatches.filter(row => dispatchMatchesBoardFocus(row, boardFocus)
             || (boardFocus.startsWith('haul:') && !!row.id && !!row.companyId && !!row.driverId
@@ -3688,7 +3696,8 @@ function DispatchPageInner() {
           return <div className="dispatch-board-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setBoardFocus(null); }}>
             <section className={`dispatch-board-drawer${project ? ' dispatch-board-project' : ''}`} role="dialog" aria-modal="true" aria-label="Job details">
               <header><div><p className="dispatch-eyebrow">LIVE DISPATCH / JOB DETAILS</p><h2>{job?.title || project?.name || well?.ndicName || well?.wellName || 'Job unavailable'}</h2></div><button type="button" onClick={() => setBoardFocus(null)} aria-label="Close job details">×</button></header>
-              {job && <p>{job.subtitle || 'Ready for dispatch'} · {job.status || 'Available'}</p>}
+              {job && <p>{job.subtitle || 'Ready for dispatch'}{!chatRequest && ` · ${job.status || 'Available'}`}</p>}
+              {chatRequest && !well && <p>Well details are unavailable until this request matches a well in the catalog.</p>}
               {project && <dl><dt>Operator</dt><dd>{project.operatorName || '—'}</dd><dt>Type</dt><dd>{project.jobType === 'pw' ? 'Production water' : project.serviceType || 'Service work'}</dd><dt>Started</dt><dd>{project.startDate || 'Not recorded'}</dd><dt>Projected end</dt><dd>{project.projectedEndDate || 'Not set'}</dd><dt>Required</dt><dd>{project.requiredBarrels == null ? 'Not set' : `${project.requiredBarrels} BBL`}</dd><dt>Planned loads</dt><dd>{project.plannedLoads ?? 'Not set'}</dd><dt>Drivers requested</dt><dd>{project.requestedDrivers ?? 'Not set'}</dd><dt>Pickup wells</dt><dd>{project.wellNames?.join(', ') || 'Chosen per load'}</dd></dl>}
               {project && <LiveDispatchProjectDetails key={project.id} project={project}
                 projectDispatches={detailProjectId === project.id ? projectDispatches : []}
@@ -3702,13 +3711,13 @@ function DispatchPageInner() {
                 onUpdateProject={(id, patch) => void updateProjectFromPanel(project, id, patch)}
                 onAddDriver={hash => void addDriverToProjectToday(project.id!, hash)}
                 onDispatchLoad={(draft, workflow) => dispatchProjectLoad(project, draft, workflow)} />}
-              {well && <dl><dt>Route</dt><dd>{well.route || '—'}</dd><dt>Ready estimate</dt><dd>{formatTTP(well, asOfMs)}</dd><dt>Current level</dt><dd>{projectWellLevel(well, asOfMs).estDisplay || 'Unavailable'}</dd>
+              {well && <dl><dt>Route</dt><dd>{well.route || '—'}</dd><dt>Ready estimate</dt><dd>{markedDown ? 'Marked down' : formatTTP(well, asOfMs)}</dd><dt>Current level</dt><dd>{markedDown ? 'See last measured level below' : projectWellLevel(well, asOfMs).estDisplay || 'Unavailable'}</dd>
                 {detailWellFacts && <><dt>Last measured after pull</dt><dd>{detailWellFacts.measuredLevel} · {detailWellFacts.measuredAge}{detailWellFacts.measuredAtMs ? ` · ${new Date(detailWellFacts.measuredAtMs).toLocaleString()}` : ''}{detailWellFacts.measurementStale ? ' · verify current level' : ''}</dd>
                   <dt>Estimated current level</dt><dd>{detailWellFacts.estimatedLevel || 'Unavailable'}{detailWellFacts.estimatedAtMs ? ` · model as of ${new Date(detailWellFacts.estimatedAtMs).toLocaleString()}` : ' · no validated inflow projection'}</dd>
                   <dt>Pull threshold</dt><dd>{detailWellFacts.readyThreshold}{detailWellFacts.readyAge ? ` · ready ${detailWellFacts.readyAge}` : ' · ready duration unavailable'}</dd>
-                  <dt>Pullable volume</dt><dd>{detailWellFacts.pullableBarrels == null ? 'Unknown' : `${Math.floor(detailWellFacts.pullableBarrels)} estimated BBL · ${detailWellFacts.availableLoads} full ${dispatchPlanningLoadBbls}-BBL planning loads`}</dd>
+                  <dt>Pullable volume</dt><dd>{detailWellFacts.pullableBarrels == null ? 'Unknown' : `${Math.floor(detailWellFacts.pullableBarrels)} ${markedDown ? 'BBL at last reading' : 'estimated BBL'} · ${detailWellFacts.availableLoads} full ${dispatchPlanningLoadBbls}-BBL planning loads`}</dd>
                   <dt>Inflow / tank bank</dt><dd>{detailWellFacts.trend} · {detailWellFacts.tankCount == null ? 'tank count unavailable' : `${detailWellFacts.tankCount} configured tank${detailWellFacts.tankCount === 1 ? '' : 's'}`}</dd>
-                  <dt>Availability</dt><dd>Live well status suggestion · no saved job to cancel</dd></>}
+                  <dt>Availability</dt><dd>{chatRequest ? 'Driver request awaiting assignment' : 'Live well status suggestion · no saved job to cancel'}</dd></>}
               </dl>}
               {assignments.length > 0 && <><h3>Driver assignments</h3>{assignments.map(row => {
                 const member = job?.crewMembers?.find(value => value.dispatchId === row.id);
@@ -3758,9 +3767,16 @@ function DispatchPageInner() {
                     </article>) : <p>No separate completed jobs recorded for this well.</p>}
                 </details>;
               })()}
+              {chatRequest && chatDetailsError && <p role="alert">{chatDetailsError}</p>}
               <div className="dispatch-board-drawer-actions">
                 {project && canCreateDispatch && <button type="button" onClick={() => { openProjectEditor(project); setBoardMode('builder'); setBoardFocus(null); }}>Edit job</button>}
-                {well && assignments.length === 0 && canCreateDispatch && <button type="button" onClick={() => { openAssignModal(well); handleBuilderTabChange('pw'); setWorkspaceTab('build'); setBoardMode('builder'); setBoardFocus(null); }}>Plan assignment</button>}
+                {chatRequest && well && canCreateDispatch && user?.role !== 'demo_viewer' && chatRequest.chatRequesterId &&
+                  chatRequest.chatRequestedType === 'Production Water' && chatRequest.chatRequestedLoads &&
+                  <button type="button" onClick={() => {
+                    setChatDetailsError('');
+                    void planChatRequest(chatRequest).catch(error => setChatDetailsError(error instanceof Error ? error.message : 'Could not open assignment'));
+                  }}>Plan assignment</button>}
+                {!chatRequest && well && assignments.length === 0 && canCreateDispatch && <button type="button" onClick={() => { openAssignModal(well); handleBuilderTabChange('pw'); setWorkspaceTab('build'); setBoardMode('builder'); setBoardFocus(null); }}>Plan assignment</button>}
                 {!project && !well && assignments[0]?.jobType === 'service' && canCreateDispatch && <button type="button" onClick={() => { openEditSwModal(assignments[0]); setBoardFocus(null); }}>Edit service work</button>}
                 <button type="button" onClick={() => setBoardFocus(null)}>Back to board</button>
               </div>
