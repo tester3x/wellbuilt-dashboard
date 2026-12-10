@@ -4,7 +4,7 @@ import { FreshWaterRate } from '@/components/FreshWaterRate';
 import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
 import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
 import { fillEmptyDraftField, parseJobRequest } from '@/lib/dispatchJobRequestParser';
-import { actualCompletedInvoiceBarrels, dispatchMatchesBoardFocus, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, type BoardCrewMember, type BoardJob } from '@/lib/dispatchMakeover';
+import { actualCompletedInvoiceBarrels, dispatchMatchesBoardFocus, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, resolveBoardChatWell, type BoardCrewMember, type BoardJob } from '@/lib/dispatchMakeover';
 import { availableWellFacts } from '@/lib/dispatchAvailableWell';
 
 import { useEffect, useState, useMemo, useCallback, useRef, Suspense, type ReactNode } from 'react';
@@ -571,6 +571,7 @@ function DispatchPageInner() {
   const [assignDisposal, setAssignDisposal] = useState('');
   const [assignDisposalWell, setAssignDisposalWell] = useState<NdicWell | null>(null);
   const [assignLoadCount, setAssignLoadCount] = useState(1);
+  const [builderChatRequest, setBuilderChatRequest] = useState<{ companyId: string; request: BoardJob } | null>(null);
   const [disposalSearch, setDisposalSearch] = useState('');
   const [disposalResults, setDisposalResults] = useState<NdicWell[]>([]);
   const [allFreshWaterDepots, setAllFreshWaterDepots] = useState<NdicWell[]>([]);
@@ -1806,7 +1807,7 @@ function DispatchPageInner() {
         const data = result.data as { companyId?: string; rows?: any[]; atLimit?: boolean };
         if (data.companyId !== chatRequestCompany || !Array.isArray(data.rows)) throw new Error('Request scope unavailable');
         const jobs: BoardJob[] = data.rows.map(row => ({
-          id: 'chat:' + row.id, title: row.requestedWell, kind: row.requestedType === 'Service Work' ? 'service' : 'production',
+          id: 'chat:' + row.id, title: row.requestedWell, chatRequestedWell: row.requestedWell, kind: row.requestedType === 'Service Work' ? 'service' : 'production',
           subtitle: 'Requested by ' + row.requestedByName + ' · ' + (row.requestedLoadCount == null ? (row.quantityIntent === 'shift_fit' ? 'Fit remaining shift' : 'Quantity needs review') : row.requestedLoadCount + ' load(s)') + ' · ' + (row.requestedType || 'Job type needs review'),
           chatRequesterId: row.requestedByDriverId, chatRequesterName: row.requestedByName,
           chatRequestedType: row.requestedType, chatRequestedLoads: row.requestedLoadCount,
@@ -1828,7 +1829,18 @@ function DispatchPageInner() {
       document.removeEventListener('visibilitychange', refreshRequests);
     };
   }, [chatRequestCompany, chatRequestRefresh, user]);
-  const chatRequestJobs = useMemo(() => chatRequestState?.companyId === chatRequestCompany ? chatRequestState.jobs : [], [chatRequestState, chatRequestCompany]);
+  const chatRequestJobs = useMemo(() => {
+    if (!chatRequestState || chatRequestState.companyId !== chatRequestCompany) return [];
+    return chatRequestState.jobs.map(job => {
+      const well = resolveBoardChatWell(job.chatRequestedWell || '', catalogRouteWells);
+      if (!well) return job;
+      const status = well.isDown || well.currentLevel === 'DOWN' ? 'Marked down' : '';
+      return {
+        ...job, title: well.ndicName || well.wellName, chatWellKey: well.wellName,
+        subtitle: [job.subtitle, well.route, status].filter(Boolean).join(' · '),
+      };
+    });
+  }, [chatRequestState, chatRequestCompany, catalogRouteWells]);
   const makeoverAvailable = useMemo<BoardJob[]>(() => [
     ...chatRequestJobs,
     ...projects.filter(project => project.status === 'active' && project.id
@@ -1895,6 +1907,7 @@ function DispatchPageInner() {
   // ─── Assign PW Job ─────────────────────────────────────────────────────────
 
   function openAssignModal(well: WellResponse) {
+    setBuilderChatRequest(null);
     setSelectedWells(new Map()); // Exit multi-well mode
     setAssignTarget(well);
     setBuilderOperator(operatorForBuilderWell(well.wellName, allOperatorWells, well.ndicName));
@@ -1910,6 +1923,7 @@ function DispatchPageInner() {
   }
 
   function cancelPWDispatch() {
+    setBuilderChatRequest(null);
     setTicketSeriesOverride(''); setInvoiceSeriesOverride('');
     cancelScopedCreation('assign-modal');
     cancelScopedCreation('multi-assign-modal');
@@ -2051,11 +2065,12 @@ function DispatchPageInner() {
     }
   }
 
-  async function submitPWDispatch(quick?: { well: WellResponse; driverKey: string; loads: number; chatRequestId?: string }) {
+  async function submitPWDispatch(quick?: { well: WellResponse; driverKey: string; loads: number }) {
     const target = quick?.well || assignTarget;
     const driverKey = quick?.driverKey || assignDriverHash;
     const loadCount = quick?.loads || assignLoadCount;
     if (!target || !driverKey) return;
+    const fromChat = quick ? null : builderChatRequest;
     if (quick && (pwAssignmentByWell.has(target.wellName) || (target.ndicName && pwAssignmentByWell.has(target.ndicName))))
       throw new Error('This well is already assigned. Refresh the board before assigning again.');
     setAssigning(true);
@@ -2063,6 +2078,26 @@ function DispatchPageInner() {
       const driver = drivers.find(d => d.key === driverKey);
       if (!driver) throw new Error('Driver not found');
       assertCanPredispatch(driver);
+      if (fromChat) {
+        const request = fromChat.request;
+        const latest = chatRequestJobs.find(job => job.id === request.id);
+        const well = resolveBoardChatWell(request.chatRequestedWell || '', catalogRouteWells);
+        if (!latest || fromChat.companyId !== chatRequestCompany || statusUnavailable || readErrors.wells || dataLoading
+          || !well || well.wellName !== target.wellName
+          || assignmentIdentityForDriver(driver).driverId !== request.chatRequesterId || loadCount !== request.chatRequestedLoads) {
+          throw new Error('The request changed or is no longer available. Reopen it from Available Work.');
+        }
+        const markedDown = well.isDown || well.currentLevel === 'DOWN';
+        const facts = availableWellFacts(well, Date.now(), dispatchPlanningLoadBbls);
+        if (well.routeType === 'freshwater' || well.pipelineOperation?.mode === 'running' || suppressCompletedReentry(well)
+          || pwAssignmentByWell.has(well.wellName) || (well.ndicName && pwAssignmentByWell.has(well.ndicName))
+          || (!markedDown && (facts.measurementStale || (facts.availableLoads ?? 0) < loadCount))) {
+          throw new Error('Current well availability does not support this request');
+        }
+        if (markedDown && !window.confirm(
+          `${well.ndicName || well.wellName} is marked DOWN. Send this Production Water job to ${request.chatRequesterName || 'the requesting driver'}? The well will stay marked DOWN.`
+        )) return;
+      }
 
       const assignedAt = Timestamp.now();
       const liveWell = wells.find(w => w.wellName === target.wellName);
@@ -2108,7 +2143,8 @@ function DispatchPageInner() {
         } : {}),
       };
 
-      const actionId = quick?.chatRequestId || `assign_${target.wellName}_${driver.key}`;
+      const chatRequestId = fromChat?.request.id.slice(5);
+      const actionId = chatRequestId || `assign_${target.wellName}_${driver.key}`;
       if (user?.role === 'demo_viewer') {
         const demoDriverId = driver.driverId || driver.key;
         await httpsCallable(getFirebaseFunctions(), 'dispatchDemoViewerJob')({
@@ -2119,21 +2155,25 @@ function DispatchPageInner() {
           notes: quick ? '' : assignNotes,
         });
       } else {
-        const created = await staffCreateDispatch({ ...job, ...(quick?.chatRequestId ? { dispatchId: quick.chatRequestId } : {}) }, {
+        const created = await staffCreateDispatch({ ...job, ...(chatRequestId ? { dispatchId: chatRequestId } : {}) }, {
           actionId,
           actionScope: 'assign-modal',
           unitId: `${target.wellName}::${driver.key}`,
         }, !quick);
         // The callable has confirmed a durable dispatch ID. Reflect that exact
         // commitment immediately; the live subscription will reconcile it.
-        if (quick) setDispatches(previous => previous.some(row => row.id === created.dispatchId)
+        if (quick || fromChat) setDispatches(previous => previous.some(row => row.id === created.dispatchId)
           ? previous : [{ ...job, id: created.dispatchId } as DispatchJob, ...previous]);
       }
       // Track PW usage for R&D pipeline (non-blocking)
       const compId = user?.companyId || driver.companyId || 'unknown';
       trackJobTypeUsage('Production Water', compId, 'water-hauling');
 
-      setMessage(`Dispatched ${target.wellName} to ${driver.legalName || driver.displayName}`);
+      setMessage(`Dispatched ${(fromChat && resolvedNdicName) || target.wellName} to ${driver.legalName || driver.displayName}`);
+      if (fromChat) {
+        setBuilderChatRequest(null);
+        setChatRequestRefresh(value => value + 1);
+      }
       if (!quick) { setTicketSeriesOverride(''); setInvoiceSeriesOverride(''); }
       setAssignTarget(null);
       setAssignDriverHash('');
@@ -3495,22 +3535,18 @@ function DispatchPageInner() {
           onAssignRequest={async request => {
             ensureCanCreateDispatch();
             if (!chatRequestCompany || user?.role === 'demo_viewer' || statusUnavailable || readErrors.wells || dataLoading) throw new Error('Current dispatch data unavailable');
-            const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
-            const matches = routeWells.filter(w => [w.wellName, w.ndicName || ''].some(name => normalize(name) === normalize(request.title)));
+            const well = resolveBoardChatWell(request.chatRequestedWell || '', catalogRouteWells);
             const matchingDrivers = drivers.filter(d => assignmentIdentityForDriver(d).driverId === request.chatRequesterId);
             const count = request.chatRequestedLoads;
-            if (request.chatRequestedType !== 'Production Water' || typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 20 || matches.length !== 1 || matchingDrivers.length !== 1) throw new Error('Request needs dispatcher review');
-            const well = matches[0], driver = matchingDrivers[0];
-            const facts = availableWellFacts(well, Date.now(), dispatchPlanningLoadBbls);
-            const markedDown = well.isDown || well.currentLevel === 'DOWN';
-            if (well.routeType === 'freshwater' || well.pipelineOperation?.mode === 'running' || suppressCompletedReentry(well)
-              || (!markedDown && (facts.measurementStale || (facts.availableLoads ?? 0) < count))) throw new Error('Current well availability does not support this request');
-            if (preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title)) throw new Error('Requesting driver is not currently available');
-            if (markedDown && !window.confirm(
-              `${well.wellName} is marked DOWN. Send this Production Water job to ${request.chatRequesterName || 'the requesting driver'}? The well will stay marked DOWN.`
-            )) return;
-            await submitPWDispatch({ well, driverKey: driver.key, loads: count, chatRequestId: request.id.slice(5) });
-            setChatRequestRefresh(value => value + 1);
+            if (request.chatRequestedType !== 'Production Water' || typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 20 || !well || matchingDrivers.length !== 1) throw new Error('Request needs dispatcher review');
+            openAssignModal(well);
+            setTicketSeriesOverride('');
+            setInvoiceSeriesOverride('');
+            setBuilderChatRequest({ companyId: chatRequestCompany, request });
+            setAssignDriverHash(matchingDrivers[0].key);
+            setAssignLoadCount(count);
+            setBoardMode('builder');
+            setBoardFocus(null);
           }}
           requestError={chatRequestState?.companyId === chatRequestCompany ? chatRequestState.error : undefined}
           planningLoadBbls={dispatchPlanningLoadBbls}
@@ -3740,7 +3776,7 @@ function DispatchPageInner() {
         </div>}
         {boardMode !== 'overview' && <><div className="dispatch-board-heading"><div><h1>{boardMode === 'builder' ? editingProject ? 'Edit job' : 'Create job' : 'Dispatch details'}</h1><p>{boardMode === 'builder' ? 'Build and review the assignment before sending it.' : 'Build assignments, review all wells, and manage job history.'}</p></div>{boardMode === 'detail' && <div className="dispatch-board-summary" aria-label="Dispatch overview"><span>{queueReady?needsPullSplit.unassigned:'—'} ready · unassigned</span><button type="button" onClick={()=>{setRightPanelTab('cancelled');setWorkspaceTab('jobs');}}>{dispatches.filter(isCancelledDispatchCard).length} jobs need review</button></div>}</div>
         <nav aria-label="Dispatch workspace" className="dispatch-board-navigation flex flex-wrap gap-2 mb-3 border-b border-gray-700 pb-2">
-          <button type="button" className="dispatch-board-live-link" onClick={()=>{setBoardMode('overview');setRightPanelTab('jobs');setWorkspaceTab('jobs');if(builderTab==='water'||builderTab==='projects')handleBuilderTabChange('pw');setExpandedBuilder(false);}}>← Live board</button>
+          <button type="button" className="dispatch-board-live-link" onClick={()=>{if(builderChatRequest)cancelPWDispatch();setBoardMode('overview');setRightPanelTab('jobs');setWorkspaceTab('jobs');if(builderTab==='water'||builderTab==='projects')handleBuilderTabChange('pw');setExpandedBuilder(false);}}>← Live board</button>
           {boardMode === 'detail' && independentJobPackage?.companyId === viewedCompanyId && independentJobPackage?.active === true && (
             <a href="/dispatch/independent" className="inline-flex items-center rounded px-4 py-2 text-sm font-medium text-cyan-300 hover:bg-gray-800">Independent Dispatch</a>
           )}
@@ -3907,12 +3943,13 @@ function DispatchPageInner() {
                           {/* A well is selected — show it (bold) with a clear (✕) control. */}
                           <input type="text"
                             value={assignTarget.ndicName || assignTarget.wellName}
+                            readOnly={!!builderChatRequest}
                             onChange={(e) => { setAssignTarget(null); setAssignDriverHash(''); setAssignWellSearch(e.target.value); }}
                             placeholder="Search wells or click Assign below..."
                             aria-label="Selected well"
                             className="w-full px-3 py-1.5 bg-gray-900 border rounded text-white text-sm focus:outline-none border-blue-500 font-bold"
                           />
-                          <button onClick={() => { cancelScopedCreation('assign-modal'); setAssignTarget(null); setAssignDriverHash(''); setAssignWellSearch(''); }}
+                          <button onClick={() => { if (builderChatRequest) cancelPWDispatch(); else { cancelScopedCreation('assign-modal'); setAssignTarget(null); setAssignDriverHash(''); setAssignWellSearch(''); } }}
                             className="absolute right-2 top-7 text-gray-400 hover:text-white text-xs">✕</button>
                         </>
                       ) : (
@@ -4012,6 +4049,9 @@ function DispatchPageInner() {
                         />
                       )}
                     </div>
+                    {builderChatRequest && <p className="text-xs text-gray-300">
+                      Chat request from {builderChatRequest.request.chatRequesterName || 'the driver'}. Keep its well, driver and load count to dispatch this request.
+                    </p>}
                     {/* Loads + Notes — loads greyed in multi-well mode */}
                     <div className="flex gap-2">
                       <div className="w-16">
@@ -4023,7 +4063,7 @@ function DispatchPageInner() {
                         ) : user?.role === 'demo_viewer' ? (
                           <div className="w-full px-2 py-1.5 bg-gray-900/50 border border-gray-600 rounded text-gray-300 text-sm text-center" title="Demo jobs are one load each">1</div>
                         ) : (
-                          <input type="number" min={1} max={20} value={assignLoadCount}
+                          <input type="number" min={1} max={20} value={assignLoadCount} readOnly={!!builderChatRequest}
                             onChange={(e) => setAssignLoadCount(Math.max(1, parseInt(e.target.value) || 1))}
                             className="w-full px-2 py-1.5 bg-gray-900 border border-gray-700 rounded text-white text-sm text-center focus:outline-none focus:border-blue-500" />
                         )}

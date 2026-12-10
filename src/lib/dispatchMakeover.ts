@@ -45,7 +45,32 @@ export interface BoardJob { id: string; title: string; kind: 'service' | 'produc
   stageCode?: string; loadsCompleted?: number; loadsAssigned?: number; stageKnown?: boolean;
   wellFacts?: AvailableWellFacts; operator?: string; serviceType?: string;
   loadControl?: {anchorId:string; count:number; removableCount:number; eligible:boolean};
-  chatRequesterId?: string; chatRequesterName?: string; chatRequestedType?: string | null; chatRequestedLoads?: number | null; chatRequestedAt?: number; chatReviewReason?: string | null; }
+  chatRequestedWell?: string; chatWellKey?: string; chatRequesterId?: string; chatRequesterName?: string; chatRequestedType?: string | null; chatRequestedLoads?: number | null; chatRequestedAt?: number; chatReviewReason?: string | null; }
+
+/** Match only catalog identities. A short name shared by multiple wells needs review. */
+export function resolveBoardChatWell<T extends { wellName: string; ndicName?: string }>(
+  name: string, wells: readonly T[],
+): T | undefined {
+  const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
+  const request = normalize(name);
+  if (!request) return;
+  const matches = wells.filter(well =>
+    [well.wellName, well.ndicName || ''].some(value => normalize(value) === request));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function groupAvailableBoardJobs(jobs: BoardJob[]): { key: string; jobs: BoardJob[] }[] {
+  const groups = new Map<string, BoardJob[]>();
+  for (const job of jobs) {
+    const key = job.id.startsWith('chat:') && job.chatWellKey && job.chatRequesterId && job.chatRequestedType
+      ? JSON.stringify([job.chatWellKey, job.chatRequesterId, job.chatRequestedType])
+      : job.id;
+    const group = groups.get(key);
+    if (group) group.push(job);
+    else groups.set(key, [job]);
+  }
+  return Array.from(groups, ([key, jobs]) => ({ key, jobs }));
+}
 
 export function uniqueBoardJobs<T extends BoardJob>(jobs: T[]): T[] {
   return [...new Map(jobs.map(job => [job.id, job])).values()];
