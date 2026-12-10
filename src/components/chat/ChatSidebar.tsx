@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { watchStaffChat, watchStaffChatCompany, staffChatCall, sendStaffChat } from '@/lib/staffChatClient';
 import { useAuth } from '@/contexts/AuthContext';
 import { hasCapability } from '@/lib/auth';
+import { playNotificationSound } from '@/lib/notifications';
 import {
   ChatThread,
   ChatMessage,
@@ -98,7 +99,8 @@ export function ChatSidebar({ visible, onClose, userId, onUnreadChange }: ChatSi
   // threading new props through AppHeader.
   const { user, userCompany } = useAuth();
   const canViewChat = hasCapability(user, 'viewChat', userCompany);
-  const [companyId, setChatCompanyId] = useState('');
+  const [chatScope, setChatScope] = useState({ userId: '', companyId: '' });
+  const companyId = chatScope.userId === userId ? chatScope.companyId : '';
   const canSendChat = hasCapability(user, 'sendChat', userCompany);
 
   const [threads, setThreads] = useState<ChatThread[]>([]);
@@ -115,39 +117,59 @@ export function ChatSidebar({ visible, onClose, userId, onUnreadChange }: ChatSi
   const myParticipantId = userParticipantId(userId);
 
   useEffect(() => {
-    setChatCompanyId(''); setThreads([]); setMessages([]); setSendError(null);
-    if (!visible || !canViewChat || !userId) return;
-    return watchStaffChatCompany(company => { setChatCompanyId(company); setSendError(null); }, error => setSendError(error.message));
-  }, [visible, canViewChat, userId]);
+    setChatScope({ userId: '', companyId: '' }); setThreads([]); setMessages([]); setMessageScope(''); setSelectedThreadId(null); setSendError(null);
+    onUnreadChange?.(0);
+    if (!canViewChat || !userId || userId === 'dev') return;
+    return watchStaffChatCompany(company => { setChatScope({ userId, companyId: company }); setSendError(null); }, error => setSendError(error.message));
+  }, [canViewChat, userId, onUnreadChange]);
 
   // ── Thread subscription ─────────────────────────────────────────────────
   useEffect(() => {
     // userId must be a real Firebase Auth uid. Empty string (pre-auth) or
     // any 'dev' fallback would trigger a stale cached snapshot followed by
     // re-subscription once auth resolves, flashing the thread list.
-    if (!visible || !canViewChat || !companyId || !userId || userId === 'dev') return;
+    if (!canViewChat || !companyId || !userId || userId === 'dev') return;
+
+    // Keep one foreground thread watcher even with the drawer closed.
+    // Initial history is a badge baseline, not a new audible alert.
+    const incomingWatermarks = new Map<string, number>();
+    let initialized = false;
 
     const unsub = watchStaffChat({ action: 'threads', companyId, ownOnly: true }, rows => {
       const list = rows.filter(row => row.status === 'active') as ChatThread[];
       setThreads(list); setSendError(null);
+      let newIncoming = false;
+      for (const thread of list) {
+        const preview = thread.lastUnreadMessage ?? (isThreadUnread(thread, myParticipantId) ? thread.lastMessage : undefined);
+        if (!preview || preview.senderId === myParticipantId || !isThreadUnread(thread, myParticipantId)) continue;
+        const stamp = typeof preview.timestamp === 'string' ? Date.parse(preview.timestamp) : preview.timestamp?.toMillis?.() ?? 0;
+        if (!Number.isFinite(stamp) || stamp <= 0) continue;
+        const previous = incomingWatermarks.get(thread.id) ?? 0;
+        if (initialized && stamp > previous) newIncoming = true;
+        incomingWatermarks.set(thread.id, Math.max(previous, stamp));
+      }
+      initialized = true;
+      if (newIncoming) {
+        try { if (localStorage.getItem('wb_notification_sound') !== 'false') playNotificationSound(); } catch { /* Browser storage/audio unavailable. Badge still updates. */ }
+      }
       onUnreadChange?.(list.reduce((count, thread) => count + (typeof thread.unreadCount === 'number'
         ? Math.max(0, thread.unreadCount) : Number(isThreadUnread(thread, myParticipantId))), 0));
     }, error => setSendError(error.message));
 
     return () => unsub();
-  }, [visible, userId, companyId, myParticipantId, canViewChat]);
+  }, [userId, companyId, myParticipantId, canViewChat, onUnreadChange]);
 
   // ── Message subscription for selected thread ────────────────────────────
   useEffect(() => {
-    if (!selectedThreadId) {
-      setMessages([]);
+    if (!visible || !canViewChat || !companyId || !selectedThreadId) {
+      setMessages([]); setMessageScope('');
       return;
     }
 
     const unsub = watchStaffChat({ action: 'messages', threadId: selectedThreadId, companyId }, rows => { setMessages(rows); setMessageScope(`${companyId}:${selectedThreadId}`); setSendError(null); }, error => setSendError(error.message), 3000);
 
     return () => unsub();
-  }, [selectedThreadId, companyId]);
+  }, [visible, canViewChat, selectedThreadId, companyId]);
 
   // ── Focus input when thread is selected ─────────────────────────────────
   useEffect(() => {
