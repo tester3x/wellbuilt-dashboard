@@ -60,7 +60,7 @@ function Fixture() {
   window.events ||= [];
   window.setCancelPermission = setAllowCancel;
   return <DispatchMakeoverBoard drivers={[{key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0},
-    {key:'d2',name:'Driver Two',eligible:true,onShift:false,activeJobs:0,queuedJobs:0},
+    {key:'d2',name:'Michael ZFold7 Burger',eligible:true,onShift:false,activeJobs:0,queuedJobs:0},
     {key:'d3',name:'Driver Day Off',eligible:false,onShift:false,activeJobs:0,queuedJobs:0}]}
     planningLoadBbls={140} canManagePlanningSize={true} onSavePlanningSize={async size => window.events.push(['size',size])}
     available={available} active={[{id:'dispatch:dec7',title:'Gabriel 7',kind:'production',status:'in progress',
@@ -172,6 +172,21 @@ try {
         buttons.every(button => getComputedStyle(button).whiteSpace === 'nowrap' && button.scrollWidth <= button.clientWidth + 1));
       assert.equal(actionsFit, true, `Available Work buttons must fit on one line at ${width}px`);
     }
+    const driverNamesFit = await page.locator('.dispatch-driver-name').evaluateAll(names => names.every(name => {
+      const range = document.createRange();
+      range.selectNodeContents(name);
+      const fullName = name.getAttribute('title');
+      const status = name.nextElementSibling;
+      const lines = Array.from(range.getClientRects());
+      return lines.length > 0 && lines.every(rect => Math.abs(rect.top - lines[0].top) < 1) &&
+        fullName === name.textContent && status != null &&
+        name.getBoundingClientRect().bottom <= status.getBoundingClientRect().top + 1;
+    }));
+    assert.equal(driverNamesFit, true, `Driver names need a single row above their status at ${width}px`);
+    const requestAction = await driverRequest.getByRole('button', { name: 'Plan assignment' }).boundingBox();
+    const regularAction = await availableWell.getByRole('button', { name: 'Assign', exact: true }).boundingBox();
+    assert(requestAction && regularAction && Math.abs(requestAction.width - regularAction.width) < 2,
+      `Available Work action widths should match at ${width}px`);
     assert(await activeCard.getByText('1 completed · 4 remaining · 5 assigned').isVisible());
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
       `active board must not overflow at ${width}px`);
@@ -211,12 +226,12 @@ try {
   assert.deepEqual((await page.evaluate(() => window.events)).filter(row => row[0] === 'cancel'), [
     ['cancel','project:p1','No longer needed'],['cancel','project:p1','No longer needed'],
   ]);
-  const offShift = page.locator('.driver-card').filter({hasText:'Driver Two'});
+  const offShift = page.locator('.driver-card').filter({hasText:'Michael ZFold7 Burger'});
   assert(await offShift.getByText('Off shift · pre-assign').isVisible());
-  assert(await offShift.getByRole('button', {name:'Select Driver Two'}).isEnabled());
+  assert(await offShift.getByRole('button', {name:'Select Michael ZFold7 Burger'}).isEnabled());
   assert(await page.locator('.driver-card').filter({hasText:'Driver Day Off'})
     .getByRole('button', {name:'Select Driver Day Off'}).isDisabled());
-  await offShift.getByRole('button', {name:'Select Driver Two'}).click();
+  await offShift.getByRole('button', {name:'Select Michael ZFold7 Burger'}).click();
   await page.locator('.job-card').filter({hasText:'Gabriel 4'}).getByRole('button', {name:'Assign'}).click();
   const assignDialog = page.getByRole('dialog', {name:'Assign drivers to Gabriel 4'});
   assert(await assignDialog.getByText(/Pre-assignment: this job is sent as pending/).isVisible());
