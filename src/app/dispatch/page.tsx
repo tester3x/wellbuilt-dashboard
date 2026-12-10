@@ -4,7 +4,7 @@ import { FreshWaterRate } from '@/components/FreshWaterRate';
 import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
 import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
 import { fillEmptyDraftField, parseJobRequest } from '@/lib/dispatchJobRequestParser';
-import { actualCompletedInvoiceBarrels, dispatchMatchesBoardFocus, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, resolveBoardChatWell, type BoardCrewMember, type BoardJob } from '@/lib/dispatchMakeover';
+import { activeDispatchDropoff, actualCompletedInvoiceBarrels, dispatchMatchesBoardFocus, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, resolveBoardChatWell, type BoardCrewMember, type BoardJob, type ProductionCancellation } from '@/lib/dispatchMakeover';
 import { availableWellFacts, chatWellReadingIssue } from '@/lib/dispatchAvailableWell';
 import { DispatchChatRequestForm } from '@/components/DispatchChatRequestForm';
 import { AvailableDropoffEditor } from '@/components/AvailableDropoffEditor';
@@ -466,21 +466,27 @@ function DispatchPageInner() {
     if (!current || !isActiveDispatchCard(current) || current.companyId !== viewedCompanyId)
       throw new Error('This assignment changed. Refresh the board before changing its crew.');
     const revision = Number.isSafeInteger(current.removalRevision) ? current.removalRevision! : 0;
-    if (revision !== member.removalRevision) throw new Error('Crew state changed. Refresh before retrying.');
+    const productionIntent = current.jobType === 'pw' ? member.productionCancellation : undefined;
+    if (revision !== member.removalRevision || (current.jobType === 'pw' && !productionIntent))
+      throw new Error('Assignment state changed. Refresh before retrying.');
     const retained = crewRemovalAttempts.current.get(member.dispatchId);
-    const attempt = retained?.revision === revision ? retained : { revision, operationId: crypto.randomUUID() };
+    const attempt = retained?.revision === revision && retained.productionIntent === productionIntent
+      ? retained : { revision, operationId: crypto.randomUUID(), productionIntent };
     crewRemovalAttempts.current.set(member.dispatchId, attempt);
     try {
-      const call = httpsCallable<{ dispatchId: string; expectedRevision: number; operationId: string },
+      const call = httpsCallable<{ dispatchId: string; expectedRevision: number; operationId: string; productionIntent?: ProductionCancellation },
         { result: 'cancelled' | 'after_current_load' | 'undone' | 'already_applied'; revision: number }>(getFirebaseFunctions(), 'staffSetDispatchRemoval');
-      const result = (await call({ dispatchId: member.dispatchId, expectedRevision: revision, operationId: attempt.operationId })).data;
+      const result = (await call({ dispatchId: member.dispatchId, expectedRevision: revision, operationId: attempt.operationId,
+        ...(productionIntent ? { productionIntent } : {}) })).data;
       crewRemovalAttempts.current.delete(member.dispatchId);
       setMessage(result.result === 'cancelled' ? 'Untouched crew assignment cancelled.'
-        : result.result === 'after_current_load' ? 'Driver will finish the current load, then leave this job.'
+        : result.result === 'after_current_load' ? productionIntent
+          ? 'The current load stays assigned. Subsequent loads will be cancelled when it closes.'
+          : 'Driver will finish the current load, then leave this job.'
           : result.result === 'undone' ? 'Crew removal undone.' : 'Crew change already saved.');
     } catch (error) {
       const text = error instanceof Error ? error.message : 'Crew change failed.';
-      if (/stale_removal_revision|boundary_already_passed|terminal_dispatch|removal_family_contract_required/.test(text)) {
+      if (/stale_removal_revision|boundary_already_passed|terminal_dispatch|removal_family_contract_required|production_load_state_changed/.test(text)) {
         crewRemovalAttempts.current.delete(member.dispatchId);
         throw new Error('Crew or ticket state changed. Refresh the board and review this job.');
       }
@@ -800,7 +806,7 @@ function DispatchPageInner() {
   const [projectInvoiceState, setProjectInvoiceState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [projectDispatchState, setProjectDispatchState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [boardProjectHauls, setBoardProjectHauls] = useState<Record<string, { hauled: number; complete: boolean }>>({});
-  const crewRemovalAttempts = useRef(new Map<string, { revision: number; operationId: string }>());
+  const crewRemovalAttempts = useRef(new Map<string, { revision: number; operationId: string; productionIntent?: ProductionCancellation }>());
   const crewAddAttempts = useRef(new Map<string, string>());
   const boardProjectIdsKey = JSON.stringify(projects.filter(project => project.status === 'active' && project.id).map(project => project.id).sort());
   const [projectDispatches, setProjectDispatches] = useState<DispatchJob[]>([]);
@@ -1939,25 +1945,33 @@ function DispatchPageInner() {
       wellFacts: well.routeType === 'freshwater' ? undefined : availableWellFacts(well, asOfMs, dispatchPlanningLoadBbls),
       priority: classifyWell(well, asOfMs, { loadBbls: dispatchPlanningLoadBbls }).sortOrder })),
   ], [routeWells, asOfMs, dispatchPlanningLoadBbls, pwAssignmentByWell, pwCompletedByWell, projects, dispatches, chatRequestJobs, pausedWellKeys]);
-  const [verifiedHaulGroups, setVerifiedHaulGroups] = useState<Record<string, string>>({});
+  const [verifiedDispatchInvoices, setVerifiedDispatchInvoices] = useState<Record<string, { invoiceDocId: string; group?: string; dropoff?: string }>>({});
   const makeoverHaulLinks = JSON.stringify(dispatches.filter(job => job.id && job.invoiceDocId && job.companyId)
     .map(job => [job.id!, job.invoiceDocId!, job.companyId!, job.driverId || '']).sort((a, b) => a[0].localeCompare(b[0])));
   useEffect(() => {
-    setVerifiedHaulGroups({});
+    setVerifiedDispatchInvoices({});
     let mounted = true;
     const unsubs = (JSON.parse(makeoverHaulLinks) as string[][]).map(([dispatchId, invoiceDocId, companyId, driverId]) =>
       onSnapshot(doc(getFirestoreDb(), 'invoices', invoiceDocId), snap => {
         const invoice = snap.data();
-        const group = invoice?.companyId === companyId && invoice?.dispatchId === dispatchId
-          && invoice?.driverId === driverId && invoice?.status === 'open'
-          && typeof invoice?.haulGroupId === 'string' ? invoice.haulGroupId : '';
-        if (mounted) setVerifiedHaulGroups(prev => prev[dispatchId] === group ? prev : { ...prev, [dispatchId]: group });
-      }, () => { if (mounted) setVerifiedHaulGroups(prev => ({ ...prev, [dispatchId]: '' })); }));
+        const verified = !!driverId && invoice?.companyId === companyId && invoice?.dispatchId === dispatchId
+          && invoice?.driverId === driverId && invoice?.status === 'open';
+        const group = verified && typeof invoice?.haulGroupId === 'string' ? invoice.haulGroupId : undefined;
+        const dropoff = verified && typeof invoice?.hauledTo === 'string' ? invoice.hauledTo.trim() || undefined : undefined;
+        if (mounted) setVerifiedDispatchInvoices(prev => {
+          const current = prev[dispatchId];
+          return current?.invoiceDocId === invoiceDocId && current.group === group && current.dropoff === dropoff
+            ? prev : { ...prev, [dispatchId]: { invoiceDocId, group, dropoff } };
+        });
+      }, () => { if (mounted) setVerifiedDispatchInvoices(prev => ({ ...prev, [dispatchId]: { invoiceDocId } })); }));
     return () => { mounted = false; unsubs.forEach(unsub => unsub()); };
   }, [makeoverHaulLinks]);
   const makeoverActive = useMemo<BoardJob[]>(() => {
-    const current = projectActiveBoardDispatches(dispatches.map(job => ({ ...job,
-      verifiedHaulGroupId: job.id ? verifiedHaulGroups[job.id] : undefined })), projects, drivers, boardProjectHauls);
+    const current = projectActiveBoardDispatches(dispatches.map(job => {
+      const invoice = job.id ? verifiedDispatchInvoices[job.id] : undefined;
+      return invoice && invoice.invoiceDocId === job.invoiceDocId
+        ? { ...job, verifiedHaulGroupId: invoice.group, invoiceDropoff: invoice.dropoff } : job;
+    }), projects, drivers, boardProjectHauls);
     const represented = new Set(current.map(job => job.groupId || job.id));
     const uncovered = projects.filter(project => project.status === 'active' && project.id
       && !represented.has(`project:${project.id}`) && dispatches.some(job => job.projectId === project.id))
@@ -1972,7 +1986,7 @@ function DispatchPageInner() {
           coverageUnknown: !!project.requiredBarrels && !haul?.complete };
       });
     return [...current, ...uncovered];
-  }, [dispatches, projects, drivers, boardProjectHauls, verifiedHaulGroups]);
+  }, [dispatches, projects, drivers, boardProjectHauls, verifiedDispatchInvoices]);
 
 
   // ─── Assign PW Job ─────────────────────────────────────────────────────────
@@ -3917,9 +3931,12 @@ function DispatchPageInner() {
           onCrewToggle={toggleBoardCrew}
           onCancelActive={async job => {
             ensureCanCreateDispatch();
-            if (!job.crewMembers?.length || job.crewMembers.some(member => !member.removable))
+            const members = job.crewMembers || [];
+            const targets = job.kind === 'production' ? members.filter(member =>
+              member.productionCancellation === 'cancel_queued' || member.productionCancellation === 'finish_current') : members;
+            if (!targets.length || targets.some(member => !member.removable))
               throw new Error('This job has a crew assignment that needs individual review before cancellation.');
-            for (const member of job.crewMembers) {
+            for (const member of targets) {
               if (member.removalState === 'after_current_load') continue;
               await toggleBoardCrew(member);
             }
@@ -3952,7 +3969,8 @@ function DispatchPageInner() {
           const detailWellFacts = well && well.routeType !== 'freshwater' ? availableWellFacts(well, asOfMs, dispatchPlanningLoadBbls) : null;
           const assignments = dispatches.filter(row => dispatchMatchesBoardFocus(row, boardFocus)
             || (boardFocus.startsWith('haul:') && !!row.id && !!row.companyId && !!row.driverId
-              && `haul:${row.companyId}:${row.driverId}:${verifiedHaulGroups[row.id] || ''}` === boardFocus));
+              && verifiedDispatchInvoices[row.id]?.invoiceDocId === row.invoiceDocId
+              && `haul:${row.companyId}:${row.driverId}:${verifiedDispatchInvoices[row.id]?.group || ''}` === boardFocus));
           return <div className="dispatch-board-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setBoardFocus(null); }}>
             <section className={`dispatch-board-drawer${project ? ' dispatch-board-project' : ''}`} role="dialog" aria-modal="true" aria-label="Job details">
               <header><div><p className="dispatch-eyebrow">LIVE DISPATCH / JOB DETAILS</p><h2>{job?.title || project?.name || well?.ndicName || well?.wellName || 'Job unavailable'}</h2></div><button type="button" onClick={() => setBoardFocus(null)} aria-label="Close job details">×</button></header>
@@ -3982,9 +4000,12 @@ function DispatchPageInner() {
               {assignments.length > 0 && <><h3>Driver assignments</h3>{assignments.map(row => {
                 const member = job?.crewMembers?.find(value => value.dispatchId === row.id);
                 const canChangeCrew = canCreateDispatch && user?.role !== 'demo_viewer' && member?.removable;
+                const productionIntent = row.jobType === 'pw' ? member?.productionCancellation : undefined;
+                const dropoff = activeDispatchDropoff({ ...row, invoiceDropoff: row.id
+                  && verifiedDispatchInvoices[row.id]?.invoiceDocId === row.invoiceDocId ? verifiedDispatchInvoices[row.id]?.dropoff : undefined });
                 return <article key={row.id} className="dispatch-board-assignment dispatch-live-assignment">
                   <div className="dispatch-live-assignment-heading"><strong>{dispatchDriverDisplayName(row, drivers)}</strong><span>{row.status.replace(/_/g, ' ')}{row.driverStage ? ` · ${row.driverStage.replace(/_/g, ' ')}` : ''}</span></div>
-                  <p>{row.ndicWellName || row.wellName}{row.hauledTo || row.disposal || row.disposalName ? ` → ${row.hauledTo || row.disposal || row.disposalName}` : ''}</p>
+                  <p>{row.ndicWellName || row.wellName}{dropoff ? ` → ${dropoff}` : ''}</p>
                   <dl><dt>Job</dt><dd>{row.jobType === 'pw' ? 'Production water' : row.serviceType || 'Service work'}{row.splitSequence ? ` · Ticket ${String.fromCharCode(64 + row.splitSequence)} of ${row.splitTotal || '—'}` : ''}{row.isHeavyWater ? ' · Heavy water' : ''}</dd>
                     <dt>Operator</dt><dd>{row.operator || project?.operatorName || 'Not recorded'}</dd>
                     <dt>Loads</dt><dd>{row.loadsCompleted || 0} completed · {remainingDispatchLoads(row)} remaining{row.loadCount ? ` · ${row.loadCount} assigned` : ''}</dd>
@@ -4005,8 +4026,14 @@ function DispatchPageInner() {
                   {canCreateDispatch && user?.role !== 'demo_viewer' && <div className="dispatch-board-drawer-actions">
                     {row.jobType === 'service' && <button type="button" onClick={() => { openEditSwModal(row); setBoardFocus(null); }}>Edit service work</button>}
                     {(row.status === 'pending' || row.status === 'accepted') && !isDriverBuiltDispatch(row) && <button type="button" onClick={() => { openReassignModal(row); setBoardFocus(null); }}>Reassign driver</button>}
-                    {canChangeCrew && member && <button type="button" onClick={() => void toggleBoardCrew(member).catch(error => setMessage(`Error: ${error instanceof Error ? error.message : 'Crew change failed'}`))}>{member.removalState === 'after_current_load' ? 'Undo removal' : 'Remove from crew'}</button>}
-                    {!canChangeCrew && row.status === 'pending' && !row.splitGroupId && <button type="button" onClick={() => { if (row.id && window.confirm(`Cancel the pending dispatch for ${dispatchDriverDisplayName(row, drivers)}?`)) void cancelDispatch(row.id); }}>Cancel pending dispatch</button>}
+                    {canChangeCrew && member && (row.jobType !== 'pw' || productionIntent) && <button type="button" onClick={() => {
+                      if (productionIntent && productionIntent !== 'undo' && !window.confirm(productionIntent === 'finish_current'
+                        ? 'Cancel later loads? The driver will finish the current load.' : 'Cancel this unstarted load?')) return;
+                      void toggleBoardCrew(member).catch(error => setMessage(`Error: ${error instanceof Error ? error.message : 'Crew change failed'}`));
+                    }}>{productionIntent === 'undo' ? 'Undo planned stop' : productionIntent === 'finish_current' ? 'Cancel later loads'
+                      : productionIntent === 'cancel_queued' ? 'Cancel queued load' : member.removalState === 'after_current_load' ? 'Undo removal'
+                        : member.untouched ? 'Remove from crew' : 'Remove after current load'}</button>}
+                    {row.jobType !== 'pw' && !canChangeCrew && row.status === 'pending' && !row.splitGroupId && <button type="button" onClick={() => { if (row.id && window.confirm(`Cancel the pending dispatch for ${dispatchDriverDisplayName(row, drivers)}?`)) void cancelDispatch(row.id); }}>Cancel pending dispatch</button>}
                   </div>}
                 </article>;
               })}</>}

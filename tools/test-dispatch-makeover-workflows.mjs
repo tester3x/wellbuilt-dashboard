@@ -131,9 +131,13 @@ function Fixture() {
     }}
     active={[{id:'dispatch:dec7',title:'Gabriel 7',kind:'production',status:'in progress',
       pickup:'Gabriel 7',dropoff:'Hydro Clear',stageCode:'en_route_dropoff',destination:'Hydro Clear',
-      loadsCompleted:1,loads:4,loadsAssigned:5,assignable:true,crewMembers:[{dispatchId:'dec7',name:'Driver One',removable:true,removalRevision:0}]},
+      loadsCompleted:1,loads:4,loadsAssigned:5,assignable:true,crewMembers:[{dispatchId:'dec7',name:'Driver One',removable:true,removalRevision:0,stage:'en route dropoff',productionCancellation:'finish_current'}]},
       {id:'dispatch:pickup',title:'Pickup test',kind:'service',status:'in progress',stageCode:'en_route_pickup',
-      pickup:'Pad 2',dropoff:'SWD 2',loadsCompleted:0,loads:1,loadsAssigned:1}, ...assignedRequests]} loading={false} canAssign={true} canAddCrew={true} canManageCrew={true} canCancel={allowCancel}
+      pickup:'Pad 2',dropoff:'SWD 2',loadsCompleted:0,loads:1,loadsAssigned:1,
+      crewMembers:[{dispatchId:'pickup',name:'Service Driver',removable:true,removalRevision:0,stage:'en route pickup'}]},
+      {id:'dispatch:single',title:'Last production load',kind:'production',status:'in progress',stageCode:'en_route_dropoff',
+      pickup:'Example Pad',dropoff:'Driver-selected SWD',loadsCompleted:1,loads:0,loadsAssigned:1,assignable:false,
+      crewMembers:[{dispatchId:'single',name:'Driver One',removable:true,removalRevision:0,stage:'en route dropoff',destination:'Driver-selected SWD'}]}, ...assignedRequests]} loading={false} canAssign={true} canAddCrew={true} canManageCrew={true} canCancel={allowCancel}
     onAssign={async (...args) => {
       window.assignAttempts = (window.assignAttempts || 0) + 1;
       if (window.failFirstAssign && window.assignAttempts === 1) throw Error('temporary connection failure');
@@ -388,10 +392,14 @@ try {
   assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['assign','well:Gabriel 4','d2',4]);
   assert.equal(await page.getByText('Drivers save one at a time', {exact:false}).count(), 0,
     'the assignment popup should not preannounce a technical failure');
+  await assignDialog.waitFor({state:'hidden'});
   await page.setViewportSize({width:1280,height:800});
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await availableWell.scrollIntoViewIfNeeded();
+  await offShift.scrollIntoViewIfNeeded();
   await availableWell.dragTo(offShift);
   const dropDialog = page.getByRole('dialog', {name:'Assign drivers to Gabriel 4'});
-  assert(await dropDialog.isVisible(), 'dragging a regular well onto a driver still opens assignment');
+  await dropDialog.waitFor({state:'visible', timeout:4000});
   await dropDialog.getByRole('button', {name:'Cancel'}).click();
   assert.equal(await dropDialog.count(), 0);
   await activeCard.dragTo(offShift);
@@ -402,10 +410,15 @@ try {
   await activeDialog.getByRole('textbox',{name:'Loads'}).fill('2');
   await activeDialog.getByRole('textbox',{name:'Loads'}).press('Enter');
   assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['active-assign','dispatch:dec7','d2',2]);
-  await activeCard.getByRole('button',{name:'Remove Driver One'}).click();
-  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['crew-toggle','dec7']);
-  await activeCard.getByRole('button',{name:'Cancel job'}).click();
-  assert(await page.getByRole('dialog',{name:'Cancel Gabriel 7?'}).isVisible());
+  const lastProduction = page.locator('.active-card').filter({hasText:'Last production load'});
+  assert.equal(await lastProduction.getByRole('button',{name:/Remove|Cancel/}).count(), 0);
+  assert.equal(await lastProduction.locator('.dispatch-makeover-crew').innerText(), 'Driver One');
+  assert(await lastProduction.getByText('Driver-selected SWD',{exact:true}).isVisible());
+  const serviceCard = page.locator('.active-card').filter({hasText:'Pickup test'});
+  await serviceCard.getByRole('button',{name:'Remove after current load for Service Driver'}).click();
+  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['crew-toggle','pickup']);
+  await activeCard.getByRole('button',{name:'Cancel remaining loads'}).click();
+  assert(await page.getByRole('dialog',{name:'Cancel remaining loads for Gabriel 7?'}).isVisible());
   await page.getByRole('button',{name:'Confirm cancellation'}).click();
   assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['active-cancel','dispatch:dec7']);
   await driverRequest.getByRole('button',{name:'Cancel Gabriel 6 Federal 1H'}).click();

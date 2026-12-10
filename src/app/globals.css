@@ -108,8 +108,11 @@ body {
 .dispatch-makeover-card .card-top span.good {color:#6ce3bd;}
 .dispatch-makeover-card p {font-size:.77rem;color:#b9c7d5;margin:.55rem 0;overflow-wrap:anywhere;}
 .dispatch-makeover-card small {display:block;color:#8fa9bd;font-size:.7rem;margin-bottom:.65rem;}
-.dispatch-makeover-crew {display:flex;flex-wrap:wrap;gap:.3rem;margin:.45rem 0;}
-.dispatch-makeover-crew span {border:1px solid #52748d;border-radius:999px;padding:.12rem .45rem;background:#2b455a;color:#dcebf6;font-size:.69rem;}
+.dispatch-makeover-crew {display:grid;gap:.3rem;margin:.45rem 0;}
+.dispatch-crew-row {display:flex;align-items:center;flex-wrap:wrap;gap:.3rem .55rem;min-width:0;border:1px solid #3b5569;border-radius:.5rem;padding:.35rem .5rem;background:#243a4d;color:#dcebf6;font-size:.75rem;}
+.dispatch-crew-row strong {flex:1 1 9rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.dispatch-crew-row small {color:#f4ce95;}
+.dispatch-crew-row button {margin-left:auto;max-width:100%;}
 .dispatch-makeover-card .card-actions {display:flex;gap:.45rem;justify-content:flex-end;}
 .dispatch-makeover-panel.drivers,.dispatch-makeover-panel.available {padding:.5rem;background:#171b21;box-shadow:none;scrollbar-color:#526270 #171b21;scrollbar-width:thin;}
 .dispatch-makeover-panel.drivers header,.dispatch-makeover-panel.available header {top:-.5rem;background:#171b21;padding:.45rem .2rem;margin-bottom:.35rem;}
@@ -729,7 +732,6 @@ body {
 }
 @keyframes dispatch-coverage-heartbeat { 50% { background: #a8424255; border-color: #f1a0a0; } }
 @media (prefers-reduced-motion: reduce) { .dispatch-coverage-warning { animation: none; border-width: 2px; } }
-.dispatch-makeover-crew em { margin-left: .35rem; color: #ffcab8; font-size: .66rem; font-style: normal; }
 .dispatch-available-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; padding:.55rem .6rem; border-bottom:1px solid #34485a; color:#c9d8e3; font-size:.72rem; }
 .dispatch-available-toolbar button { border:1px solid #587088; border-radius:.4rem; padding:.32rem .5rem; background:#172635; color:#e5f2f8; font-weight:650; }
 .dispatch-available-toolbar button[aria-pressed="true"] { border-color:#39cfe0; background:#104b59; color:white; }

@@ -217,6 +217,8 @@ export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], on
   const activeSelection = activeJobs.some(job => job.id === selection?.jobId);
   const cancelJob = work.find(job => job.id === cancelJobId);
   const cancelActiveJob = activeJobs.find(job => job.id === cancelActiveJobId);
+  const cancelLaterLoads = cancelActiveJob?.kind === 'production' &&
+    !!cancelActiveJob.crewMembers?.some(member => member.productionCancellation !== 'cancel_queued');
   useEffect(() => {
     if (!selection) return;
     loadInputRef.current?.focus();
@@ -416,10 +418,35 @@ export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], on
             ? `Stage updated ${boardUpdateTime(job.stageUpdatedAt)!.label}${boardUpdateTime(job.stageUpdatedAt)!.old ? ' · over 1 hour old' : ''}`
             : 'Stage update time unavailable'}</p>
           {job.needsDriver && <p className="dispatch-coverage-warning" role="status">Needs driver / replacement · remaining work exceeds committed future crew</p>}
-          <div className="dispatch-makeover-crew" aria-label="Assigned crew">{job.crewMembers?.length ? job.crewMembers.map(member => <span key={member.dispatchId}>{member.name}{member.ticketNumber && <em> · Ticket #{member.ticketNumber}</em>}{member.invoiceNumber && <em> · Invoice #{member.invoiceNumber}</em>}{member.stage && <em> · {member.stage}{member.destination ? ` toward ${member.destination}` : ''}{member.stageUpdatedAt && boardUpdateTime(member.stageUpdatedAt) ? ` · ${boardUpdateTime(member.stageUpdatedAt)!.label}` : ''}</em>}{member.removalState === 'after_current_load' && <em> · Finishing Last Load</em>}<button type="button" disabled={!canManageCrew || !onCrewToggle || !member.removable || crewBusy === member.dispatchId} title={member.reason || (member.removalState === 'after_current_load' ? 'Undo removal before this load closes' : 'Remove now if untouched; otherwise finish the current load')} aria-label={`${member.removalState === 'after_current_load' ? 'Undo removal for' : 'Remove'} ${member.name}`} onClick={() => void toggleCrew(member)}>×</button></span>) : job.crew?.length ? job.crew.map(name => <span key={name}>{name}</span>) : <span>Driver pending</span>}</div>
+          <div className="dispatch-makeover-crew" aria-label="Assigned crew">{job.crewMembers?.length ? (
+            job.kind === 'production' ? [...new Set(job.crewMembers.map(member => member.name))].map(name => {
+              const stopping = job.crewMembers!.find(member => member.name === name && member.removalState === 'after_current_load');
+              return <div className="dispatch-crew-row" key={name}>
+                <strong title={name}>{name}</strong>
+                {stopping && <small>Finishing last load</small>}
+                {stopping?.productionCancellation === 'undo' && canManageCrew && onCrewToggle &&
+                  <button type="button" disabled={!!crewBusy} onClick={() => void toggleCrew(stopping)}>Undo planned stop</button>}
+              </div>;
+            }) : job.crewMembers.map(member => {
+              const finishing = member.removalState === 'after_current_load';
+              const action = finishing ? 'Undo removal' : member.untouched ? 'Remove from crew' : 'Remove after current load';
+              return <div className="dispatch-crew-row" key={member.dispatchId}>
+                <strong title={member.name}>{member.name}</strong>
+                {finishing ? <small>Finishing last load</small> : job.stageCode === 'mixed' && member.stage && <small>{member.stage}</small>}
+                {canManageCrew && onCrewToggle && member.removable &&
+                  <button type="button" disabled={!!crewBusy} aria-label={`${action} for ${member.name}`} onClick={() => void toggleCrew(member)}>{action}</button>}
+              </div>;
+            })
+          ) : (job.crew?.length ? job.crew : ['Driver pending']).map(name =>
+            <div className="dispatch-crew-row" key={name}><strong title={name}>{name}</strong></div>)}</div>
           {job.requestedDrivers != null && <p className={boardStaffing(job).belowTarget ? 'dispatch-staffing-short' : 'dispatch-staffing'} role="status">{boardStaffing(job).assigned} assigned / {job.requestedDrivers} requested drivers{boardStaffing(job).belowTarget ? ' · needs staffing' : ''}</p>}
           <small>{job.requiredBarrels ? `${job.requiredBarrels} BBL required · ` : ''}{job.remainingBarrels != null ? `${job.hauledBarrels} BBL hauled · ${job.remainingBarrels} BBL remaining` : job.requiredBarrels ? 'Hauled BBL unavailable' : ''}{job.coverageUnknown ? ' · Crew coverage needs review' : ''}</small>
-          <div className="card-actions"><button type="button" onClick={() => onOpen(job.id)}>Open job</button>{job.id.startsWith('project:') && onEdit && <button type="button" onClick={() => onEdit(job.id)}>Edit job</button>}{job.assignable !== false && (onAssignActive ? <button type="button" disabled={!canAddCrew || !orderedDrivers.some(row => row.eligible && !row.activeJobs)} onClick={() => { const chosen = selectedDriverKeys.length ? selectedDriverKeys : orderedDrivers.filter(row => row.eligible && !row.activeJobs).slice(0, 1).map(row => row.key); select(job.id, chosen); }}>{job.kind === 'production' ? 'Assign same well' : 'Add driver'}</button> : <button type="button" disabled title="Crew lifecycle backend release is pending">Add driver · unavailable</button>)}{canManageCrew && onCancelActive && job.crewMembers?.length && job.crewMembers.every(member => member.removable) && job.crewMembers.some(member => member.removalState !== 'after_current_load') && <button type="button" className="dispatch-cancel-active" onClick={() => { setCancelActiveJobId(job.id); setCancelActiveError(''); }}>Cancel job</button>}</div>
+          <div className="card-actions"><button type="button" onClick={() => onOpen(job.id)}>Open job</button>{job.id.startsWith('project:') && onEdit && <button type="button" onClick={() => onEdit(job.id)}>Edit job</button>}{job.assignable !== false && (onAssignActive ? <button type="button" disabled={!canAddCrew || !orderedDrivers.some(row => row.eligible && !row.activeJobs)} onClick={() => { const chosen = selectedDriverKeys.length ? selectedDriverKeys : orderedDrivers.filter(row => row.eligible && !row.activeJobs).slice(0, 1).map(row => row.key); select(job.id, chosen); }}>{job.kind === 'production' ? 'Assign same well' : 'Add driver'}</button> : <button type="button" disabled title="Crew lifecycle backend release is pending">Add driver · unavailable</button>)}{canManageCrew && onCancelActive && job.crewMembers?.length &&
+            (job.kind === 'production' ? job.crewMembers.some(member => member.productionCancellation === 'cancel_queued' || member.productionCancellation === 'finish_current')
+              : job.crewMembers.every(member => member.removable) && job.crewMembers.some(member => member.removalState !== 'after_current_load')) &&
+            <button type="button" className="dispatch-cancel-active" onClick={() => { setCancelActiveJobId(job.id); setCancelActiveError(''); }}>
+              {job.kind === 'production' && job.crewMembers.some(member => member.productionCancellation !== 'cancel_queued') ? 'Cancel remaining loads' : 'Cancel job'}
+            </button>}</div>
         </article>) : <p className="empty">Assigned work appears here.</p>}
       </section>
     </div>
@@ -449,8 +476,10 @@ export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], on
       <div className="dialog-actions"><button type="button" disabled={cancelBusy} onClick={() => setCancelJobId(null)}>Keep job</button><button type="button" className="primary" disabled={cancelBusy} onClick={() => void confirmCancel()}>{cancelBusy ? 'Canceling…' : 'Confirm cancellation'}</button></div>
     </div></div>}
     {cancelActiveJob && <div className="dispatch-assign-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !cancelActiveBusy) setCancelActiveJobId(null); }}><div role="dialog" aria-modal="true" aria-labelledby="dispatch-cancel-active-title" className="dispatch-assign-dialog">
-      <h2 id="dispatch-cancel-active-title">Cancel {cancelActiveJob.title}?</h2>
-      <p>Untouched assignments cancel now. Drivers already on a load finish that load, then leave this job. Completed loads and ticket history remain.</p>
+      <h2 id="dispatch-cancel-active-title">{cancelLaterLoads ? `Cancel remaining loads for ${cancelActiveJob.title}?` : `Cancel ${cancelActiveJob.title}?`}</h2>
+      <p>{cancelActiveJob.kind === 'production'
+        ? 'Unstarted loads are cancelled. Any load already underway stays assigned, and completed tickets stay in history.'
+        : 'Untouched assignments cancel now. Drivers already on a load finish that load, then leave this job. Completed loads and ticket history remain.'}</p>
       {cancelActiveError && <p role="alert" className="warning">{cancelActiveError}</p>}
       <div className="dialog-actions"><button type="button" disabled={cancelActiveBusy} onClick={() => setCancelActiveJobId(null)}>Keep job</button><button type="button" className="primary" disabled={cancelActiveBusy} onClick={() => void confirmCancelActive()}>{cancelActiveBusy ? 'Saving…' : 'Confirm cancellation'}</button></div>
     </div></div>}

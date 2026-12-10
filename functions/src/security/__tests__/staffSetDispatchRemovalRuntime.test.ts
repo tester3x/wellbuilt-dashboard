@@ -71,3 +71,31 @@ test('untouched pending cancels immediately and foreign-company dispatch is refu
   await expect(call({ dispatchId: 'foreign', operationId: 'remove-f', expectedRevision: 0 })).rejects.toThrow('dispatch_not_found');
   expect(rows.get('dispatches/foreign')?.status).toBe('pending');
 });
+
+test('production never removes an underway single load and queued cancellation refuses a concurrent start', async () => {
+  const rows = fixture();
+  rows.set('dispatches/a', { ...rows.get('dispatches/a'), jobType: 'pw', loadCount: 1, status: 'in_progress' });
+  for (const productionIntent of ['cancel_queued', 'finish_current', undefined]) {
+    await expect(call({ dispatchId: 'a', operationId: 'single', expectedRevision: 0, productionIntent }))
+      .rejects.toThrow('production_load_state_changed');
+  }
+  rows.set('dispatches/b', { ...rows.get('dispatches/b'), jobType: 'pw', loadCount: 1, driverStage: 'en_route_pickup' });
+  await expect(call({ dispatchId: 'b', operationId: 'queued', expectedRevision: 0, productionIntent: 'cancel_queued' }))
+    .rejects.toThrow('production_load_state_changed');
+  expect(rows.get('dispatches/a')?.status).toBe('in_progress');
+  expect(rows.get('dispatches/b')?.status).toBe('pending');
+});
+
+test('production cancels a separate queued load or schedules the remainder of a legacy multi-load dispatch', async () => {
+  const rows = fixture();
+  rows.set('dispatches/a', { ...rows.get('dispatches/a'), jobType: 'pw', loadCount: 3, loadsCompleted: 1, status: 'in_progress' });
+  rows.set('dispatches/b', { ...rows.get('dispatches/b'), jobType: 'pw', loadCount: 1 });
+  expect(await call({ dispatchId: 'b', operationId: 'queued', expectedRevision: 0, productionIntent: 'cancel_queued' }))
+    .toMatchObject({ result: 'cancelled' });
+  const later = { dispatchId: 'a', operationId: 'later', expectedRevision: 0, productionIntent: 'finish_current' };
+  expect(await call(later)).toMatchObject({ result: 'after_current_load' });
+  expect(await call(later)).toMatchObject({ result: 'already_applied' });
+  expect(rows.get('dispatches/a')).toMatchObject({ status: 'in_progress', loadCount: 3, loadsCompleted: 1, invoiceDocId: 'invoice-a' });
+  expect(await call({ dispatchId: 'a', operationId: 'undo', expectedRevision: 1, productionIntent: 'undo' }))
+    .toMatchObject({ result: 'undone' });
+});

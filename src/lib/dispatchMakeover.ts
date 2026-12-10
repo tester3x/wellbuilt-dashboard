@@ -34,7 +34,9 @@ export function sortBoardDrivers<T extends BoardDriver>(rows: T[]): T[] {
   });
 }
 
+export type ProductionCancellation = 'cancel_queued' | 'finish_current' | 'undo';
 export interface BoardCrewMember { dispatchId: string; driverKey?: string; name: string; removable: boolean; reason?: string;
+  productionCancellation?: ProductionCancellation; untouched?: boolean;
   removalRevision: number; removalState?: string; stage?: string; destination?: string; stageUpdatedAt?: unknown; ticketNumber?: string; invoiceNumber?: string;
   pickup?: string; actualBarrels?: number }
 export interface BoardJob { id: string; title: string; kind: 'service' | 'production' | 'project';
@@ -140,7 +142,7 @@ export interface BoardDispatchSource {
   driverId?: string; driverHash?: string; driverName?: string; driverFirstName?: string;
   wellName: string; ndicWellName?: string; jobType?: string; jobTypeId?: string; packageId?: string;
   serviceType?: string; operator?: string; disposal?: string; source?: string;
-  ticketSeriesId?: string;
+  ticketSeriesId?: string; invoiceSeriesId?: string;
   projectId?: string; serviceGroupId?: string; splitGroupId?: string; invoiceDocId?: string;
   verifiedHaulGroupId?: string; dispatchLoadGroupId?: string; staffBatchId?: string; driverPlanId?: string; type?: string; sourceInvoiceDocId?: string; acceptedAt?: unknown; startedAt?: unknown; lastPullPacketId?: string; packetRevision?: number;
   requestedDrivers?: number;
@@ -149,10 +151,28 @@ export interface BoardDispatchSource {
   loadCount?: number; loadsCompleted?: number;
   bbls?: number; totalBBL?: number; removalState?: string; removalRevision?: number;
   driverStage?: string; driverDest?: string; stageUpdatedAt?: unknown; assignedAt?: unknown;
-  hauledTo?: string; disposalName?: string;
+  hauledTo?: string; disposalName?: string; invoiceDropoff?: string;
 }
 export interface BoardProjectSource { id?: string; name: string; requiredBarrels?: number; plannedLoads?: number; requestedDrivers?: number }
 export interface BoardProjectHaul { hauled: number; complete: boolean }
+
+export function activeDispatchDropoff(job: Pick<BoardDispatchSource, 'invoiceDropoff' | 'hauledTo' | 'disposal' | 'disposalName' | 'driverDest' | 'driverStage' | 'wellName' | 'ndicWellName'>): string | undefined {
+  const driverDest = job.driverDest?.trim();
+  // Several older clients keep or republish the pickup name on a drop-off stage.
+  const pickupNames = [job.wellName, job.ndicWellName].map(name => name?.trim().toLowerCase());
+  const dropoffLeg = job.driverStage === 'en_route_dropoff' || job.driverStage === 'on_site_dropoff';
+  const liveDropoff = dropoffLeg && driverDest && !pickupNames.includes(driverDest.toLowerCase()) ? driverDest : undefined;
+  return liveDropoff || (dropoffLeg ? job.invoiceDropoff?.trim() : undefined) || job.hauledTo?.trim()
+    || job.disposal?.trim() || job.disposalName?.trim() || undefined;
+}
+
+export function productionCrewCancellation(job: BoardDispatchSource, untouched: boolean): ProductionCancellation | undefined {
+  if (job.jobType !== 'pw') return undefined;
+  if (job.removalState === 'after_current_load') return 'undo';
+  if (untouched) return 'cancel_queued';
+  if (['accepted', 'in_progress', 'paused'].includes(job.status) && remainingDispatchLoads(job) > 1) return 'finish_current';
+  return undefined;
+}
 
 /** Recheck the canonical driver across staff and driver births before a UI
  * submission. The server must still serialize both writers for a race-proof gate. */
@@ -185,6 +205,12 @@ export function projectActiveBoardDispatches(
     const untouched = job.status === 'pending' && !job.loadsCompleted && !job.invoiceDocId && !job.invoiceNumber
       && !job.ticketNumber && !job.driverStage && !job.acceptedAt && !job.startedAt && !job.lastPullPacketId;
     const driverCreated = job.builderOwnership?.kind === 'driver' || job.driverCreateAssignedAt != null || job.source === 'driver';
+    const removable = !driverCreated && !job.splitGroupId && !job.ticketSeriesId && !job.invoiceSeriesId
+      && !!job.driverId && job.removalState !== 'consumed';
+    const productionCancellation = removable ? productionCrewCancellation(job, untouched) : undefined;
+    const dropoff = activeDispatchDropoff(job);
+    const dropoffLeg = job.driverStage === 'en_route_dropoff' || job.driverStage === 'on_site_dropoff';
+    const destination = dropoffLeg ? dropoff : job.driverDest;
     return {
       id: `dispatch:${job.id}`,
       loadControl: {anchorId: job.id!, count: job.loadCount || 1, removableCount: simpleLoad && untouched ? 1 : 0, eligible: simpleLoad},
@@ -198,8 +224,7 @@ export function projectActiveBoardDispatches(
       status: job.status === 'pending' ? 'Assigned · waiting' : job.status.replace(/_/g, ' '),
       driver: name,
       crewMembers: [{ dispatchId: job.id!, driverKey: resolveDispatchDriver(job, drivers)?.key,
-        name, removable: !driverCreated && !job.splitGroupId && !job.ticketSeriesId
-          && !!job.driverId && job.removalState !== 'consumed',
+        name, removable, untouched, productionCancellation,
         reason: driverCreated ? 'Driver-created job is owned by its builder' : job.splitGroupId ? 'Split-ticket crew changes require a separate contract'
           : job.ticketSeriesId ? 'Managed-number custody must be verified before crew removal'
           : !job.driverId ? 'Canonical driver identity is needed before crew removal' : undefined,
@@ -210,7 +235,7 @@ export function projectActiveBoardDispatches(
         pickup: job.ndicWellName || job.wellName,
         actualBarrels: typeof job.totalBBL === 'number' && Number.isFinite(job.totalBBL) ? job.totalBBL : undefined,
         stage: job.driverStage ? job.driverStage.replace(/_/g, ' ') : job.status.replace(/_/g, ' '),
-        destination: job.driverDest,
+        destination,
         stageUpdatedAt: job.stageUpdatedAt }],
       assignable: !driverCreated && !job.splitGroupId && !job.verifiedHaulGroupId && !job.ticketSeriesId
         && !!job.wellName?.trim() && !!job.jobTypeId && !!job.packageId
@@ -224,11 +249,11 @@ export function projectActiveBoardDispatches(
       loadsCompleted: job.loadsCompleted ?? 0,
       loadsAssigned: job.loadCount || 1,
       pickup: job.ndicWellName || job.wellName,
-      dropoff: job.hauledTo || job.disposal || job.disposalName,
+      dropoff,
       stage: job.driverStage ? job.driverStage.replace(/_/g, ' ') : job.status.replace(/_/g, ' '),
       stageCode: job.driverStage || job.status,
       stageKnown: !!job.driverStage,
-      destination: job.driverDest,
+      destination,
       stageUpdatedAt: job.stageUpdatedAt,
     };
   });

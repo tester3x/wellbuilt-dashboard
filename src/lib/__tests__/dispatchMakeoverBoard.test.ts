@@ -19,9 +19,9 @@ test('one active project card shows crew removal, undo and coverage without dupl
     onCreate: () => {}, onCompleted: () => {},
   }));
   assert.equal((html.match(/class="dispatch-makeover-card active-card"/g) || []).length, 1);
-  assert.match(html, /Finishing Last Load/);
+  assert.match(html, /Finishing last load/);
   assert.match(html, /aria-label="Undo removal for Alex"/);
-  assert.match(html, /aria-label="Remove Blair"/);
+  assert.match(html, /aria-label="Remove after current load for Blair"/);
   assert.match(html, /Needs driver \/ replacement/);
   assert.match(html, /2 assigned \/ 2 requested drivers/);
 });

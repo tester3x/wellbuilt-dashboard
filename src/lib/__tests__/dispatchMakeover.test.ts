@@ -2,6 +2,36 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { actualCompletedInvoiceBarrels, assignBoardCrew, boardStaffing, dispatchMatchesBoardFocus, groupActiveBoardJobs, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, sortBoardDrivers, uniqueBoardJobs } from '../dispatchMakeover';
 
+test('a pickup-stage destination stays out of Drop-off until the driver departs pickup', () => {
+  const job = { id: 'load', status: 'in_progress', wellName: 'Demo 7', ndicWellName: 'Demo Federal 7',
+    jobType: 'pw', driverId: 'driver-a', invoiceDropoff: 'New SWD', disposal: 'Original SWD' };
+  const project = (driverStage: string, driverDest?: string) =>
+    projectActiveBoardDispatches([{ ...job, driverStage, driverDest }], [], [])[0];
+  assert.equal(project('on_site_pickup', 'Demo Federal 7').dropoff, 'Original SWD');
+  assert.equal(project('en_route_dropoff', 'New SWD').dropoff, 'New SWD');
+  assert.equal(project('en_route_dropoff', ' demo federal 7 ').destination, 'New SWD');
+  assert.equal(project('on_site_dropoff', 'Newer SWD').dropoff, 'Newer SWD');
+  const stale = projectActiveBoardDispatches([{ ...job, driverStage: 'en_route_dropoff',
+    driverDest: 'Demo 7', invoiceDropoff: undefined, disposal: undefined }], [], [])[0];
+  assert.equal(stale.dropoff, undefined);
+  assert.equal(stale.destination, undefined);
+});
+
+test('production cards distinguish the current load, untouched queues and later work on a multi-load dispatch', () => {
+  const base = { id: 'load', status: 'in_progress', wellName: 'Demo', jobType: 'pw', driverId: 'd1' };
+  const cases = [
+    [{...base, loadCount: 1, loadsCompleted: 1}, undefined],
+    [{...base, loadCount: 3, loadsCompleted: 1}, 'finish_current'],
+    [{...base, status: 'pending', loadCount: 1}, 'cancel_queued'],
+    [{...base, status: 'pending', loadCount: 1, driverStage: 'en_route_pickup'}, undefined],
+    [{...base, loadCount: 3, removalState: 'after_current_load'}, 'undo'],
+    [{...base, loadCount: 3, invoiceSeriesId: 'managed'}, undefined],
+  ] as const;
+  for (const [job, expected] of cases) {
+    assert.equal(projectActiveBoardDispatches([job], [], [])[0].crewMembers?.[0].productionCancellation, expected);
+  }
+});
+
 test('requested driver count is a warning, never an assignment cap', () => {
   for (const [count, short] of [[0, true], [1, true], [2, false], [3, false]] as const) {
     const crewMembers = Array.from({ length: count }, (_, index) => ({ dispatchId: String(index), name: String(index), removable: true, removalRevision: 0 }));

@@ -11,7 +11,9 @@ export const staffSetDispatchRemoval = httpsV2.onCall(
   async request => {
     const trusted = await requireTrustedCompanyCapability(request.auth?.uid, TRUSTED_CAPABILITY_MANAGE_DRIVERS);
     const raw = (request.data || {}) as Record<string, unknown>;
-    if (Object.keys(raw).some(key => !['dispatchId', 'operationId', 'expectedRevision'].includes(key))
+    const productionIntent = raw.productionIntent;
+    if (Object.keys(raw).some(key => !['dispatchId', 'operationId', 'expectedRevision', 'productionIntent'].includes(key))
+      || (productionIntent !== undefined && productionIntent !== 'cancel_queued' && productionIntent !== 'finish_current' && productionIntent !== 'undo')
       || typeof raw.dispatchId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(raw.dispatchId)
       || typeof raw.operationId !== 'string' || !/^[A-Za-z0-9_-]{1,120}$/.test(raw.operationId)
       || !Number.isSafeInteger(raw.expectedRevision)) {
@@ -32,6 +34,21 @@ export const staffSetDispatchRemoval = httpsV2.onCall(
       const invoiceId = typeof job.invoiceDocId === 'string' ? job.invoiceDocId : '';
       const invoice = invoiceId ? await tx.get(fs.collection('invoices').doc(invoiceId)) : null;
       const hasOpenInvoice = !!invoice?.exists && invoice.data()?.status !== 'closed';
+      if (job.jobType === 'pw' && job.removalOperationId !== raw.operationId) {
+        const completed = job.loadsCompleted ?? 0;
+        const untouched = job.status === 'pending' && completed === 0 && !invoiceId && !job.invoiceNumber
+          && !job.ticketNumber && !job.driverStage && !job.acceptedAt && !job.startedAt && !job.lastPullPacketId;
+        const hasFutureLoads = Number.isSafeInteger(job.loadCount) && Number.isSafeInteger(completed)
+          && completed >= 0 && job.loadCount - completed > 1;
+        const allowed = productionIntent === 'undo' ? job.removalState === 'after_current_load'
+          : job.removalState !== 'after_current_load' && (productionIntent === 'cancel_queued' ? untouched
+            : productionIntent === 'finish_current' && hasFutureLoads && ['accepted', 'in_progress', 'paused'].includes(job.status));
+        if (!allowed || job.ticketSeriesId || job.invoiceSeriesId) {
+          throw new httpsV2.HttpsError('failed-precondition', 'production_load_state_changed');
+        }
+      } else if (job.jobType !== 'pw' && productionIntent !== undefined) {
+        throw new httpsV2.HttpsError('failed-precondition', 'production_load_state_changed');
+      }
       const decided = decideDispatchRemoval({ status: String(job.status || ''),
         removalState: typeof job.removalState === 'string' ? job.removalState : undefined,
         revision: Number.isSafeInteger(job.removalRevision) ? job.removalRevision : 0,
