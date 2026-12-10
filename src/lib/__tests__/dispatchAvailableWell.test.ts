@@ -15,7 +15,6 @@ test('Review can offer the estimated barrels for one partial load only', () => {
   const partial = { ...facts, availableLoads: 0, measurementStale: false, pullableBarrels: 120.88 };
   assert.equal(chatPartialLoadBarrels(partial, 1), 121);
   assert.equal(chatPartialLoadBarrels(partial, 2), null);
-  assert.equal(chatPartialLoadBarrels({ ...partial, pullableBarrels: 139.8 }, 1), 139);
   assert.equal(chatPartialLoadBarrels({ ...partial, pullableBarrels: 0 }, 1), null);
   assert.equal(chatPartialLoadBarrels({ ...partial, pullableBarrels: null }, 1), null);
   assert.equal(chatPartialLoadBarrels({ ...partial, measurementStale: true }, 1), null);

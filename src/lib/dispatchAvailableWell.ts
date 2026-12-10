@@ -31,7 +31,7 @@ export function chatLoadAvailabilityIssue(facts: AvailableWellFacts, loads: numb
 export function chatPartialLoadBarrels(facts: AvailableWellFacts, loads: number): number | null {
   if (loads !== 1 || facts.measurementStale || facts.availableLoads !== 0 ||
     facts.pullableBarrels == null || !Number.isFinite(facts.pullableBarrels)) return null;
-  const barrels = Math.min(Math.round(facts.pullableBarrels), facts.planningLoadBbls - 1);
+  const barrels = Math.round(facts.pullableBarrels);
   return barrels > 0 ? barrels : null;
 }
 

@@ -2199,13 +2199,13 @@ function DispatchPageInner() {
   async function submitPWDispatch(quick?: {
     well: WellResponse; driverKey: string; loads: number;
     chat?: NonNullable<typeof builderChatRequest>;
-  }, approvedPartialBarrels?: number) {
+  }, approvePartial = false) {
     const target = quick?.well || assignTarget;
     const driverKey = quick?.driverKey || assignDriverHash;
     const loadCount = quick?.loads ?? assignLoadCount;
     if (!target || !driverKey) return;
     const fromChat = quick ? quick.chat : builderChatRequest;
-    if (approvedPartialBarrels !== undefined && (quick || !fromChat)) return;
+    if (approvePartial && (quick || !fromChat)) return;
     if (quick && (pwAssignmentByWell.has(target.wellName) || (target.ndicName && pwAssignmentByWell.has(target.ndicName))))
       throw new Error('This well is already assigned. Refresh the board before assigning again.');
     setAssigning(true);
@@ -2227,8 +2227,8 @@ function DispatchPageInner() {
         }
         const { markedDown, blockedReason, facts } = chatWellAvailability(well);
         if (blockedReason) throw new Error(blockedReason);
-        if (approvedPartialBarrels !== undefined) {
-          if (markedDown || chatPartialLoadBarrels(facts, loadCount) !== approvedPartialBarrels) {
+        if (approvePartial) {
+          if (markedDown || chatPartialLoadBarrels(facts, loadCount) === null) {
             throw new Error('Well availability changed. Review the current amount before assigning.');
           }
         } else if (!markedDown) {
@@ -2275,7 +2275,6 @@ function DispatchPageInner() {
         assignedBy: user?.email || 'dashboard',
         estimatedPullTime: liveWell?.nextPullTimeUTC || '',
         ...dispatchLevelSnapshot(liveWell, assignedAt.toMillis()),
-        ...(approvedPartialBarrels !== undefined ? { bbls: approvedPartialBarrels } : {}),
         ...(loadCount > 1 ? { loadCount } : {}),
         ...(!quick && assignDisposal ? {
           disposal: assignDisposal,
@@ -2306,7 +2305,7 @@ function DispatchPageInner() {
         }, !quick);
         // The callable has confirmed a durable dispatch ID. Reflect that exact
         // commitment immediately; the live subscription will reconcile it.
-        if ((quick || fromChat) && approvedPartialBarrels === undefined) setDispatches(previous => previous.some(row => row.id === created.dispatchId)
+        if (quick || fromChat) setDispatches(previous => previous.some(row => row.id === created.dispatchId)
           ? previous : [{ ...job, id: created.dispatchId } as DispatchJob, ...previous]);
       }
       // Track PW usage for R&D pipeline (non-blocking)
@@ -4225,7 +4224,7 @@ function DispatchPageInner() {
                       Chat request from {builderChatRequest.request.chatRequesterName || 'the driver'}.
                     </p>}
                     {builderChatIssue && <p role="status" className="text-sm text-amber-200">
-                      {builderPartialBarrels !== null ? `One partial load can be approved at ${builderPartialBarrels} planned BBL.` : builderChatIssue}
+                      {builderPartialBarrels !== null ? `About ${builderPartialBarrels} BBL estimated pullable. The driver records the actual amount.` : builderChatIssue}
                     </p>}
                     {/* Loads + Notes — loads greyed in multi-well mode */}
                     <div className="flex gap-2">
@@ -4265,10 +4264,10 @@ function DispatchPageInner() {
                           {assigning ? 'Sending...' : `Dispatch ${totalSelectedLoads} Load${totalSelectedLoads !== 1 ? 's' : ''}`}
                         </button>
                       ) : (
-                        <button onClick={() => void submitPWDispatch(undefined, builderPartialBarrels ?? undefined)}
+                        <button onClick={() => void submitPWDispatch(undefined, builderPartialBarrels !== null)}
                           disabled={!assignTarget || !assignDriverHash || assigning || (!!builderChatIssue && builderPartialBarrels === null)} data-demo-builder-target="dispatch"
                           className="flex-1 px-4 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:bg-gray-600 disabled:cursor-not-allowed text-white text-xs font-medium rounded transition-colors">
-                          {assigning ? 'Sending...' : builderPartialBarrels !== null ? `Approve partial load · ${builderPartialBarrels} BBL`
+                          {assigning ? 'Sending...' : builderPartialBarrels !== null ? 'Dispatch partial load'
                             : assignLoadCount > 1 ? `Dispatch ${assignLoadCount} Loads` : 'Dispatch'}
                         </button>
                       )}

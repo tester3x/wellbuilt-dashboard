@@ -45,9 +45,14 @@ assert.match(pwSubmit, /markedDown && !window\.confirm\([\s\S]*?\)\) return;[\s\
 assert.match(pwSubmit, /quick && \(markedDown \|\| pausedWellKeys\?\.has\(well\.wellName\)\)[\s\S]*?throw new Error/,
   'a direct assignment must recheck that the well needs no exception review');
 assert.match(pwSubmit, /if \(availabilityIssue\) throw new Error\(availabilityIssue\)/);
-assert.match(dispatchPage, /builderChatIssue && <p role="status"[\s\S]*?submitPWDispatch\(undefined, builderPartialBarrels \?\? undefined\)[\s\S]*?Approve partial load/);
-assert.match(pwSubmit, /approvedPartialBarrels !== undefined && \(quick \|\| !fromChat\)/);
-assert.match(pwSubmit, /chatPartialLoadBarrels\(facts, loadCount\) !== approvedPartialBarrels[\s\S]*?bbls: approvedPartialBarrels/);
+assert.match(dispatchPage, /builderChatIssue && <p role="status"[\s\S]*?submitPWDispatch\(undefined, builderPartialBarrels !== null\)[\s\S]*?Dispatch partial load/);
+assert.match(pwSubmit, /approvePartial && \(quick \|\| !fromChat\)/);
+assert.match(pwSubmit, /chatPartialLoadBarrels\(facts, loadCount\) === null/);
+assert.doesNotMatch(pwSubmit, /\bbbls:/, 'a reviewed PW pickup must not attach an estimated or actual quantity');
+const serviceSubmit = dispatchPage.match(/async function submitServiceWork\(\) \{[\s\S]*?await executeServiceWorkWorkflow\(/)?.[0] || '';
+assert.match(serviceSubmit, /assertCanPredispatch/);
+assert.doesNotMatch(serviceSubmit, /chatWellAvailability|chatPartialLoadBarrels|dispatchPlanningLoadBbls|availableLoads/,
+  'the Production Water planning threshold must not gate Service Work');
 
 const output = await build({ stdin: { contents: `
 import React, { useState } from 'react';
