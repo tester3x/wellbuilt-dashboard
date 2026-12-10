@@ -42,7 +42,10 @@ import { createRoot } from 'react-dom/client';
 import { DispatchMakeoverBoard } from './src/components/DispatchMakeoverBoard';
 function Fixture() {
   const [available, setAvailable] = useState([
-    {id:'chat:gabriel6',title:'Gabriel 6 Federal 1H',kind:'production',chatWellKey:'Gabriel 6',chatRequesterId:'d2',chatRequesterName:'Driver Two',chatRequestedType:'Production Water',chatRequestedLoads:1,assignable:false},
+    {id:'chat:gabriel6',title:'Gabriel 6 Federal 1H',kind:'production',chatWellKey:'Gabriel 6',chatRequesterId:'d2',chatRequesterName:'Driver Two',chatRequestedType:'Production Water',chatRequestedLoads:1,chatWellDown:true,assignable:false,
+      wellFacts:{route:'North',tankCount:1,measuredLevel:"11'",measuredAge:'10h ago',readyThreshold:"10'",
+        estimatedLevel:null,estimatedAtMs:null,availableLoads:null,pullableBarrels:null,trend:'Well marked down'}},
+
     {id:'project:p1',title:'Saved project',kind:'project',subtitle:'Two drivers requested',assignable:false},
     {id:'well:Gabriel 4',title:'Gabriel 4',kind:'production',subtitle:'Ready well',wellFacts:{
       measuredLevel:"10'",measuredAtMs:Date.now()-48*3600000,measuredAge:'2d ago',measurementStale:true,
@@ -137,10 +140,23 @@ try {
   assert(await page.locator('.active-card').filter({hasText:'Pickup test'}).getByText('Service work').isVisible());
   await activeCard.getByRole('button', { name: 'Open job' }).click();
   assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['open','dispatch:dec7']);
-  for (const width of [1280, 390, 344]) {
+  for (const width of [1897, 1440, 1280, 1024, 768, 390, 344]) {
     await page.setViewportSize({ width, height: 800 });
     if (process.env.WB_COMPACT_SCREENSHOT_DIR && (width === 1280 || width === 390)) await page.screenshot({path:`${process.env.WB_COMPACT_SCREENSHOT_DIR}/board-${width}.png`, fullPage:true});
     if (width === 390 && process.env.WB_COMPACT_SCREENSHOT_DIR) await availableWell.screenshot({path:`${process.env.WB_COMPACT_SCREENSHOT_DIR}/available-mobile.png`});
+    for (const card of [driverRequest, availableWell]) {
+      const overflow = await card.locator('.dispatch-available-summary').evaluate(summary => {
+        const boundary = summary.getBoundingClientRect();
+        return Array.from(summary.children).some(child => {
+          const range = document.createRange();
+          range.selectNodeContents(child);
+          return Array.from(range.getClientRects()).some(rect =>
+            rect.left < boundary.left - 1 || rect.right > boundary.right + 1 ||
+            (child.tagName !== 'B' && (rect.top < boundary.top - 1 || rect.bottom > boundary.bottom + 1)));
+        });
+      });
+      assert.equal(overflow, false, `Available Work summary text must stay inside its box at ${width}px`);
+    }
     assert(await activeCard.getByText('1 completed · 4 remaining · 5 assigned').isVisible());
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
       `active board must not overflow at ${width}px`);
