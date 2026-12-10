@@ -4,7 +4,7 @@ import { individualLoadGroupId, planIndividualLoads, selectRemovableLoad, type L
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
 const live = new Set(['pending','pending_approval','accepted','in_progress','paused']);
 const complex = (row: LoadRow) => !!(row.splitGroupId || row.haulGroupId || row.projectId ||
-  row.serviceGroupId || row.staffBatchId || row.driverPlanId || row.type === 'transfer' ||
+  row.serviceGroupId || row.staffBatchId || row.type === 'transfer' ||
   row.sourceInvoiceDocId || row.removalState);
 
 export type LoadChange = { anchorId:string; operationId:string; action:'add'|'remove'; count:number };
@@ -45,28 +45,40 @@ export function planLoadChange(rows:LoadRow[], actor:LoadChangeActor, change:Loa
   const anchor=rows.find(row=>row.id===change.anchorId);
   if (!anchor || anchor.companyId!==actor.companyId || !id(anchor.driverId) ||
       (actor.kind==='driver' && anchor.driverId!==actor.driverId)) return {ok:false,reason:'load_scope_mismatch'};
-  if (!owner(anchor,actor)) return {ok:false,reason:'dispatch_authority_required'};
-  if (!live.has(String(anchor.status)) || complex(anchor) || anchor.loadCount!==1 ||
+  const production = anchor.jobType === 'pw' && anchor.jobTypeId === 'pw';
+  const assignedProduction = production && (anchor.builderOwnership as {kind?:unknown}|undefined)?.kind === 'staff';
+  if (!owner(anchor,actor) && !assignedProduction) return {ok:false,reason:'dispatch_authority_required'};
+  const canUsePlan = (row:LoadRow) => !row.driverPlanId || (production && id(row.driverPlanId) &&
+    (row.builderOwnership as {kind?:unknown;actorId?:unknown}|undefined)?.kind === 'driver' &&
+    (row.builderOwnership as {actorId?:unknown}).actorId === row.driverId &&
+    !rows.some(other => other.id !== row.id && other.companyId === row.companyId &&
+      other.driverId === row.driverId && other.driverPlanId === row.driverPlanId));
+  if (!live.has(String(anchor.status)) || complex(anchor) || !canUsePlan(anchor) || anchor.loadCount!==1 ||
       (anchor.dispatchLoadGroupId!==undefined && !id(anchor.dispatchLoadGroupId))) {
     return {ok:false,reason:'load_family_needs_review'};
   }
   // Start with simple production water and explicit frac tank refills.
   // Other service work requires an explicit repeatable-load contract.
-  if (!(anchor.jobType==='pw' && anchor.jobTypeId==='pw') &&
+  if (!production &&
       !(anchor.jobType==='service' && anchor.jobTypeId==='fresh-water-tank-refill' && anchor.serviceType==='Fresh Water Tank Refill')) {
     return {ok:false,reason:'job_type_needs_review'};
   }
   const scope={companyId:actor.companyId,driverId:anchor.driverId};
   const groupId=id(anchor.dispatchLoadGroupId)?anchor.dispatchLoadGroupId:individualLoadGroupId(scope,anchor.id);
   const members=rows.filter(row=>row.id===anchor.id || row.dispatchLoadGroupId===groupId);
-  if (members.some(row=>row.companyId!==scope.companyId || row.driverId!==scope.driverId || complex(row) ||
+  if (members.some(row=>row.companyId!==scope.companyId || row.driverId!==scope.driverId || complex(row) || !canUsePlan(row) ||
       row.loadCount!==1 || row.wellName!==anchor.wellName || row.ndicWellName!==anchor.ndicWellName ||
       row.jobTypeId!==anchor.jobTypeId || row.packageId!==anchor.packageId ||
       row.packetRevision!==anchor.packetRevision || row.contentHash!==anchor.contentHash ||
       row.policyHash!==anchor.policyHash || row.ticketSeriesId!==anchor.ticketSeriesId ||
       row.invoiceSeriesId!==anchor.invoiceSeriesId)) return {ok:false,reason:'load_group_mismatch'};
   if (change.action==='remove') {
-    const removeId=selectRemovableLoad(members.filter(row=>owner(row,actor)).map(row=>({...row,dispatchLoadGroupId:groupId})),scope,groupId);
+    if (actor.kind === 'driver' && members.filter(row => live.has(String(row.status))).length < 2) {
+      return {ok:false,reason:'no_unstarted_load'};
+    }
+    const removable = members.filter(row => owner(row,actor) &&
+      (actor.kind === 'staff' || id(row.loadChangeOperationId)));
+    const removeId=selectRemovableLoad(removable.map(row=>({...row,dispatchLoadGroupId:groupId})),scope,groupId);
     return removeId?{ok:true,anchor,groupId,children:[],removeId}:{ok:false,reason:'no_unstarted_load'};
   }
   const children=planIndividualLoads({...scope,operationId:loadChangeReceiptId(actor,change.operationId),groupId,count:change.count});

@@ -224,7 +224,10 @@ body {
 .dispatch-makeover-card.job-card .dispatch-available-requester {margin:.42rem 0 0;color:#b7cad4;font-size:.79rem;}
 .dispatch-available-compact .card-actions:has(.dispatch-cancel-available, .dispatch-pause-available) {grid-template-columns:4.3rem 7.75rem 3.8rem;}
 .dispatch-available-compact:has(.dispatch-cancel-available, .dispatch-pause-available) {grid-template-columns:minmax(0,1fr) minmax(0,16.35rem);}
-.dispatch-available-compact .card-actions.dispatch-request-actions {grid-column:1/-1;display:flex;align-items:center;}
+.dispatch-available-compact:has(.dispatch-request-actions) {
+  grid-template-areas:"identity summary" "reading forecast" "meta meta" "actions actions";
+}
+.dispatch-available-compact .card-actions.dispatch-request-actions {display:flex;align-items:center;max-width:100%;}
 .dispatch-available-compact .dispatch-request-actions button {width:auto;}
 .dispatch-makeover-card .dispatch-request-actions .dispatch-request-submit {min-width:7.75rem;max-width:100%;background:#17382b;border-color:#426753;color:#d0eddb;}
 .dispatch-request-submit span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -245,6 +248,7 @@ body {
 
 @container (max-width:485px) {
   .dispatch-available-compact,.dispatch-available-compact:has(.dispatch-cancel-available, .dispatch-pause-available) {grid-template-columns:minmax(0,1fr) max-content;grid-template-areas:"identity identity" "reading summary" "forecast forecast" "meta meta" "actions actions";gap:.4rem .65rem;}
+  .dispatch-available-compact:has(.dispatch-request-actions) {grid-template-areas:"identity identity" "reading summary" "forecast forecast" "meta meta" "actions actions";}
   .dispatch-well-icon {display:none;}
   .dispatch-available-forecast {display:flex;flex-wrap:wrap;justify-content:end;gap:.18rem .65rem;}
 }

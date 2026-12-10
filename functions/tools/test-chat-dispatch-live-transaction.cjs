@@ -164,6 +164,24 @@ const request=async (m,well,extra={})=>{const id=key(m);await db.doc('chat_dispa
   const chosenJob=(await db.doc('dispatches/'+chooseService).get()).data();
   assert.equal(chosenJob.serviceType,'Maintenance');
   assert.equal(chosenJob.bbls,undefined);
+  const driverActor={kind:'driver',uid:'fixture-driver-user',driverId,companyId};
+  const assignedAnchor=(await db.doc('dispatches/'+unspecified).get()).data();
+  const planRef=db.doc('dispatches/single-driver-plan-fixture');
+  const {dispatchLoadGroupId:_oldGroup,chatDispatchRequestId:_oldRequest,...singlePlan}=assignedAnchor;
+  await planRef.set({...singlePlan,driverPlanId:'fixture-plan',status:'pending',source:'driver',
+    builderOwnership:{kind:'driver',actorId:driverId}});
+  for (const anchorId of [unspecified,planRef.id]) {
+    if (anchorId===unspecified) await db.doc('dispatches/'+anchorId).update({status:'in_progress',invoiceDocId:'fixture-current-invoice'});
+    const addRequest={anchorId,operationId:'driver-extra-'+anchorId.slice(-10),action:'add',count:1};
+    const extra=await executeIndividualLoadChange(db,driverActor,addRequest);
+    assert.deepEqual(await executeIndividualLoadChange(db,driverActor,addRequest),extra);
+    const extraRef=db.doc('dispatches/'+extra.addedIds[0]);
+    assert.equal((await extraRef.get()).get('invoiceDocId'),undefined);
+    const removed=await executeIndividualLoadChange(db,driverActor,{anchorId,operationId:'driver-minus-'+anchorId.slice(-10),action:'remove',count:1});
+    assert.equal(removed.removedId,extraRef.id);
+    assert.notEqual((await db.doc('dispatches/'+anchorId).get()).get('status'),'cancelled');
+  }
+  console.log('PASS both a staff-assigned PW family and a single driver plan accept + and − without touching the original job.');
   console.log('PASS requests missing a type and 60 BBL Hot Oiler stay in Review under Auto; staff assignment preserves 60 BBL and retries do not duplicate.');
   console.log('PASS partial capacity held in Auto and assigned exactly once by dispatch without setting volume or a reason.');
   console.log('PASS tenant-scoped pause and resume persisted without touching well or dispatch records.');

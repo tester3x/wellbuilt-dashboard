@@ -71,7 +71,7 @@ export function selectRemovableLoad(rows: LoadRow[], scope: LoadScope, groupId: 
   const eligible = members.filter(row => row.status === 'pending' &&
     (row.loadCount === undefined || row.loadCount === 1) &&
     (row.loadsCompleted === undefined || row.loadsCompleted === 0) &&
-    !row.invoiceDocId && !row.invoiceNumber && !row.acceptedAt && !row.startedAt && !row.driverStage && !row.lastPullPacketId &&
+    !row.invoiceDocId && !row.invoiceNumber && !row.ticketNumber && !row.acceptedAt && !row.startedAt && !row.driverStage && !row.lastPullPacketId &&
     !row.splitGroupId && !row.haulGroupId && !row.projectId);
   return eligible.slice().sort((a,b) => b.id.localeCompare(a.id))[0]?.id || null;
 }

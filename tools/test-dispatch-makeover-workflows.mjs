@@ -36,6 +36,7 @@ assert.match(detailDrawer, /Last measured after pull[\s\S]*Pullable volume[\s\S]
 assert.match(detailDrawer, /planChatRequest\(chatRequest\)/,
   'planning from the detail drawer uses the same request-bound job form as the card');
 assert.match(dispatchPage, /renderRequestForm=\{renderChatRequestForm\}/);
+assert.match(detailDrawer, /renderChatRequestForm\(chatRequest\)/);
 assert.match(dispatchPage, /onProduction=\{\(\) => assignChatRequest\(request, count, true\)\}/);
 assert.match(dispatchPage, /showWellFacts = \(job\.chatRequestedType == null \|\| job\.chatRequestedType === 'Production Water'\)/);
 const hotOiler = dispatchPage.match(/async function assignChatServiceRequest[\s\S]*?function renderChatRequestForm/)?.[0] || '';
@@ -83,7 +84,7 @@ function Fixture() {
     {id:'chat:hot',title:'Example Hot Oiler',kind:'service',subtitle:'60 BBL requested · Hot Oiler',chatWellKey:'Example 1',chatRequestedServiceType:'Hot Oiler',chatRequestedBbls:60,assignable:false},
     {id:'chat:choose',title:'Example Choose Type',kind:'production',chatWellKey:'Example Choice',chatRequestedLoads:1,assignable:false,
       wellFacts:{route:'North',tankCount:1,measuredLevel:"11'",measuredAge:'10h ago',readyThreshold:"13'",
-        estimatedLevel:"11'",availableLoads:0,pullableBarrels:130,planningLoadBbls:185,trend:'Inflow projection unavailable'}},
+        estimatedLevel:"11'",estimatedAtMs:Date.now(),availableLoads:0,pullableBarrels:130,planningLoadBbls:185,trend:'Inflow projection unavailable'}},
     {id:'project:p1',title:'Saved project',kind:'project',subtitle:'Two drivers requested',assignable:false},
     {id:'well:Gabriel 4',title:'Gabriel 4',kind:'production',subtitle:'Ready well',wellFacts:{
       measuredLevel:"10'",measuredAtMs:Date.now()-48*3600000,measuredAge:'2d ago',measurementStale:true,
@@ -98,10 +99,17 @@ function Fixture() {
   const [pausedWells, setPausedWells] = useState([]);
   const [assignedRequests, setAssignedRequests] = useState([]);
   const [showInlineRequests, setShowInlineRequests] = useState(false);
+  const [requestTypes, setRequestTypes] = useState({});
+  const [detailId, setDetailId] = useState(null);
   window.events ||= [];
   window.setCancelPermission = setAllowCancel;
   window.showInlineRequests = () => setShowInlineRequests(true);
-  return <DispatchMakeoverBoard drivers={[{key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0},
+  const renderRequestForm = job => ['chat:choose','chat:hot'].includes(job.id) ? <DispatchChatRequestForm request={job}
+    serviceTypes={['Hot Oiler','Maintenance']} disabled={false} selection={requestTypes[job.id] || ''}
+    onSelectionChange={type => setRequestTypes(previous => ({...previous,[job.id]:type}))}
+    onProduction={async () => {window.events.push(['choose-pw',job.id]);}}
+    onService={async type => {window.events.push(['choose-service',job.id,type,job.chatRequestedBbls ?? null]);}} /> : null;
+  return <><DispatchMakeoverBoard drivers={[{key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0},
     {key:'d2',name:'Michael ZFold7 Burger',eligible:true,onShift:false,activeJobs:0,queuedJobs:0},
     {key:'d3',name:'Driver Day Off',eligible:false,onShift:false,activeJobs:0,queuedJobs:0}]}
     planningLoadBbls={140} canManagePlanningSize={true} onSavePlanningSize={async size => window.events.push(['size',size])}
@@ -126,10 +134,7 @@ function Fixture() {
       driverName: 'Driver Two', maxLoads: chatWellReadingIssue(job.wellFacts) ? 0 : 20,
     } : job.chatWellKey && !job.chatRequestedServiceType ? { driverName: 'Driver Two', maxLoads: job.chatWellDown ? 0 : 20 } : null}
     onAssignRequest={async (job, loads) => {window.events.push(['plan-chat',job.id,loads]);}}
-    renderRequestForm={job => ['chat:choose','chat:hot'].includes(job.id) ? <DispatchChatRequestForm request={job}
-      serviceTypes={['Hot Oiler','Maintenance']} disabled={false}
-      onProduction={async () => {window.events.push(['choose-pw',job.id]);}}
-      onService={async type => {window.events.push(['choose-service',job.id,type,job.chatRequestedBbls ?? null]);}} /> : null}
+    renderRequestForm={renderRequestForm}
     onDirectAssignRequest={async (job, loads) => {
       window.events.push(['assign-chat',job.id,loads]);
       await new Promise(resolve => { window.finishRequest = resolve; });
@@ -137,13 +142,18 @@ function Fixture() {
       setAvailable(rows => rows.filter(row => row.id !== job.id));
       setAssignedRequests(rows => [...rows,{id:'dispatch:'+job.id.slice(5),title:job.title,kind:'production',driver:'Driver Two',stageCode:'pending',loadsAssigned:loads}]);
     }}
-    onOpen={id => window.events.push(['open',id])}
+    onOpen={id => { window.events.push(['open',id]); if(id==='chat:choose') setDetailId(id); }}
     onAssignActive={async (...args) => window.events.push(['active-assign',...args])}
     onCrewToggle={async member => window.events.push(['crew-toggle',member.dispatchId])}
     onCancelActive={async job => window.events.push(['active-cancel',job.id])}
     onCreate={() => window.events.push(['create'])}
     onCompleted={() => window.events.push(['completed'])}
-    onCancel={async (id, reason) => {window.events.push(['cancel',id,reason]);if(window.rejectCancel) throw Error('project_changed');setAvailable(rows => rows.filter(row => row.id !== id));}} />;
+    onCancel={async (id, reason) => {window.events.push(['cancel',id,reason]);if(window.rejectCancel) throw Error('project_changed');setAvailable(rows => rows.filter(row => row.id !== id));}} />
+    {detailId && <section role="dialog" aria-label="Request details">
+      {renderRequestForm(available.find(job => job.id === detailId))}
+      <button onClick={() => setDetailId(null)}>Close details</button>
+    </section>}
+  </>;
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
 `, loader: 'tsx', resolveDir: process.cwd() }, bundle: true, write: false, jsx: 'automatic', alias: { '@': process.cwd() + '/src' } });
@@ -413,11 +423,29 @@ try {
   assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['choose-service', 'chat:hot', 'Hot Oiler', 60]]);
   const chooseType = page.locator('.job-card').filter({ hasText:'Example Choose Type' });
   assert(await chooseType.getByText('130 BBL', {exact:true}).isVisible());
+  for (const width of [1897, 1280, 768, 390, 344]) {
+    await page.setViewportSize({width,height:800});
+    const layout = await chooseType.evaluate(card => {
+      const meta = card.querySelector('.dispatch-available-meta').getBoundingClientRect();
+      const actions = card.querySelector('.dispatch-request-actions').getBoundingClientRect();
+      return meta.bottom <= actions.top;
+    });
+    assert(layout, `request actions stay below estimate text at ${width}px`);
+  }
+  await page.setViewportSize({width:1280,height:800});
   const form = chooseType.getByRole('form', { name:'Driver request job form' });
   assert(await form.getByRole('button', { name:'Dispatch' }).isDisabled());
   await form.getByRole('combobox', { name:'Job type' }).selectOption('pw');
   await form.getByRole('button', { name:'Dispatch' }).click();
   assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['choose-pw', 'chat:choose']]);
+  await form.getByRole('combobox', { name:'Job type' }).selectOption('Maintenance');
+  await chooseType.getByRole('button', { name:'Details' }).click();
+  const details = page.getByRole('dialog', { name:'Request details' });
+  assert.equal(await details.getByRole('combobox', { name:'Job type' }).inputValue(), 'Maintenance');
+  await details.getByRole('combobox', { name:'Job type' }).selectOption('Hot Oiler');
+  await details.getByRole('button', { name:'Close details' }).click();
+  assert.equal(await form.getByRole('combobox', { name:'Job type' }).inputValue(), 'Hot Oiler');
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['open', 'chat:choose']]);
   await form.getByRole('combobox', { name:'Job type' }).selectOption('Maintenance');
   await form.getByRole('button', { name:'Dispatch' }).click();
   assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['choose-service', 'chat:choose', 'Maintenance', null]]);

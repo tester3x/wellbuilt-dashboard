@@ -11,7 +11,8 @@ const anchor={id:'anchor',companyId:'company-a',driverId:'driver-a',wellName:'Ga
   invoiceNumber:'existing-number',driverStage:'en_route',builderOwnership:{kind:'driver',actorId:'driver-a'}};
 const add:LoadChange={anchorId:'anchor',operationId:'op-1',action:'add',count:2};
 const minus:LoadChange={...add,action:'remove',count:1};
-const pending={...anchor,id:'waiting',status:'pending',loadsCompleted:0,invoiceDocId:undefined,invoiceNumber:undefined,driverStage:undefined};
+const pending={...anchor,id:'waiting',status:'pending',loadsCompleted:0,invoiceDocId:undefined,invoiceNumber:undefined,driverStage:undefined,
+  loadChangeOperationId:'added-op'};
 test('validates input and refuses caller supplied authority',()=>{
   expect(parseLoadChange(add)).toEqual(add);
   expect(parseLoadChange({...add,companyId:'foreign'})).toBeNull();
@@ -39,7 +40,12 @@ test('adds only separate pending load identities with no copied execution state'
 });
 test('requires correct ownership and matching original identity',()=>{
   const assigned={...anchor,builderOwnership:{kind:'staff',actorId:'staff-a'}};
-  expect(planLoadChange([assigned],driver,add)).toEqual({ok:false,reason:'dispatch_authority_required'});
+  expect(planLoadChange([assigned],driver,add).ok).toBe(true);
+  expect(planLoadChange([assigned,{...pending,builderOwnership:assigned.builderOwnership}],driver,minus))
+    .toEqual({ok:false,reason:'no_unstarted_load'});
+  expect(planLoadChange([assigned,pending],driver,minus)).toMatchObject({ok:true,removeId:'waiting'});
+  expect(planLoadChange([assigned],{...driver,driverId:'driver-b'},add)).toEqual({ok:false,reason:'load_scope_mismatch'});
+  expect(planLoadChange([{...assigned,jobType:'service',jobTypeId:'service-work'}],driver,add)).toEqual({ok:false,reason:'dispatch_authority_required'});
   expect(planLoadChange([assigned],staff,add).ok).toBe(true);
   expect(planLoadChange([{...anchor,companyId:'foreign'}],staff,add).ok).toBe(false);
   expect(planLoadChange([anchor,{...pending,ticketSeriesId:'other'}],driver,add)).toEqual({ok:false,reason:'load_group_mismatch'});
@@ -49,6 +55,16 @@ test('minus can only select untouched work and never removes an active or comple
   expect(planLoadChange([anchor,pending],driver,minus)).toMatchObject({ok:true,removeId:'waiting'});
   expect(planLoadChange([anchor,{...pending,startedAt:123}],driver,minus)).toEqual({ok:false,reason:'no_unstarted_load'});
   expect(planLoadChange([anchor,{...pending,status:'completed'}],driver,minus)).toEqual({ok:false,reason:'no_unstarted_load'});
+  expect(planLoadChange([anchor,{...pending,ticketNumber:'0123'}],driver,minus)).toEqual({ok:false,reason:'no_unstarted_load'});
+  expect(planLoadChange([anchor,{...pending,loadChangeOperationId:undefined}],driver,minus)).toEqual({ok:false,reason:'no_unstarted_load'});
+});
+
+test('a single driver-planned job can take extra loads while a multi-stop plan stays separate',()=>{
+  const planned={...anchor,driverPlanId:'one-plan'};
+  expect(planLoadChange([planned],driver,add).ok).toBe(true);
+  expect(planLoadChange([planned,pending],driver,minus)).toMatchObject({ok:true,removeId:'waiting'});
+  expect(planLoadChange([planned,{...pending,driverPlanId:'one-plan',status:'completed'}],driver,add))
+    .toEqual({ok:false,reason:'load_family_needs_review'});
 });
 test('supports the explicitly repeatable tank refill without treating every service job alike',()=>{
   const refill={...anchor,jobType:'service',jobTypeId:'fresh-water-tank-refill',serviceType:'Fresh Water Tank Refill'};

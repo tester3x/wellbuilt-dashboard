@@ -700,6 +700,7 @@ function DispatchPageInner() {
   const [boardMode, setBoardMode] = useState<'overview' | 'detail' | 'builder'>(() => readInitialParam('tab') ? 'detail' : 'overview');
   const [boardFocus, setBoardFocus] = useState<string | null>(null);
   const [chatDetailsError, setChatDetailsError] = useState('');
+  const [chatJobTypes, setChatJobTypes] = useState<Record<string, string>>({});
   const [boardCompleted, setBoardCompleted] = useState(false);
   const [expandedBuilder,setExpandedBuilder]=useState(false);
   const [showBoardExceptions,setShowBoardExceptions]=useState(false);
@@ -2073,6 +2074,8 @@ function DispatchPageInner() {
     const serviceTypes = dynamicServiceTypes.filter(type =>
       !['pw', 'fresh-water', 'fresh-water-tank-refill', 'flowback-water'].includes(canonicalJobTypeIdForServiceType(type)));
     return <DispatchChatRequestForm key={request.id} request={request} serviceTypes={serviceTypes}
+      selection={chatJobTypes[request.id] || ''}
+      onSelectionChange={selection => setChatJobTypes(previous => ({ ...previous, [request.id]: selection }))}
       disabled={!canCreateDispatch || assigning || statusUnavailable || !!readErrors.wells || dataLoading}
       onProduction={() => assignChatRequest(request, count, true)}
       onService={serviceType => assignChatServiceRequest(request, serviceType)} />;
