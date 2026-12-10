@@ -28,8 +28,13 @@ assert.doesNotMatch(boardAssignHandlers, /driverShiftDot\(driver\)\.title !== 'O
 assert.match(dispatchPage, /chatRequestCompany = user && viewedCompanyId && \(user\.companyId === viewedCompanyId \|\| isPlatformAdmin\(user\)\)/,
   'an Owner using a selected company can reach the server-authorized request list');
 const chatAssign = dispatchPage.match(/onAssignRequest=\{async request => \{([\s\S]*?)requestError=/)?.[1] || '';
-assert.match(chatAssign, /markedDown && !window\.confirm\([\s\S]*?\)\) return;[\s\S]*?chatRequestId: request\.id\.slice\(5\)/,
-  'manual down-well requests use confirmation and keep the original request identity');
+assert.match(chatAssign, /openAssignModal\(well\)[\s\S]*setBuilderChatRequest[\s\S]*setAssignDriverHash[\s\S]*setAssignLoadCount/,
+  'the request prefills the standard builder with the catalog well, driver and quantity');
+assert.doesNotMatch(chatAssign, /staffCreateDispatch|submitPWDispatch|window\.confirm/,
+  'opening a request is a planning step with no dispatch or confirmation');
+const pwSubmit = dispatchPage.match(/async function submitPWDispatch[\s\S]*?if \(quick\) throw err/)?.[0] || '';
+assert.match(pwSubmit, /markedDown && !window\.confirm\([\s\S]*?\)\) return;[\s\S]*?fromChat\?\.request\.id\.slice\(5\)[\s\S]*?staffCreateDispatch\(/,
+  'the standard form submission confirms a down well and dispatches with the original request ID');
 
 const output = await build({ stdin: { contents: `
 import React, { useState } from 'react';
@@ -37,7 +42,7 @@ import { createRoot } from 'react-dom/client';
 import { DispatchMakeoverBoard } from './src/components/DispatchMakeoverBoard';
 function Fixture() {
   const [available, setAvailable] = useState([
-    {id:'chat:gabriel6',title:'Gabriel 6',kind:'production',chatRequesterId:'d2',chatRequesterName:'Driver Two',chatRequestedType:'Production Water',chatRequestedLoads:1,assignable:false},
+    {id:'chat:gabriel6',title:'Gabriel 6 Federal 1H',kind:'production',chatWellKey:'Gabriel 6',chatRequesterId:'d2',chatRequesterName:'Driver Two',chatRequestedType:'Production Water',chatRequestedLoads:1,assignable:false},
     {id:'project:p1',title:'Saved project',kind:'project',subtitle:'Two drivers requested',assignable:false},
     {id:'well:Gabriel 4',title:'Gabriel 4',kind:'production',subtitle:'Ready well',wellFacts:{
       measuredLevel:"10'",measuredAtMs:Date.now()-48*3600000,measuredAge:'2d ago',measurementStale:true,
@@ -65,6 +70,7 @@ function Fixture() {
       if (window.failFirstAssign && window.assignAttempts === 1) throw Error('temporary connection failure');
       window.events.push(['assign',...args]);
     }}
+    onAssignRequest={async job => {window.events.push(['plan-chat',job.id]);}}
     onOpen={id => window.events.push(['open',id])}
     onAssignActive={async (...args) => window.events.push(['active-assign',...args])}
     onCrewToggle={async member => window.events.push(['crew-toggle',member.dispatchId])}
@@ -91,7 +97,9 @@ try {
   const availableWell = page.locator('.job-card').filter({hasText:'Gabriel 4'});
   const driverRequest = page.locator('.job-card[data-work-type="request"]').filter({hasText:'Gabriel 6'});
   assert(await driverRequest.isVisible(), 'a driver request is visible in Full loads without well inventory');
-  assert.match(await page.locator('.available .job-card').first().textContent(), /Gabriel 6/);
+  assert.match(await page.locator('.available .job-card').first().textContent(), /Gabriel 6 Federal 1H/);
+  await driverRequest.getByRole('button', { name: 'Plan assignment' }).click();
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['plan-chat', 'chat:gabriel6']]);
   const driverPanel = await page.getByRole('region', { name: 'Drivers' }).boundingBox();
   const workPanel = await page.getByRole('region', { name: 'Available work' }).boundingBox();
   const activePanel = await page.getByRole('region', { name: 'Active jobs' }).boundingBox();
