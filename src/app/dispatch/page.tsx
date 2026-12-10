@@ -75,6 +75,7 @@ import { trackJobTypeUsage } from '@/lib/jobTypeUsage';
 import { dismissDispatch as _dismissDispatch } from '@/lib/dismissDispatch';
 import { dispatchRemovalRequiresCancellation } from '@/lib/dismissDispatchCore';
 import {
+  changeDispatchLoads,
   staffCancelDispatch as _staffCancelDispatch,
   staffCreateDispatch as _staffCreateDispatch,
   staffUpdateDispatch as _staffUpdateDispatch,
@@ -128,6 +129,7 @@ interface ApprovedDriver {
 }
 
 interface DispatchJob {
+  dispatchLoadGroupId?: string;
   ticketSeriesId?: string;
   invoiceSeriesId?: string;
   reassignedTo?: string;
@@ -3479,6 +3481,11 @@ function DispatchPageInner() {
               stageUpdatedAt: current?.stageUpdatedAt };
           })}
           available={makeoverAvailable} active={makeoverActive}
+          onChangeLoads={async input => {
+            ensureCanCreateDispatch();
+            if (!canCreateDispatch || user?.role === 'demo_viewer') throw new Error('Dispatch permission required');
+            await changeDispatchLoads(input);
+          }}
           onRefreshRequests={chatRequestCompany ? () => setChatRequestRefresh(value => value + 1) : undefined}
           onAssignRequest={async request => {
             ensureCanCreateDispatch();

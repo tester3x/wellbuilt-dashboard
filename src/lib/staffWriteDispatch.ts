@@ -75,6 +75,12 @@ export type {
   ExecuteCreateProjectResult,
 } from './projectWorkflowCore';
 
+export async function changeDispatchLoads(input:{anchorId:string;operationId:string;action:'add'|'remove';count:1}):Promise<void>{
+  const fn = httpsCallable(getFirebaseFunctions(), 'changeIndividualDispatchLoads');
+  const response = await fn(input);
+  if (!(response.data as {ok?:boolean})?.ok) throw new Error('Load change was not confirmed');
+}
+
 export function getDispatchCallableInvoker(): CallableInvoker {
   return invoker();
 }

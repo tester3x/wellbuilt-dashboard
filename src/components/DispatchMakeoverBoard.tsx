@@ -7,6 +7,7 @@ interface Props {
   drivers: BoardDriver[];
   available: BoardJob[];
   active: BoardJob[];
+  onChangeLoads?: (input:{anchorId:string;operationId:string;action:'add'|'remove';count:1}) => Promise<void>;
   onRefreshRequests?: () => void;
   onAssignRequest?: (job: BoardJob) => Promise<void>;
   requestError?: string;
@@ -73,7 +74,7 @@ function DispatchIcon({ name }: { name: DispatchIconName }) {
   return <svg className={`dispatch-icon dispatch-icon-${name}`} viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" focusable="false" aria-hidden="true">{paths[name]}</svg>;
 }
 
-export function DispatchMakeoverBoard({ drivers, available, active, loading, canAssign, canAddCrew, canManageCrew, canCancel, onCancel, onCancelActive, onAssign, onAssignActive, onCrewToggle, onOpen, onEdit, onCreate, onCompleted, planningLoadBbls, canManagePlanningSize, onSavePlanningSize, onRefreshRequests, requestError, onAssignRequest }: Props) {
+export function DispatchMakeoverBoard({ drivers, available, active, loading, canAssign, canAddCrew, canManageCrew, canCancel, onCancel, onCancelActive, onAssign, onAssignActive, onCrewToggle, onOpen, onEdit, onCreate, onCompleted, planningLoadBbls, canManagePlanningSize, onSavePlanningSize, onRefreshRequests, requestError, onAssignRequest, onChangeLoads }: Props) {
   const [workFilter, setWorkFilter] = useState<'full' | 'partials' | 'all'>('full');
   const [sizeDraft, setSizeDraft] = useState(planningLoadBbls);
   const [sizeSaving, setSizeSaving] = useState(false);
@@ -98,6 +99,25 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
   const [error, setError] = useState('');
   const [crewBusy, setCrewBusy] = useState<string | null>(null);
   const [crewError, setCrewError] = useState('');
+  const [loadError,setLoadError]=useState('');
+  const [loadBusy,setLoadBusy]=useState<string|null>(null);
+  const loadFlight=useRef(false);
+  const loadRetry=useRef<{anchorId:string;operationId:string;action:'add'|'remove';count:1}|null>(null);
+  async function adjustLoads(job:BoardJob,action:'add'|'remove'){
+    if (!onChangeLoads || !canAssign || !job.loadControl?.eligible || loadFlight.current) return;
+    const anchorId=job.loadControl.anchorId;
+    if (action==='remove' && !job.loadControl.removableCount) return;
+    const retained=loadRetry.current;
+    if (retained && (retained.anchorId!==anchorId || retained.action!==action)){
+      setLoadError('Retry the previous load change first.'); return;
+    }
+    const input=retained || {anchorId,action,count:1 as const,operationId:crypto.randomUUID()};
+    loadRetry.current=input;
+    loadFlight.current=true; setLoadBusy(job.id); setLoadError('');
+    try {await onChangeLoads(input); loadRetry.current=null;}
+    catch(cause){setLoadError(cause instanceof Error?cause.message:'Load change not confirmed. Tap again to retry.');}
+    finally{loadFlight.current=false;setLoadBusy(null);}
+  }
   const [cancelJobId, setCancelJobId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -252,6 +272,7 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
         </article>) : <p className="empty">No work waiting for a driver.</p>}
       </section>
       <section className="dispatch-makeover-panel active" aria-label="Active jobs"><header><h2>Active jobs</h2><span>{activeJobs.length} jobs</span></header>
+        {loadError && <p role="alert" className="dispatch-coverage-warning">{loadError}</p>}
         {crewError && <p role="alert" className="dispatch-coverage-warning">{crewError}</p>}
         {loading ? <p role="status">Loading active jobs…</p> : activeJobs.length ? activeJobs.map(job => <article key={job.id} className="dispatch-makeover-card active-card" data-stage={job.stageCode || 'unknown'} data-kind={job.kind} data-drop-target={dropTarget === job.id && dragged?.type === 'driver'} draggable={!!(job.assignable !== false && canAddCrew && onAssignActive)} onDragStart={event => beginDrag(event, 'job', job.id)} onDragEnd={endDrag} onDoubleClick={event => { if (!(event.target as HTMLElement).closest('button')) onEdit?.(job.id); }} onDragOver={event => { if (dragged?.type === 'driver' && job.assignable !== false && canAddCrew && onAssignActive) { event.preventDefault(); event.dataTransfer.dropEffect = 'link'; setDropTarget(job.id); } }} onDragLeave={event => leaveTarget(event, job.id)} onDrop={event => { if (job.assignable !== false && canAddCrew && onAssignActive) drop(event, 'job', job.id); }}>
           <div className="card-top"><strong>{job.title}</strong><span className="dispatch-active-kind">{job.kind === 'production' ? 'Production water' : 'Service work'}</span></div>
@@ -259,6 +280,11 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
             {job.crewMembers?.map(member => <div key={member.dispatchId}><strong>{member.pickup || 'Pickup unavailable'}</strong><span>{member.stage || 'Stage unavailable'} · Actual BBL {member.actualBarrels == null ? 'pending' : member.actualBarrels}</span><small>{member.ticketNumber ? `Ticket #${member.ticketNumber}` : 'Ticket not assigned'} · {member.invoiceNumber ? `Invoice #${member.invoiceNumber}` : 'Invoice not assigned'}</small></div>)}
           </div>}
           <div className="dispatch-active-stage"><strong><span aria-hidden="true">{boardStageVisual(job.stageCode).icon}</span> {boardStageVisual(job.stageCode).label}</strong><span>{job.loadsCompleted ?? '—'} / {job.loadsAssigned ?? '—'} loads completed</span></div>
+          {job.loadControl && <div aria-label="Load count controls" style={{display:'flex',alignItems:'center',justifyContent:'center',gap:10,margin:'4px 0'}}>
+            <button type="button" aria-label="Add one load" title="Add one separate load" disabled={!canAssign || !onChangeLoads || !job.loadControl.eligible || !!loadBusy} style={{minWidth:36,minHeight:32}} onClick={()=>void adjustLoads(job,'add')}>+</button>
+            <span aria-live="polite" style={{fontVariantNumeric:'tabular-nums'}}>{job.loadControl.count}</span>
+            <button type="button" aria-label="Remove one unstarted load" title="Remove an unstarted load only" disabled={!canAssign || !onChangeLoads || !job.loadControl.eligible || !job.loadControl.removableCount || !!loadBusy} style={{minWidth:36,minHeight:32}} onClick={()=>void adjustLoads(job,'remove')}>&minus;</button>
+          </div>}
           <div className="dispatch-active-facts">
             <div><b>Pickup / current job</b><span>{job.pickup || job.title}</span></div>
             <div><b>Drop-off</b><span>{job.dropoff || 'Not recorded'}</span></div>

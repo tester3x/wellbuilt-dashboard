@@ -44,6 +44,7 @@ export interface BoardJob { id: string; title: string; kind: 'service' | 'produc
   pickup?: string; dropoff?: string; stage?: string; destination?: string; stageUpdatedAt?: unknown;
   stageCode?: string; loadsCompleted?: number; loadsAssigned?: number; stageKnown?: boolean;
   wellFacts?: AvailableWellFacts; operator?: string; serviceType?: string;
+  loadControl?: {anchorId:string; count:number; removableCount:number; eligible:boolean};
   chatRequesterId?: string; chatRequesterName?: string; chatRequestedType?: string | null; chatRequestedLoads?: number | null; }
 
 export function uniqueBoardJobs<T extends BoardJob>(jobs: T[]): T[] {
@@ -61,6 +62,11 @@ export function groupActiveBoardJobs(jobs: BoardJob[]): BoardJob[] {
     const crewMembers = [...(existing?.crewMembers || []), ...(job.crewMembers || [])];
     if (!existing) groups.set(key, { ...job, id: key, title: key.startsWith('haul:') ? 'MULTI-HAUL' : job.title, crew, crewMembers });
     else groups.set(key, { ...existing, crew,
+      loadControl: key.startsWith('loads:') && existing.loadControl && job.loadControl
+        ? {anchorId: existing.loadControl.anchorId, count: existing.loadControl.count + job.loadControl.count,
+          removableCount: existing.loadControl.removableCount + job.loadControl.removableCount,
+          eligible: existing.loadControl.eligible && job.loadControl.eligible}
+        : undefined,
       requestedDrivers: job.requestedDrivers ?? existing.requestedDrivers,
       crewMembers: [...new Map(crewMembers.map(member => [member.dispatchId, member])).values()],
       loads: (existing.loads || 0) + (job.loads || 0),
@@ -109,7 +115,7 @@ export interface BoardDispatchSource {
   serviceType?: string; operator?: string; disposal?: string; source?: string;
   ticketSeriesId?: string;
   projectId?: string; serviceGroupId?: string; splitGroupId?: string; invoiceDocId?: string;
-  verifiedHaulGroupId?: string;
+  verifiedHaulGroupId?: string; dispatchLoadGroupId?: string; staffBatchId?: string; driverPlanId?: string; type?: string; sourceInvoiceDocId?: string; acceptedAt?: unknown; startedAt?: unknown; lastPullPacketId?: string; packetRevision?: number;
   requestedDrivers?: number;
   ticketNumber?: string; invoiceNumber?: string;
   builderOwnership?: { kind?: string }; driverCreateAssignedAt?: unknown;
@@ -143,10 +149,19 @@ export function projectActiveBoardDispatches(
     const futureJobs = job.projectId ? [...byId.values()].filter(row => row.projectId === job.projectId && row.removalState !== 'after_current_load') : [job];
     const plannedCapacityKnown = futureJobs.every(row => typeof row.bbls === 'number' && row.bbls > 0 && Number.isFinite(row.bbls));
     const futurePlannedBarrels = plannedCapacityKnown ? futureJobs.reduce((sum, row) => sum + row.bbls! * remainingDispatchLoads(row), 0) : null;
+    const simpleLoad = job.loadCount === 1 && !!job.companyId && !!job.driverId && !!job.packageId
+      && !!job.packetRevision && !job.projectId && !job.serviceGroupId && !job.splitGroupId
+      && !job.verifiedHaulGroupId && !job.staffBatchId && !job.driverPlanId && !job.removalState
+      && job.type !== 'transfer' && !job.sourceInvoiceDocId
+      && (job.jobType === 'pw' && job.jobTypeId === 'pw' ||
+        job.jobType === 'service' && job.jobTypeId === 'fresh-water-tank-refill' && job.serviceType === 'Fresh Water Tank Refill');
+    const untouched = job.status === 'pending' && !job.loadsCompleted && !job.invoiceDocId && !job.invoiceNumber
+      && !job.ticketNumber && !job.driverStage && !job.acceptedAt && !job.startedAt && !job.lastPullPacketId;
     const driverCreated = job.builderOwnership?.kind === 'driver' || job.driverCreateAssignedAt != null || job.source === 'driver';
     return {
       id: `dispatch:${job.id}`,
-      groupId: job.projectId ? `project:${job.projectId}` : job.serviceGroupId ? `service:${job.serviceGroupId}`
+      loadControl: {anchorId: job.id!, count: job.loadCount || 1, removableCount: simpleLoad && untouched ? 1 : 0, eligible: simpleLoad},
+      groupId: job.dispatchLoadGroupId && job.companyId && job.driverId && !job.projectId && !job.serviceGroupId && !job.splitGroupId && !job.verifiedHaulGroupId ? `loads:${job.companyId}:${job.driverId}:${job.dispatchLoadGroupId}` : job.projectId ? `project:${job.projectId}` : job.serviceGroupId ? `service:${job.serviceGroupId}`
         : job.splitGroupId ? `split:${job.splitGroupId}`
           : job.verifiedHaulGroupId && job.companyId && job.driverId
             ? `haul:${job.companyId}:${job.driverId}:${job.verifiedHaulGroupId}` : undefined,
@@ -197,6 +212,7 @@ export function projectActiveBoardDispatches(
 export function dispatchMatchesBoardFocus(job: BoardDispatchSource, focus: string): boolean {
   if (!job.id) return false;
   if (focus.startsWith('dispatch:')) return job.id === focus.slice(9);
+  if (focus.startsWith('loads:')) return !!job.dispatchLoadGroupId && !!job.companyId && !!job.driverId && focus === `loads:${job.companyId}:${job.driverId}:${job.dispatchLoadGroupId}`;
   if (focus.startsWith('project:')) return !!job.projectId && job.projectId === focus.slice(8);
   if (focus.startsWith('service:')) return !!job.serviceGroupId && job.serviceGroupId === focus.slice(8);
   if (focus.startsWith('split:')) return !!job.splitGroupId && job.splitGroupId === focus.slice(6);
