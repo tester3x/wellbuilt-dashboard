@@ -100,6 +100,10 @@ try {
   const availableWell = page.locator('.job-card').filter({hasText:'Gabriel 4'});
   const driverRequest = page.locator('.job-card[data-work-type="request"]').filter({hasText:'Gabriel 6'});
   assert(await driverRequest.isVisible(), 'a driver request is visible in Full loads without well inventory');
+  assert.equal(await driverRequest.getByText('Marked down', { exact: true }).count(), 1);
+  assert(await driverRequest.getByText('Last measured:', { exact: false }).isVisible());
+  assert.equal(await driverRequest.getByText(/estimate unavailable|time unknown|pull at/i).count(), 0);
+
   assert.match(await page.locator('.available .job-card').first().textContent(), /Gabriel 6 Federal 1H/);
   await driverRequest.getByRole('button', { name: 'Plan assignment' }).click();
   assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['plan-chat', 'chat:gabriel6']]);
@@ -113,11 +117,11 @@ try {
   assert(desktopHeight < 250, `available work should be compact on desktop; measured ${desktopHeight}px`);
   const identityBox = await availableWell.locator('.dispatch-available-identity').boundingBox();
   const volumeBox = await availableWell.locator('.dispatch-available-summary').boundingBox();
-  assert(identityBox && volumeBox && volumeBox.x > identityBox.x + identityBox.width && Math.abs(volumeBox.y - identityBox.y) < 10,
+  assert(identityBox && volumeBox && volumeBox.x > identityBox.x + identityBox.width && Math.abs((volumeBox.y + volumeBox.height / 2) - (identityBox.y + identityBox.height / 2)) < 5,
     'desktop well identity and estimated volume must occupy one horizontal row');
   if (process.env.WB_COMPACT_SCREENSHOT_DIR) await availableWell.screenshot({path:`${process.env.WB_COMPACT_SCREENSHOT_DIR}/available-desktop.png`});
-  assert(await availableWell.locator('.dispatch-available-reading').getByText('Level:', { exact:false }).isVisible());
-  assert(await availableWell.getByText("12'", { exact:false }).isVisible());
+  assert(await availableWell.locator('.dispatch-available-reading').getByText('Level:', { exact:true }).isVisible());
+  assert(await availableWell.getByText("Est. level: 12'", { exact:true }).isVisible());
   assert(await availableWell.getByText('Verify current level').isVisible());
   assert(await availableWell.getByText('1 Load').isVisible());
   assert(await availableWell.getByText('Pull at', { exact:false }).isVisible());
@@ -156,6 +160,17 @@ try {
         });
       });
       assert.equal(overflow, false, `Available Work summary text must stay inside its box at ${width}px`);
+      const titleFits = await card.locator('.dispatch-available-name strong').evaluate(title => {
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        return getComputedStyle(title).whiteSpace === 'nowrap' &&
+          range.getClientRects().length === 1 && title.scrollWidth <= title.clientWidth + 1;
+      });
+      assert.equal(titleFits, true, `The well name must fit on one line at ${width}px`);
+
+      const actionsFit = await card.locator('.dispatch-available-compact .card-actions button').evaluateAll(buttons =>
+        buttons.every(button => getComputedStyle(button).whiteSpace === 'nowrap' && button.scrollWidth <= button.clientWidth + 1));
+      assert.equal(actionsFit, true, `Available Work buttons must fit on one line at ${width}px`);
     }
     assert(await activeCard.getByText('1 completed · 4 remaining · 5 assigned').isVisible());
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,

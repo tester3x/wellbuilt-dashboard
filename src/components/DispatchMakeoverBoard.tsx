@@ -273,17 +273,34 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
             <span>{job.requestedDrivers != null ? `${job.requestedDrivers} drivers requested` : 'Crew target not set'}</span>
           </div>}
           {job.wellFacts ? <div className="dispatch-available-compact" data-urgency={job.chatWellDown ? 'verify' : job.wellFacts.measurementStale ? 'verify' : job.wellFacts.nearFull ? 'near-full' : job.wellFacts.availableLoads === 0 ? 'partial' : 'ready'}>
-            <div className="dispatch-available-identity"><span className="dispatch-well-icon"><DispatchIcon name="pumpjack" /></span><div><strong>{job.title}</strong><small><DispatchIcon name="pin" /> {job.wellFacts.route}</small></div></div>
-            <div className="dispatch-available-summary" data-kind={job.chatWellDown ? 'status' : 'estimate'}><b>{job.chatWellDown ? 'WELL STATUS' : 'EST. AVAILABLE'}</b><strong>{job.chatWellDown ? 'Marked down' : job.wellFacts.availableLoads == null ? '—' : `${job.wellFacts.availableLoads} ${job.wellFacts.availableLoads === 1 ? 'Load' : 'Loads'}`}</strong>{!job.chatWellDown && <span>{job.wellFacts.pullableBarrels == null ? 'BBL unknown' : `${Math.floor(job.wellFacts.pullableBarrels)} BBL`}</span>}</div>
-            <div className="dispatch-available-main-facts"><span className="tank-fact"><DispatchIcon name="tanks" /> {job.wellFacts.tankCount == null ? 'Tanks unknown' : `Tanks: ${job.wellFacts.tankCount}`}</span><span className="threshold-fact">Pull at: {job.wellFacts.readyThreshold}</span><span className="estimate-fact">Est. level: {job.wellFacts.estimatedLevel || 'unknown'}{job.wellFacts.measurementStale ? ' · verify' : ''}</span></div>
-            <div className="dispatch-available-reading"><span><b><DispatchIcon name="level" /> Level:</b> {job.wellFacts.measuredLevel} <small>({job.wellFacts.measuredAge})</small></span><span><b><DispatchIcon name="trend" /></b> {job.wellFacts.trend}</span><span><b><DispatchIcon name="clock" /></b> {job.wellFacts.readyAge ? `Ready ${job.wellFacts.readyAge}` : 'Ready time unknown'}</span></div>
-            <div className="dispatch-available-meta">{job.wellFacts.estimatedAtMs ? `Estimate as of ${boardUpdateTime(job.wellFacts.estimatedAtMs)?.label || 'time unavailable'}` : 'Current estimate unavailable'}{job.wellFacts.measurementStale ? ` · Verify current level; last measured ${job.wellFacts.measuredAge}` : ''}</div>
+            <div className="dispatch-available-identity"><span className="dispatch-well-icon"><DispatchIcon name="pumpjack" /></span><div className="dispatch-available-name"><strong title={job.title}>{job.title}</strong><small><DispatchIcon name="pin" /> <span title={job.wellFacts.route}>{job.wellFacts.route}</span></small></div></div>
+            <div className="dispatch-available-summary" data-kind={job.chatWellDown ? 'status' : 'estimate'}>
+              {job.chatWellDown ? <strong>Marked down</strong> : <>
+                <b>Est. available</b>
+                <strong>{job.wellFacts.availableLoads == null ? '—' : `${job.wellFacts.availableLoads} ${job.wellFacts.availableLoads === 1 ? 'Load' : 'Loads'}`}</strong>
+                {job.wellFacts.pullableBarrels != null && <span>{Math.floor(job.wellFacts.pullableBarrels)} BBL</span>}
+              </>}
+            </div>
+            <div className="dispatch-available-reading">
+              <span><b><DispatchIcon name="level" /> {job.chatWellDown ? 'Last measured:' : 'Level:'}</b> {job.wellFacts.measuredLevel} <small>({job.wellFacts.measuredAge})</small></span>
+              {job.wellFacts.tankCount != null && <span><DispatchIcon name="tanks" /> Tanks: {job.wellFacts.tankCount}</span>}
+              {!job.chatWellDown && <>
+                {job.wellFacts.readyThreshold !== 'Unavailable' && <span className="threshold-fact">Pull at: {job.wellFacts.readyThreshold}</span>}
+                {job.wellFacts.estimatedLevel && <span>Est. level: {job.wellFacts.estimatedLevel}</span>}
+                {job.wellFacts.trend !== 'Inflow projection unavailable' && <span><DispatchIcon name="trend" /> {job.wellFacts.trend}</span>}
+                {job.wellFacts.readyAge && <span><DispatchIcon name="clock" /> Ready {job.wellFacts.readyAge}</span>}
+              </>}
+            </div>
+            {!job.chatWellDown && <div className="dispatch-available-meta">
+              {job.wellFacts.estimatedAtMs ? `Estimate as of ${boardUpdateTime(job.wellFacts.estimatedAtMs)?.label || 'time unavailable'}` : 'Current estimate unavailable'}
+              {job.wellFacts.measurementStale && ' · Verify current level'}
+            </div>}
             {job.id.startsWith('chat:') ? renderChatActions(job) : <div className="card-actions"><button type="button" onClick={() => onOpen(job.id)}><DispatchIcon name="details" /> Details</button>{job.assignable === false
               ? <button type="button" onClick={() => onOpen(job.id)}>Plan crew</button>
               : <button type="button" disabled={!canAssign || !orderedDrivers.some(row => row.eligible && !row.activeJobs)} onClick={() => { const chosen = selectedDriverKeys.length ? selectedDriverKeys : orderedDrivers.filter(row => row.eligible && !row.activeJobs).slice(0, 1).map(row => row.key); select(job.id, chosen); }}><DispatchIcon name="assign" /> Assign</button>}</div>}
           </div> : <p>{job.subtitle || 'Ready for dispatch'}</p>}
           {dropTarget === job.id && dragged?.type === 'driver' && <small className="dispatch-drop-hint">Drop {dragged.driverKeys?.length || 1} driver{(dragged.driverKeys?.length || 1) === 1 ? '' : 's'} to assign</small>}
-          {job.id.startsWith('chat:') && job.wellFacts && <p>{job.subtitle}</p>}
+          {job.id.startsWith('chat:') && job.wellFacts && <p className="dispatch-available-requester">{job.subtitle}</p>}
           {job.id.startsWith('chat:') && job.chatReviewReason && <p role="status">Automatic assignment held: {job.chatReviewReason.replace(/_/g,' ')}</p>}
           {job.id.startsWith('chat:') && !job.wellFacts && renderChatActions(job)}
           {!job.wellFacts && !job.id.startsWith('chat:') && <div className="card-actions"><button type="button" onClick={() => onOpen(job.id)}>Details</button>{canCancel && onCancel && job.id.startsWith('project:') && <button type="button" className="dispatch-cancel-saved" onClick={() => { setCancelJobId(job.id); setCancelReason(''); setCancelError(''); }}>Cancel saved job</button>}{job.assignable === false

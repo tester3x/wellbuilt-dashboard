@@ -1808,7 +1808,7 @@ function DispatchPageInner() {
         if (data.companyId !== chatRequestCompany || !Array.isArray(data.rows)) throw new Error('Request scope unavailable');
         const jobs: BoardJob[] = data.rows.map(row => ({
           id: 'chat:' + row.id, title: row.requestedWell, chatRequestedWell: row.requestedWell, kind: row.requestedType === 'Service Work' ? 'service' : 'production',
-          subtitle: 'Requested by ' + row.requestedByName + ' · ' + (row.requestedLoadCount == null ? (row.quantityIntent === 'shift_fit' ? 'Fit remaining shift' : 'Quantity needs review') : row.requestedLoadCount + ' load(s)') + ' · ' + (row.requestedType || 'Job type needs review'),
+          subtitle: 'Requested by ' + row.requestedByName + ' · ' + (row.requestedLoadCount == null ? (row.quantityIntent === 'shift_fit' ? 'Fit remaining shift' : 'Quantity needs review') : row.requestedLoadCount + (row.requestedLoadCount === 1 ? ' load' : ' loads')) + ' · ' + (row.requestedType || 'Job type needs review'),
           chatRequesterId: row.requestedByDriverId, chatRequesterName: row.requestedByName,
           chatRequestedType: row.requestedType, chatRequestedLoads: row.requestedLoadCount,
           chatRequestedAt: row.createdAtMs, chatReviewReason: row.autoReviewReason,
@@ -1840,10 +1840,11 @@ function DispatchPageInner() {
         ...facts, availableLoads: null, pullableBarrels: null, estimatedLevel: null, estimatedAtMs: null,
         trend: 'Well marked down', readyAge: null, nearFull: false,
       } : facts;
+      const showWellFacts = job.chatRequestedType === 'Production Water' && well.routeType !== 'freshwater';
       return {
         ...job, title: well.ndicName || well.wellName, chatWellKey: well.wellName, chatWellDown,
-        wellFacts: job.chatRequestedType === 'Production Water' && well.routeType !== 'freshwater' ? wellFacts : undefined,
-        subtitle: [job.subtitle, well.route, chatWellDown ? 'Marked down' : ''].filter(Boolean).join(' · '),
+        wellFacts: showWellFacts ? wellFacts : undefined,
+        subtitle: showWellFacts ? job.subtitle : [job.subtitle, well.route, chatWellDown ? 'Marked down' : ''].filter(Boolean).join(' · '),
       };
     });
   }, [chatRequestState, chatRequestCompany, catalogRouteWells, asOfMs, dispatchPlanningLoadBbls]);

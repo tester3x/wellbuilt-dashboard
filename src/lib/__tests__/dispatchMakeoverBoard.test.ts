@@ -67,7 +67,8 @@ test('repeated chat requests display one full card and preserve the selected qua
   }));
   assert.doesNotMatch(html, /<details |Requested 2 loads|Requested Jun/);
   assert.match(html, /Example Federal 6-1H/);
-  assert.match(html, /WELL STATUS<\/b><strong>Marked down/);
+  assert.match(html, /data-kind="status"><strong>Marked down/);
+  assert.doesNotMatch(html, /Inflow projection unavailable|Current estimate unavailable|Ready time unknown/);
   assert.match(html, /Tanks: 2/);
   assert.equal((html.match(/ Plan assignment<\/button>/g) || []).length, 3);
   assert.match(html, /<button type="button" disabled=""><svg[^>]*>[\s\S]*?<\/svg> Plan assignment<\/button>/);
