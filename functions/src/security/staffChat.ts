@@ -77,7 +77,10 @@ export const staffChat = https.onCall({ timeoutSeconds: 30, memory: '256MiB', en
       return { id: doc.id, requestedWell: row.requestedWell, requestedType: row.requestedType ?? null,
         requestedByDriverId: row.requestedByDriverId, requestedByName: row.requestedByName,
         requestedLoadCount: row.requestedLoadCount ?? (row.quantityIntent ? null : 1),
-        quantityIntent: row.quantityIntent ?? 'exact', autoReviewReason: typeof row.autoReviewReason === 'string' ? row.autoReviewReason : null, createdAtMs: time(row.createdAt) };
+        quantityIntent: row.quantityIntent ?? 'exact',
+        requestedServiceType: row.requestedServiceType === 'Hot Oiler' ? row.requestedServiceType : null,
+        requestedBbls: typeof row.requestedBbls === 'number' && row.requestedBbls > 0 && row.requestedBbls <= 1000 ? row.requestedBbls : null,
+        autoReviewReason: typeof row.autoReviewReason === 'string' ? row.autoReviewReason : null, createdAtMs: time(row.createdAt) };
     }).sort((a,b) => b.createdAtMs - a.createdAtMs);
     return { companyId: staff.companyId, rows, atLimit: snap.size === 100 };
   }

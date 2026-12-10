@@ -20,7 +20,7 @@ const now=Date.now();
 const mode=async m=>db.doc('chat_dispatch_assignment_settings/'+companyId).set({schemaVersion:1,companyId,mode:m,enabledBy:staffId,updatedAt:ts(now-2000)});
 const request=async (m,well,extra={})=>{const id=key(m);await db.doc('chat_dispatch_requests/'+id).set({companyId,requestedByDriverId:driverId,requestedByName:'Fixture Driver',threadId,messageId:m,requestedWell:well,requestedType:'Production Water',status:'needs_resolution',createdAt:ts(now),...extra});return id;};
 (async()=>{
-  const built=validatePublishInput({packageId:'water-hauling',revision:1,displayVersion:'1.0.0',industryId:'oil-gas',segmentId:'produced-water',capabilities:[{capabilityId:'lifecycle',moduleVersion:1,configuration:{}},{capabilityId:'pickup',moduleVersion:1,configuration:{unit:'bbl'}}],jobTypes:[{jobTypeId:'pw',label:'Production Water',capabilities:['lifecycle','pickup']}],policyRefs:[],definition:{schemaVersion:1,packetId:'water-hauling',industryId:'oil-gas',segmentId:'produced-water',label:'Water Hauling'},supersedes:null},{companyId,publishedByUid:staffId});
+  const built=validatePublishInput({packageId:'water-hauling',revision:1,displayVersion:'1.0.0',industryId:'oil-gas',segmentId:'produced-water',capabilities:[{capabilityId:'lifecycle',moduleVersion:1,configuration:{}},{capabilityId:'pickup',moduleVersion:1,configuration:{unit:'bbl'}}],jobTypes:[{jobTypeId:'pw',label:'Production Water',capabilities:['lifecycle','pickup']},{jobTypeId:'service-work',label:'Service Work',capabilities:['lifecycle','pickup']}],policyRefs:[],definition:{schemaVersion:1,packetId:'water-hauling',industryId:'oil-gas',segmentId:'produced-water',label:'Water Hauling'},supersedes:null},{companyId,publishedByUid:staffId});
   assert.ok(built.ok,JSON.stringify(built));
   await db.doc('job_packet_revisions/'+revisionDocId(companyId,'water-hauling',1)).set({...built.envelope,contentHash:built.contentHash,publishedAt:new Date(now-10000).toISOString()});
   await db.doc('companies/'+companyId).set({dispatchPlanningLoadBbls:180});
@@ -128,6 +128,35 @@ const request=async (m,well,extra={})=>{const id=key(m);await db.doc('chat_dispa
   assert.equal((await partialDispatchRef.get()).get('bbls'),undefined);
   assert.equal((await partialDispatchRef.get()).get('status'),'pending');
   assert.equal((await db.collection('dispatches').get()).size,6);
+  const unspecified=await request('type-to-confirm','Example 4',{requestedType:null});
+  const hot=await request('hot-oiler','Example 1',{requestedType:'Service Work',
+    requestedServiceType:'Hot Oiler',requestedBbls:60,requestedLoadCount:1,quantityIntent:'exact'});
+  for (const draftId of [unspecified,hot]) {
+    await processChatAutoAssignment(draftId);
+    assert.equal((await db.doc('chat_dispatch_requests/'+draftId).get()).get('status'),'needs_resolution');
+    assert.equal((await db.doc('dispatches/'+draftId).get()).exists,false);
+  }
+  const approve=(dispatchId,record)=>staffWriteDispatch.run({auth:{uid:staffId,token:{}},data:{
+    op:'create',dispatchId,record:{driverId,...record},packetRef:{packageId:'water-hauling',revision:1},
+  }});
+  assert.equal((await approve(unspecified,{wellName:'Example 4',jobType:'pw'})).result,'created');
+  const service={wellName:'Example 1',jobType:'service',jobTypeId:'service-work',serviceType:'Hot Oiler',bbls:60};
+  await assert.rejects(approve(hot,{...service,bbls:61}),/chat_request_mismatch_or_unresolved/);
+  await assert.rejects(approve(hot,{...service,loadCount:2}),/chat_request_mismatch_or_unresolved/);
+  await assert.rejects(approve(hot,service),/driver_commitment_conflict/);
+  const completedFixtures=db.batch();
+  for (const job of (await db.collection('dispatches').where('driverId','==',driverId).get()).docs) {
+    if (job.get('status')==='pending') completedFixtures.update(job.ref,{status:'completed'});
+  }
+  await completedFixtures.commit();
+  assert.equal((await approve(hot,service)).result,'created');
+  assert.equal((await approve(hot,service)).result,'already_exists');
+  const hotJob=(await db.doc('dispatches/'+hot).get()).data();
+  assert.equal(hotJob.bbls,60);
+  assert.equal(hotJob.serviceType,'Hot Oiler');
+  assert.equal(hotJob.status,'pending');
+  assert.equal((await db.doc('chat_dispatch_requests/'+hot).get()).get('assignmentMode'),'manual');
+  console.log('PASS requests missing a type and 60 BBL Hot Oiler stay in Review under Auto; staff assignment preserves 60 BBL and retries do not duplicate.');
   console.log('PASS partial capacity held in Auto and assigned exactly once by dispatch without setting volume or a reason.');
   console.log('PASS tenant-scoped pause and resume persisted without touching well or dispatch records.');
   console.log('PASS chat cancellation: matching aliases cancelled together, exact next action refused, chat references and unrelated requests preserved.');

@@ -264,7 +264,9 @@ export async function writeDispatchWithVerifiedAccess(
         if (chatRef) {
           if (!chat || !chatBirthMatches({ request: chat, companyId: decided.companyId,
             driverId: fields.driverId, wellName, ndicWellName,
-            jobTypeId: jobType.jobTypeId, loadCount: fields.loadCount, staffQuantityOverride: origin === 'staff' })) {
+            jobTypeId: jobType.baseJobTypeId, serviceType: fields.jobType === 'service' ? fields.serviceType : undefined,
+            bbls: fields.bbls, loadCount: fields.loadCount,
+            staffReviewed: origin === 'staff', staffQuantityOverride: origin === 'staff' })) {
             throw new httpsV2.HttpsError('failed-precondition', 'chat_request_mismatch_or_unresolved');
           }
           if (chat.status === 'assigned' && (chat.dispatchId !== id.dispatchId || !snap.exists)) {
@@ -340,7 +342,9 @@ export async function writeDispatchWithVerifiedAccess(
           for (const other of pending.docs) {
             if (other.id !== id.dispatchId && chatRequestMatchesJob({
               request: other.data(), companyId: decided.companyId, driverId: fields.driverId,
-              wellName, ndicWellName, jobTypeId: jobType.jobTypeId,
+              wellName, ndicWellName, jobTypeId: jobType.baseJobTypeId,
+              serviceType: fields.jobType === 'service' ? fields.serviceType : undefined, bbls: fields.bbls,
+              staffReviewed: true,
             })) supersededChatRequests.push(other.ref);
           }
         }

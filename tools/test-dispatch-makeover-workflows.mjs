@@ -35,6 +35,11 @@ assert.match(detailDrawer, /chatRequest\?\.chatWellKey[\s\S]*catalogRouteWells\.
 assert.match(detailDrawer, /Last measured after pull[\s\S]*Pullable volume[\s\S]*BBL at last reading/);
 assert.match(detailDrawer, /planChatRequest\(chatRequest\)/,
   'planning from the detail drawer uses the same request-bound job form as the card');
+assert.match(detailDrawer, /planChatRequest\(chatRequest, undefined, true\)[\s\S]*?Confirm Production Water/);
+assert.match(detailDrawer, /assignHotOilerRequest\(chatRequest\)[\s\S]*?Dispatch Hot Oiler/);
+const hotOiler = dispatchPage.match(/async function assignHotOilerRequest[\s\S]*?async function planChatRequest/)?.[0] || '';
+assert.match(hotOiler, /bbls: barrels[\s\S]*?await staffCreateDispatch\([\s\S]*?setDispatches/);
+assert.doesNotMatch(hotOiler, /dispatchPlanningLoadBbls|chatWellAvailability|reason:/);
 assert.match(chatAssign, /openAssignModal\(well\)[\s\S]*setBuilderChatRequest[\s\S]*setAssignDriverHash[\s\S]*setAssignLoadCount/,
   'the request prefills the standard builder with the catalog well, driver and quantity');
 assert.doesNotMatch(chatAssign, /staffCreateDispatch|submitPWDispatch|window\.confirm/,
@@ -63,13 +68,14 @@ import { DispatchMakeoverBoard } from './src/components/DispatchMakeoverBoard';
 import { chatLoadAvailabilityIssue } from './src/lib/dispatchAvailableWell';
 function Fixture() {
   const [available, setAvailable] = useState([
-    {id:'chat:gabriel6',title:'Gabriel 6 Federal 1H',kind:'production',chatWellKey:'Gabriel 6',chatRequesterId:'d2',chatRequesterName:'Driver Two',chatRequestedType:'Production Water',chatRequestedLoads:1,chatWellDown:true,assignable:false,
+    {id:'chat:gabriel6',title:'Gabriel 6 Federal 1H',kind:'production',chatWellKey:'Gabriel 6',chatRequesterId:'d2',chatRequesterName:'Driver Two',chatRequestedType:'Production Water',chatRequestedAt:1,chatRequestedLoads:1,chatWellDown:true,assignable:false,
       wellFacts:{route:'North',tankCount:1,measuredLevel:"11'",measuredAge:'10h ago',readyThreshold:"10'",
         estimatedLevel:null,estimatedAtMs:null,availableLoads:1,pullableBarrels:160,trend:'Inflow projection unavailable'}},
 
     {id:'chat:ready',title:'Ready request',kind:'production',chatWellKey:'Ready',chatRequesterId:'d2',chatRequesterName:'Driver Two',chatRequestedType:'Production Water',chatRequestedLoads:1,assignable:false},
     {id:'chat:partial',title:'Partial request',kind:'production',chatWellKey:'Partial',chatRequesterId:'d2',chatRequesterName:'Driver Two',chatRequestedType:'Production Water',chatRequestedLoads:1,assignable:false},
     {id:'chat:unknown',title:'Unresolved request',kind:'production',chatRequestedLoads:1,assignable:false},
+    {id:'chat:hot',title:'Example Hot Oiler',kind:'service',subtitle:'60 BBL requested · Hot Oiler',chatWellKey:'Example 1',chatRequestedServiceType:'Hot Oiler',chatRequestedBbls:60,assignable:false},
     {id:'project:p1',title:'Saved project',kind:'project',subtitle:'Two drivers requested',assignable:false},
     {id:'well:Gabriel 4',title:'Gabriel 4',kind:'production',subtitle:'Ready well',wellFacts:{
       measuredLevel:"10'",measuredAtMs:Date.now()-48*3600000,measuredAge:'2d ago',measurementStale:true,
@@ -108,7 +114,7 @@ function Fixture() {
     getRequestAssignment={(job, loads) => job.id === 'chat:partial' ? {
       driverName: 'Driver Two', maxLoads: 0,
       reviewReason: chatLoadAvailabilityIssue({measurementStale:false,availableLoads:0,pullableBarrels:120.88,planningLoadBbls:140}, loads),
-    } : job.chatWellKey ? { driverName: 'Driver Two', maxLoads: job.chatWellDown ? 0 : 2 } : null}
+    } : job.chatWellKey && !job.chatRequestedServiceType ? { driverName: 'Driver Two', maxLoads: job.chatWellDown ? 0 : 2 } : null}
     onAssignRequest={async (job, loads) => {window.events.push(['plan-chat',job.id,loads]);}}
     onDirectAssignRequest={async (job, loads) => {
       window.events.push(['assign-chat',job.id,loads]);
@@ -165,6 +171,11 @@ try {
   assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['plan-chat', 'chat:ready', 3]]);
   await page.locator('.job-card').filter({ hasText:'Unresolved request' }).getByRole('button', { name:'Review' }).click();
   assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['open', 'chat:unknown']]);
+  const hotRequest = page.locator('.job-card').filter({ hasText:'Example Hot Oiler' });
+  assert(await hotRequest.getByText('60 BBL requested · Hot Oiler').isVisible());
+  assert.equal(await hotRequest.getByRole('button', { name:'Assign to Driver Two' }).count(), 0);
+  await hotRequest.getByRole('button', { name:'Review' }).click();
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['open', 'chat:hot']]);
   await readyLoads.fill('2');
   await page.evaluate(() => { window.rejectRequest = true; });
   await readyRequest.getByRole('button', { name:'Assign to Driver Two' }).dblclick();
