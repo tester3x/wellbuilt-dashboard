@@ -171,6 +171,16 @@ try {
       const actionsFit = await card.locator('.dispatch-available-compact .card-actions button').evaluateAll(buttons =>
         buttons.every(button => getComputedStyle(button).whiteSpace === 'nowrap' && button.scrollWidth <= button.clientWidth + 1));
       assert.equal(actionsFit, true, `Available Work buttons must fit on one line at ${width}px`);
+      const order = await card.locator('.dispatch-available-compact').evaluate(layout => {
+        const cardBox = layout.getBoundingClientRect();
+        const summaryBox = layout.querySelector('.dispatch-available-summary').getBoundingClientRect();
+        const readingBox = layout.querySelector('.dispatch-available-reading').getBoundingClientRect();
+        const actionBox = layout.querySelector('.card-actions').getBoundingClientRect();
+        return Math.abs(cardBox.right - summaryBox.right) < 2 && Math.abs(cardBox.right - actionBox.right) < 2 &&
+          Math.abs(cardBox.left - readingBox.left) < 2 && actionBox.top >= summaryBox.bottom;
+      });
+      assert.equal(order, true, `Readings, status and actions must align to their own edges at ${width}px`);
+
     }
     const driverNamesFit = await page.locator('.dispatch-driver-name').evaluateAll(names => names.every(name => {
       const range = document.createRange();
@@ -268,6 +278,11 @@ try {
   assert.equal(await page.getByText('Drivers save one at a time', {exact:false}).count(), 0,
     'the assignment popup should not preannounce a technical failure');
   await page.setViewportSize({width:1280,height:800});
+  await availableWell.dragTo(offShift);
+  const dropDialog = page.getByRole('dialog', {name:'Assign drivers to Gabriel 4'});
+  assert(await dropDialog.isVisible(), 'dragging a regular well onto a driver still opens assignment');
+  await dropDialog.getByRole('button', {name:'Cancel'}).click();
+  assert.equal(await dropDialog.count(), 0);
   await activeCard.dragTo(offShift);
   assert.match(readFileSync('src/app/globals.css','utf8'), /driver-card\[data-drop-target=true\][^\n]*dashed/,
     'driver hover target uses the dashed drop treatment');

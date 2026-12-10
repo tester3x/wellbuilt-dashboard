@@ -191,44 +191,44 @@ body {
 .dispatch-makeover-card.job-card:has(.dispatch-available-compact) {container-type:inline-size;}
 .dispatch-available-compact {
   display:grid;
-  grid-template-columns:minmax(0,1fr) minmax(7.25rem,.42fr) minmax(8.25rem,.35fr);
-  grid-template-areas:"identity summary actions" "reading reading reading" "meta meta meta";
+  grid-template-columns:minmax(0,1fr) minmax(0,13rem);
+  grid-template-areas:"identity summary" "reading forecast" "meta actions";
   align-items:center;
-  gap:.65rem .85rem;
+  gap:.48rem .85rem;
 }
-.dispatch-available-identity {grid-area:identity;display:flex;align-items:center;gap:.65rem;min-width:0;}
-.dispatch-well-icon {display:grid;place-items:center;flex:none;width:2.25rem;height:2.25rem;border-radius:.45rem;background:#123443;color:#8bd7e4;}
+.dispatch-available-identity {grid-area:identity;display:flex;align-items:center;gap:.55rem;min-width:0;}
+.dispatch-well-icon {display:grid;place-items:center;flex:none;width:1.8rem;height:1.8rem;color:#8bd7e4;}
 .dispatch-well-icon svg {width:1.5rem;height:1.5rem;}
 .dispatch-available-name {min-width:0;}
 .dispatch-available-name strong,.dispatch-available-name small span {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .dispatch-available-name strong {color:#eef7fa;font-size:clamp(1.05rem,3.3cqi,1.4rem);line-height:1.15;}
-.dispatch-available-identity small {display:flex;align-items:center;gap:.22rem;color:#aebfc8;font-size:.8rem;margin-top:.18rem;}
-.dispatch-available-summary {grid-area:summary;min-width:0;display:grid;justify-items:start;gap:.12rem;padding:.45rem .55rem;border:1px solid #355363;border-radius:.45rem;background:#122834;overflow-wrap:anywhere;}
-.dispatch-available-summary b {white-space:nowrap;font-size:.7rem;font-weight:600;color:#afd2dc;}
-.dispatch-available-summary strong {max-width:100%;white-space:nowrap;font-size:1.08rem;line-height:1.2;color:#eef7fa;}
+.dispatch-available-identity small {display:flex;align-items:center;gap:.22rem;color:#aebfc8;font-size:.8rem;margin:.18rem 0 0;}
+.dispatch-available-summary {grid-area:summary;justify-self:end;min-width:7.5rem;display:grid;justify-items:center;gap:.08rem;padding:.24rem .48rem;text-align:center;}
+.dispatch-available-summary b {white-space:nowrap;font-size:.68rem;font-weight:600;color:#afd2dc;}
+.dispatch-available-summary strong {white-space:nowrap;font-size:1.08rem;line-height:1.2;color:#eef7fa;}
 .dispatch-available-summary span {white-space:nowrap;font-size:.8rem;color:#afd2dc;}
-.dispatch-available-summary[data-kind="status"] {border-color:#82692f;background:#332b19;}
-.dispatch-available-summary[data-kind="status"] strong {font-size:.92rem;color:#ffe0a0;}
-.dispatch-available-reading {grid-area:reading;display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .95rem;border-top:1px solid #344a56;padding-top:.55rem;color:#d9e7ef;font-size:.82rem;}
+.dispatch-available-summary[data-kind="status"] {min-width:0;border:1px solid #82692f;border-radius:.35rem;background:#332b19;}
+.dispatch-available-summary[data-kind="status"] strong {font-size:.84rem;color:#ffe0a0;}
+.dispatch-available-reading {grid-area:reading;display:flex;flex-wrap:wrap;align-items:center;gap:.26rem .75rem;color:#d9e7ef;font-size:.82rem;}
 .dispatch-available-reading > span {white-space:nowrap;}
 .dispatch-available-reading b {font-weight:650;color:#eef7fa;}
-.dispatch-available-reading small,.dispatch-available-meta {color:#aec1cc;font-size:.76rem;}
+.dispatch-available-reading small,.dispatch-available-meta,.dispatch-available-forecast {color:#aec1cc;font-size:.76rem;}
 .dispatch-available-reading small {display:inline;margin:0;}
 .dispatch-available-reading .threshold-fact {color:#ffda85;}
+.dispatch-available-forecast {grid-area:forecast;display:grid;justify-items:end;text-align:right;gap:.18rem;}
 .dispatch-available-meta {grid-area:meta;}
 .dispatch-available-compact[data-urgency="verify"] .dispatch-available-meta {color:#f1d28a;}
-.dispatch-available-compact .card-actions {grid-area:actions;display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:.3rem;}
-.dispatch-available-compact .card-actions button {display:flex;align-items:center;justify-content:center;gap:.25rem;min-width:0;width:100%;min-height:2rem;padding:.36rem .45rem;font-size:.78rem;white-space:nowrap;background:#1a303d;border:1px solid #557283;border-radius:.4rem;}
-.dispatch-available-compact .card-actions button:last-child:not(:first-child) {background:#176238;border-color:#42805e;color:#f0fff5;}
-.dispatch-makeover-card.job-card .dispatch-available-requester {margin:.5rem 0 0;color:#b7cad4;font-size:.79rem;}
-@container (max-width:500px) {
-  .dispatch-available-compact {grid-template-columns:minmax(0,1fr);grid-template-areas:"identity" "summary" "reading" "meta" "actions";gap:.5rem;}
-  .dispatch-available-summary {display:flex;align-items:baseline;gap:.15rem .6rem;flex-wrap:wrap;}
-  .dispatch-available-compact .card-actions {display:flex;}
-  .dispatch-available-compact .card-actions button {flex:1;}
-}
-@container (max-width:285px) {
+.dispatch-available-compact .card-actions {grid-area:actions;justify-self:end;display:grid;grid-template-columns:5rem 7.75rem;gap:.25rem;}
+.dispatch-available-compact .card-actions button {display:flex;align-items:center;justify-content:center;gap:.25rem;min-width:0;width:100%;min-height:2rem;padding:.28rem .35rem;font-size:.77rem;white-space:nowrap;background:transparent;border:1px solid #46606c;border-radius:.35rem;color:#c1d7e0;}
+.dispatch-available-compact .card-actions button:last-child:not(:first-child) {background:#17382b;border-color:#426753;color:#d0eddb;}
+.dispatch-makeover-card.job-card .dispatch-available-requester {margin:.42rem 0 0;color:#b7cad4;font-size:.79rem;}
+@container (max-width:455px) {
+  .dispatch-available-compact {grid-template-columns:minmax(0,1fr) max-content;grid-template-areas:"identity identity" "reading summary" "forecast forecast" "meta meta" "actions actions";gap:.4rem .65rem;}
   .dispatch-well-icon {display:none;}
+  .dispatch-available-forecast {display:flex;flex-wrap:wrap;justify-content:end;gap:.18rem .65rem;}
+}
+@container (max-width:290px) {
+  .dispatch-available-reading > span {white-space:normal;}
 }
 
 /* Viewport shell for Admin / Dispatch: 100vh fallback, 100dvh when supported.

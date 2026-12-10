@@ -292,10 +292,13 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
               {!job.chatWellDown && <>
                 {job.wellFacts.readyThreshold !== 'Unavailable' && <span className="threshold-fact">Pull at: {job.wellFacts.readyThreshold}</span>}
                 {job.wellFacts.estimatedLevel && <span>Est. level: {job.wellFacts.estimatedLevel}</span>}
-                {job.wellFacts.trend !== 'Inflow projection unavailable' && <span><DispatchIcon name="trend" /> {job.wellFacts.trend}</span>}
-                {job.wellFacts.readyAge && <span><DispatchIcon name="clock" /> Ready {job.wellFacts.readyAge}</span>}
               </>}
             </div>
+            {!job.chatWellDown && (job.wellFacts.trend !== 'Inflow projection unavailable' || job.wellFacts.readyAge) &&
+              <div className="dispatch-available-forecast">
+                {job.wellFacts.trend !== 'Inflow projection unavailable' && <span><DispatchIcon name="trend" /> {job.wellFacts.trend}</span>}
+                {job.wellFacts.readyAge && <span><DispatchIcon name="clock" /> Ready {job.wellFacts.readyAge}</span>}
+              </div>}
             {!job.chatWellDown && <div className="dispatch-available-meta">
               {job.wellFacts.estimatedAtMs ? `Estimate as of ${boardUpdateTime(job.wellFacts.estimatedAtMs)?.label || 'time unavailable'}` : 'Current estimate unavailable'}
               {job.wellFacts.measurementStale && ' · Verify current level'}
