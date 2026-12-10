@@ -38,7 +38,7 @@ import { INDEX_COLLECTION } from './operational/jobPacketRevisionStore';
 import { reserveDriverCommitment } from './operational/driverCommitment';
 import { validStaffBatchUse } from './operational/staffBatch';
 import { ASSIGNMENT_OUTBOX } from './operational/assignmentChat';
-import { chatBirthMatches, protectedChatAssignmentMode, autoModeApplies, autoWellHasConflict } from './operational/chatDispatchAssignment';
+import { chatBirthMatches, chatRequestMatchesJob, protectedChatAssignmentMode, autoModeApplies, autoWellHasConflict } from './operational/chatDispatchAssignment';
 import { decideResolve, type ShiftAuthorityRecord } from './operational/shiftAuthority';
 import { planChatBirthLoads } from './operational/individualDispatchLoads';
 
@@ -264,7 +264,7 @@ export async function writeDispatchWithVerifiedAccess(
         if (chatRef) {
           if (!chat || !chatBirthMatches({ request: chat, companyId: decided.companyId,
             driverId: fields.driverId, wellName, ndicWellName,
-            jobTypeId: jobType.jobTypeId, loadCount: fields.loadCount })) {
+            jobTypeId: jobType.jobTypeId, loadCount: fields.loadCount, staffQuantityOverride: origin === 'staff' })) {
             throw new httpsV2.HttpsError('failed-precondition', 'chat_request_mismatch_or_unresolved');
           }
           if (chat.status === 'assigned' && (chat.dispatchId !== id.dispatchId || !snap.exists)) {
@@ -327,6 +327,22 @@ export async function writeDispatchWithVerifiedAccess(
         }
         if (childSnaps.some(child => child.exists)) {
           throw new httpsV2.HttpsError('already-exists', 'chat_load_child_conflict');
+        }
+        // Read the other requests in the same transaction as the dispatch birth.
+        // A stale board or two dispatchers selecting different requests must
+        // not turn repeats into separate assignments.
+        const supersededChatRequests: FirebaseFirestore.DocumentReference[] = [];
+        if (chatRef && chatLoads && origin === 'staff') {
+          const pending = await tx.get(fs.collection('chat_dispatch_requests')
+            .where('companyId', '==', decided.companyId)
+            .where('requestedByDriverId', '==', fields.driverId)
+            .where('status', '==', 'needs_resolution'));
+          for (const other of pending.docs) {
+            if (other.id !== id.dispatchId && chatRequestMatchesJob({
+              request: other.data(), companyId: decided.companyId, driverId: fields.driverId,
+              wellName, ndicWellName, jobTypeId: jobType.jobTypeId,
+            })) supersededChatRequests.push(other.ref);
+          }
         }
         const projectId = typeof fields.projectId === 'string' ? fields.projectId.trim() : '';
         const projectRef = projectId ? fs.collection('projects').doc(projectId) : null;
@@ -407,7 +423,10 @@ export async function writeDispatchWithVerifiedAccess(
             createdAt: FieldValue.serverTimestamp(),
           });
         }
-        if (chatRef && chatLoads) tx.update(chatRef, { status: 'assigned', dispatchId: id.dispatchId, dispatchIds: chatLoads.map(load=>load.id), assignedBy: origin === 'chat_auto' ? 'system:chat_auto' : access.uid, assignmentMode: origin === 'chat_auto' ? 'auto' : 'manual', updatedAt: FieldValue.serverTimestamp() });
+        if (chatRef && chatLoads) tx.update(chatRef, { status: 'assigned', dispatchId: id.dispatchId, dispatchIds: chatLoads.map(load=>load.id), assignedLoadCount: chatLoads.length, assignedBy: origin === 'chat_auto' ? 'system:chat_auto' : access.uid, assignmentMode: origin === 'chat_auto' ? 'auto' : 'manual', updatedAt: FieldValue.serverTimestamp() });
+        for (const ref of supersededChatRequests) {
+          tx.update(ref, {status: 'superseded', supersededBy: id.dispatchId, updatedAt: FieldValue.serverTimestamp()});
+        }
         return { result: 'created' as const, dispatchId: id.dispatchId, ...(chatLoads ? {dispatchIds: chatLoads.map(load=>load.id)} : {}) };
       });
       return { ok: true as const, op, ...outcome };

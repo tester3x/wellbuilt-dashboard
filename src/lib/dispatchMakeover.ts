@@ -45,7 +45,7 @@ export interface BoardJob { id: string; title: string; kind: 'service' | 'produc
   stageCode?: string; loadsCompleted?: number; loadsAssigned?: number; stageKnown?: boolean;
   wellFacts?: AvailableWellFacts; operator?: string; serviceType?: string;
   loadControl?: {anchorId:string; count:number; removableCount:number; eligible:boolean};
-  chatRequestedWell?: string; chatWellKey?: string; chatRequesterId?: string; chatRequesterName?: string; chatRequestedType?: string | null; chatRequestedLoads?: number | null; chatRequestedAt?: number; chatReviewReason?: string | null; }
+  chatRequestedWell?: string; chatWellKey?: string; chatWellDown?: boolean; chatRequesterId?: string; chatRequesterName?: string; chatRequestedType?: string | null; chatRequestedLoads?: number | null; chatRequestedAt?: number; chatReviewReason?: string | null; }
 
 /** Match only catalog identities. A short name shared by multiple wells needs review. */
 export function resolveBoardChatWell<T extends { wellName: string; ndicName?: string }>(
@@ -59,17 +59,18 @@ export function resolveBoardChatWell<T extends { wellName: string; ndicName?: st
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function groupAvailableBoardJobs(jobs: BoardJob[]): { key: string; jobs: BoardJob[] }[] {
-  const groups = new Map<string, BoardJob[]>();
+/** The board sorts newest first. Keep the latest request in each group,
+ * preferring a plannable request when another message still needs review. */
+export function consolidateAvailableBoardJobs(jobs: BoardJob[]): BoardJob[] {
+  const groups = new Map<string, BoardJob>();
   for (const job of jobs) {
     const key = job.id.startsWith('chat:') && job.chatWellKey && job.chatRequesterId && job.chatRequestedType
       ? JSON.stringify([job.chatWellKey, job.chatRequesterId, job.chatRequestedType])
       : job.id;
-    const group = groups.get(key);
-    if (group) group.push(job);
-    else groups.set(key, [job]);
+    const current = groups.get(key);
+    if (!current || (current.chatRequestedLoads == null && job.chatRequestedLoads != null)) groups.set(key, job);
   }
-  return Array.from(groups, ([key, jobs]) => ({ key, jobs }));
+  return [...groups.values()];
 }
 
 export function uniqueBoardJobs<T extends BoardJob>(jobs: T[]): T[] {

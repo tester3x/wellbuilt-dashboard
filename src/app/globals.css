@@ -209,6 +209,7 @@ body {
 .dispatch-driver-check {width:1.4rem;height:1.4rem;border-width:2px;border-radius:.35rem;}
 .dispatch-driver-selection-status {font-size:.86rem;min-height:1.9rem;margin:0;padding:0;flex-wrap:wrap;justify-content:flex-end;}
 .dispatch-driver-selection-status .selected-count {padding:.2rem .55rem;background:#12dce6;color:#07171d;font-weight:800;border-radius:.4rem;}
+.dispatch-makeover-card.job-card[data-work-type="request"]:has(.dispatch-available-compact),
 .dispatch-makeover-card.job-card[data-work-type="suggestion"] {padding:.85rem .95rem;margin-bottom:.55rem;background:linear-gradient(115deg,#101c24,#0c1820);border:1px solid #355363;border-left:6px solid #10d8e9;border-radius:.72rem;box-shadow:0 6px 14px #0006;}
 .dispatch-makeover-card.job-card:has(.dispatch-available-compact[data-urgency="near-full"]) {border-left-color:#ef334b;}
 .dispatch-makeover-card.job-card:has(.dispatch-available-compact[data-urgency="verify"]) {border-left-color:#ffcb30;}

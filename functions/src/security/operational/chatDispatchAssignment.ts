@@ -21,24 +21,36 @@ export function exactChatLoadCount(row: Record<string, unknown>): number | null 
 const normalize = (value: unknown): string =>
   typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
 
-export function chatBirthMatches(input: {
+interface ChatJobIdentity {
   request: Record<string, unknown> | undefined;
   companyId: string;
   driverId: unknown;
   wellName: string;
   ndicWellName: string;
   jobTypeId: string;
-  loadCount: unknown;
-}): boolean {
+}
+
+export function chatRequestMatchesJob(input: ChatJobIdentity): boolean {
   const row = input.request;
   if (!row || row.requestAction !== undefined || row.companyId !== input.companyId || typeof input.driverId !== 'string' ||
       !input.driverId.trim() || row.requestedByDriverId !== input.driverId ||
       !['needs_resolution', 'assigned'].includes(String(row.status)) ||
       row.requestedType !== 'Production Water' || input.jobTypeId !== 'pw') return false;
-  const count = exactChatLoadCount(row);
   const well = normalize(row.requestedWell);
-  return count !== null && count === (input.loadCount ?? 1) &&
-    !!well && [normalize(input.wellName), normalize(input.ndicWellName)].includes(well);
+  return !!well && [normalize(input.wellName), normalize(input.ndicWellName)].includes(well);
+}
+
+export function chatBirthMatches(input: ChatJobIdentity & {
+  loadCount: unknown;
+  staffQuantityOverride?: boolean;
+}): boolean {
+  if (!input.request || !chatRequestMatchesJob(input)) return false;
+  const count = exactChatLoadCount(input.request);
+  const loadCount = input.loadCount ?? 1;
+  const allowedCount = input.staffQuantityOverride
+    ? typeof loadCount === 'number' && Number.isInteger(loadCount) && loadCount >= 1 && loadCount <= 20
+    : count === loadCount;
+  return count !== null && allowedCount;
 }
 
 export function chatTimestampMs(raw: unknown): number | null {

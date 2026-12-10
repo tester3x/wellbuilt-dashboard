@@ -38,6 +38,16 @@ test('fails closed on tenant, requester, type, count, status and well mismatch',
   expect(chatBirthMatches({...birth, request: {...row, status: 'assigned'}})).toBe(true);
 });
 
+test('trusted staff can correct the quantity while automated birth still requires an exact match', () => {
+  expect(chatBirthMatches({...birth, loadCount: 2, staffQuantityOverride: true})).toBe(true);
+  expect(chatBirthMatches({...birth, loadCount: 2})).toBe(false);
+  for (const loadCount of [0, 1.5, 21, '2']) {
+    expect(chatBirthMatches({...birth, loadCount, staffQuantityOverride: true})).toBe(false);
+  }
+  expect(chatBirthMatches({...birth, loadCount: 2, staffQuantityOverride: true,
+    request: {...row, status: 'superseded'}})).toBe(false);
+});
+
 const stamp = (ms: number) => ({toMillis: () => ms});
 const settings = {schemaVersion: 1, companyId: 'company-a', mode: 'auto', enabledBy: 'admin', updatedAt: stamp(2000)};
 test('mode changes cannot retroactively assign old requests', () => {

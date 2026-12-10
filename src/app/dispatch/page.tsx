@@ -1834,13 +1834,19 @@ function DispatchPageInner() {
     return chatRequestState.jobs.map(job => {
       const well = resolveBoardChatWell(job.chatRequestedWell || '', catalogRouteWells);
       if (!well) return job;
-      const status = well.isDown || well.currentLevel === 'DOWN' ? 'Marked down' : '';
+      const chatWellDown = well.isDown || well.currentLevel === 'DOWN';
+      const facts = availableWellFacts(well, asOfMs, dispatchPlanningLoadBbls);
+      const wellFacts = chatWellDown ? {
+        ...facts, availableLoads: null, pullableBarrels: null, estimatedLevel: null, estimatedAtMs: null,
+        trend: 'Well marked down', readyAge: null, nearFull: false,
+      } : facts;
       return {
-        ...job, title: well.ndicName || well.wellName, chatWellKey: well.wellName,
-        subtitle: [job.subtitle, well.route, status].filter(Boolean).join(' · '),
+        ...job, title: well.ndicName || well.wellName, chatWellKey: well.wellName, chatWellDown,
+        wellFacts: job.chatRequestedType === 'Production Water' && well.routeType !== 'freshwater' ? wellFacts : undefined,
+        subtitle: [job.subtitle, well.route, chatWellDown ? 'Marked down' : ''].filter(Boolean).join(' · '),
       };
     });
-  }, [chatRequestState, chatRequestCompany, catalogRouteWells]);
+  }, [chatRequestState, chatRequestCompany, catalogRouteWells, asOfMs, dispatchPlanningLoadBbls]);
   const makeoverAvailable = useMemo<BoardJob[]>(() => [
     ...chatRequestJobs,
     ...projects.filter(project => project.status === 'active' && project.id
@@ -2084,8 +2090,11 @@ function DispatchPageInner() {
         const well = resolveBoardChatWell(request.chatRequestedWell || '', catalogRouteWells);
         if (!latest || fromChat.companyId !== chatRequestCompany || statusUnavailable || readErrors.wells || dataLoading
           || !well || well.wellName !== target.wellName
-          || assignmentIdentityForDriver(driver).driverId !== request.chatRequesterId || loadCount !== request.chatRequestedLoads) {
+          || assignmentIdentityForDriver(driver).driverId !== request.chatRequesterId) {
           throw new Error('The request changed or is no longer available. Reopen it from Available Work.');
+        }
+        if (!Number.isInteger(loadCount) || loadCount < 1 || loadCount > 20) {
+          throw new Error('Enter a load count from 1 to 20.');
         }
         const markedDown = well.isDown || well.currentLevel === 'DOWN';
         const facts = availableWellFacts(well, Date.now(), dispatchPlanningLoadBbls);
@@ -2095,7 +2104,7 @@ function DispatchPageInner() {
           throw new Error('Current well availability does not support this request');
         }
         if (markedDown && !window.confirm(
-          `${well.ndicName || well.wellName} is marked DOWN. Send this Production Water job to ${request.chatRequesterName || 'the requesting driver'}? The well will stay marked DOWN.`
+          `${well.ndicName || well.wellName} is marked DOWN. Send this Production Water job to ${request.chatRequesterName || 'the requesting driver'} for ${loadCount} load${loadCount === 1 ? '' : 's'}? The well will stay marked DOWN.`
         )) return;
       }
 
@@ -4050,7 +4059,7 @@ function DispatchPageInner() {
                       )}
                     </div>
                     {builderChatRequest && <p className="text-xs text-gray-300">
-                      Chat request from {builderChatRequest.request.chatRequesterName || 'the driver'}. Keep its well, driver and load count to dispatch this request.
+                      Chat request from {builderChatRequest.request.chatRequesterName || 'the driver'}. Review the load count before dispatching.
                     </p>}
                     {/* Loads + Notes — loads greyed in multi-well mode */}
                     <div className="flex gap-2">
@@ -4063,7 +4072,7 @@ function DispatchPageInner() {
                         ) : user?.role === 'demo_viewer' ? (
                           <div className="w-full px-2 py-1.5 bg-gray-900/50 border border-gray-600 rounded text-gray-300 text-sm text-center" title="Demo jobs are one load each">1</div>
                         ) : (
-                          <input type="number" min={1} max={20} value={assignLoadCount} readOnly={!!builderChatRequest}
+                          <input type="number" min={1} max={20} value={assignLoadCount}
                             onChange={(e) => setAssignLoadCount(Math.max(1, parseInt(e.target.value) || 1))}
                             className="w-full px-2 py-1.5 bg-gray-900 border border-gray-700 rounded text-white text-sm text-center focus:outline-none focus:border-blue-500" />
                         )}

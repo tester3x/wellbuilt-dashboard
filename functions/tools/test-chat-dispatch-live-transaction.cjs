@@ -9,6 +9,7 @@ const projectId='demo-chat-dispatch';
 admin.initializeApp({projectId,databaseURL:'http://'+process.env.FIREBASE_DATABASE_EMULATOR_HOST+'?ns='+projectId+'-default-rtdb'});
 const db=admin.firestore(),rt=admin.database();
 const {validatePublishInput,revisionDocId}=require('../lib/security/operational/jobPacketRevisionStore');
+const {staffWriteDispatch}=require('../lib/security/staffWriteDispatchCallable');
 const {processChatAutoAssignment}=require('../lib/security/chatDispatchAuto');
 const {executeIndividualLoadChange}=require('../lib/security/changeIndividualDispatchLoads');
 const companyId='fixture-company',driverId='11111111-1111-4111-8111-111111111111',staffId='fixture-staff',threadId='fixture-thread';
@@ -45,5 +46,33 @@ const request=async (m,well,extra={})=>{const id=key(m);await db.doc('chat_dispa
   const add={anchorId:id,operationId:'add-1',action:'add',count:1};
   const added=await executeIndividualLoadChange(db,staff,add);assert.equal(added.addedIds.length,1);assert.deepEqual(await executeIndividualLoadChange(db,staff,add),added);assert.equal((await db.collection('dispatches').get()).size,3);
   const removed=await executeIndividualLoadChange(db,staff,{anchorId:id,operationId:'remove-1',action:'remove',count:1});assert.ok(removed.removedId);assert.equal((await db.doc('dispatches/'+removed.removedId).get()).get('status'),'cancelled');
+  await mode('manual');
+  const original=await request('manual-one','Down Well');
+  const repeat=await request('manual-repeat','Down Well Legal');
+  const separate=await request('manual-separate','Down Well',{requestedType:'Service Work'});
+  const record={driverId,wellName:'Down Well',ndicWellName:'Down Well Legal',jobType:'pw',loadCount:2};
+  const dispatch=(dispatchId,loadCount=2)=>staffWriteDispatch.run({
+    auth:{uid:staffId,token:{}},data:{op:'create',dispatchId,record:{...record,loadCount},
+      packetRef:{packageId:'water-hauling',revision:1}},
+  });
+  const attempts=await Promise.allSettled([dispatch(original),dispatch(repeat)]);
+  const successes=attempts.filter(attempt=>attempt.status==='fulfilled');
+  assert.equal(successes.length,1,JSON.stringify(attempts));
+  const winner=successes[0].value.dispatchId;
+  const loser=winner===original?repeat:original;
+  const issued=(await db.doc('chat_dispatch_requests/'+winner).get()).data();
+  assert.equal(issued.assignedLoadCount,2);
+  assert.equal(issued.dispatchIds.length,2);
+  const duplicate=(await db.doc('chat_dispatch_requests/'+loser).get()).data();
+  assert.equal(duplicate.status,'superseded');
+  assert.equal(duplicate.supersededBy,winner);
+  assert.equal(duplicate.createdAt.toMillis(),now);
+  assert.equal((await db.doc('chat_dispatch_requests/'+separate).get()).get('status'),'needs_resolution');
+  assert.equal((await db.doc('chat_dispatch_requests/'+competing).get()).get('status'),'needs_resolution');
+  await assert.rejects(dispatch(loser));
+  await assert.rejects(dispatch(winner,1));
+  assert.equal((await dispatch(winner)).result,'already_exists');
+  assert.equal((await db.collection('dispatches').get()).size,5);
+  console.log('PASS manual correction: two simultaneous one-load chat requests became one dispatch of two loads, with timestamps and unrelated requests preserved.');
   console.log('PASS actual automatic assignment transaction: manual and unverified requests held, down well held, two individual jobs, replay, same-well conflict, idempotent plus and minus.');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>admin.app().delete());

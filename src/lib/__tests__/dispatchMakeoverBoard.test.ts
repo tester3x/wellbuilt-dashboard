@@ -45,23 +45,30 @@ test('catalog short and full well names resolve to the same identity, including 
   assert.equal(resolveBoardChatWell('Example', [well]), undefined);
 });
 
-test('repeated chat requests stack under the catalog name with one planning action per original request', () => {
+test('repeated chat requests display one full card and preserve the selected quantity', () => {
   const request: BoardJob = {
     id: 'chat:one', title: 'Example Federal 6-1H', kind: 'production', chatWellKey: 'Example 6',
     chatRequesterId: 'driver-a', chatRequesterName: 'Alex', chatRequestedType: 'Production Water',
-    chatRequestedLoads: 1, assignable: false,
+    chatRequestedLoads: 1, chatRequestedAt: 1782000000000, subtitle: 'Requested 1 load',
+    wellFacts: {route: 'Example route', availableLoads: null, pullableBarrels: null, measuredLevel: 'Unavailable',
+      measuredAge: 'time unavailable', measuredAtMs: null, measurementStale: false, estimatedLevel: null,
+      estimatedAtMs: null, readyAge: null, readyThreshold: 'Unavailable', trend: 'Well marked down',
+      tankCount: 2, nearFull: false, planningLoadBbls: 140},
+    chatWellDown: true, assignable: false,
   };
   const html = renderToStaticMarkup(createElement(DispatchMakeoverBoard, {
     drivers: [], active: [], loading: false, canAssign: true, onAssignRequest: async () => {},
     available: [
-      request, { ...request, id: 'chat:two' },
+      request, { ...request, id: 'chat:two', chatRequestedAt: 1781000000000, chatRequestedLoads: 2, subtitle: 'Requested 2 loads' },
       { ...request, id: 'chat:three', chatRequesterId: 'driver-b', chatRequesterName: 'Sam' },
       { ...request, id: 'chat:four', chatWellKey: undefined, title: 'Unresolved 6' },
     ],
     onAssign: async () => {}, onOpen: () => {}, onCreate: () => {},
   }));
-  assert.equal((html.match(/<details /g) || []).length, 1);
-  assert.match(html, /Example Federal 6-1H<\/strong> · 2 requests/);
-  assert.equal((html.match(/>Plan assignment<\/button>/g) || []).length, 4);
-  assert.match(html, /<button type="button" disabled="">Plan assignment<\/button>/);
+  assert.doesNotMatch(html, /<details |Requested 2 loads|Requested Jun/);
+  assert.match(html, /Example Federal 6-1H/);
+  assert.match(html, /WELL STATUS<\/b><strong>Marked down/);
+  assert.match(html, /Tanks: 2/);
+  assert.equal((html.match(/ Plan assignment<\/button>/g) || []).length, 3);
+  assert.match(html, /<button type="button" disabled=""><svg[^>]*>[\s\S]*?<\/svg> Plan assignment<\/button>/);
 });
