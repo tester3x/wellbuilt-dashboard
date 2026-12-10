@@ -1791,7 +1791,9 @@ function DispatchPageInner() {
 
   const [chatRequestRefresh, setChatRequestRefresh] = useState(0);
   const [chatRequestState, setChatRequestState] = useState<{ companyId: string; jobs: BoardJob[]; error?: string } | null>(null);
-  const chatRequestCompany = user && viewedCompanyId && user.companyId === viewedCompanyId && hasCapability(user, 'viewChat', userCompany) && hasCapability(user, 'viewDispatch', userCompany) ? viewedCompanyId : '';
+  // The server still requires trusted staff authority in the selected company.
+  const chatRequestCompany = user && viewedCompanyId && (user.companyId === viewedCompanyId || isPlatformAdmin(user))
+    && hasCapability(user, 'viewChat', userCompany) && hasCapability(user, 'viewDispatch', userCompany) ? viewedCompanyId : '';
   useEffect(() => {
     let current = true;
     if (!chatRequestCompany) return () => { current = false; };
@@ -3500,8 +3502,13 @@ function DispatchPageInner() {
             if (request.chatRequestedType !== 'Production Water' || typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 20 || matches.length !== 1 || matchingDrivers.length !== 1) throw new Error('Request needs dispatcher review');
             const well = matches[0], driver = matchingDrivers[0];
             const facts = availableWellFacts(well, Date.now(), dispatchPlanningLoadBbls);
-            if (well.routeType === 'freshwater' || well.isDown || well.currentLevel === 'DOWN' || well.pipelineOperation?.mode === 'running' || facts.measurementStale || (facts.availableLoads ?? 0) < count || suppressCompletedReentry(well)) throw new Error('Current well availability does not support this request');
+            const markedDown = well.isDown || well.currentLevel === 'DOWN';
+            if (well.routeType === 'freshwater' || well.pipelineOperation?.mode === 'running' || suppressCompletedReentry(well)
+              || (!markedDown && (facts.measurementStale || (facts.availableLoads ?? 0) < count))) throw new Error('Current well availability does not support this request');
             if (preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title)) throw new Error('Requesting driver is not currently available');
+            if (markedDown && !window.confirm(
+              `${well.wellName} is marked DOWN. Send this Production Water job to ${request.chatRequesterName || 'the requesting driver'}? The well will stay marked DOWN.`
+            )) return;
             await submitPWDispatch({ well, driverKey: driver.key, loads: count, chatRequestId: request.id.slice(5) });
             setChatRequestRefresh(value => value + 1);
           }}

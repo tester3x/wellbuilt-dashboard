@@ -25,6 +25,11 @@ const boardAssignHandlers = dispatchPage.match(/onAssign=\{async \(jobId, driver
 assert.match(boardAssignHandlers, /preDispatchBlocked\(/, 'dated day-off safeguards remain');
 assert.doesNotMatch(boardAssignHandlers, /driverShiftDot\(driver\)\.title !== 'On shift'/,
   'off-shift drivers must remain assignable for pre-dispatch');
+assert.match(dispatchPage, /chatRequestCompany = user && viewedCompanyId && \(user\.companyId === viewedCompanyId \|\| isPlatformAdmin\(user\)\)/,
+  'an Owner using a selected company can reach the server-authorized request list');
+const chatAssign = dispatchPage.match(/onAssignRequest=\{async request => \{([\s\S]*?)requestError=/)?.[1] || '';
+assert.match(chatAssign, /markedDown && !window\.confirm\([\s\S]*?\)\) return;[\s\S]*?chatRequestId: request\.id\.slice\(5\)/,
+  'manual down-well requests use confirmation and keep the original request identity');
 
 const output = await build({ stdin: { contents: `
 import React, { useState } from 'react';
@@ -32,6 +37,7 @@ import { createRoot } from 'react-dom/client';
 import { DispatchMakeoverBoard } from './src/components/DispatchMakeoverBoard';
 function Fixture() {
   const [available, setAvailable] = useState([
+    {id:'chat:gabriel6',title:'Gabriel 6',kind:'production',chatRequesterId:'d2',chatRequesterName:'Driver Two',chatRequestedType:'Production Water',chatRequestedLoads:1,assignable:false},
     {id:'project:p1',title:'Saved project',kind:'project',subtitle:'Two drivers requested',assignable:false},
     {id:'well:Gabriel 4',title:'Gabriel 4',kind:'production',subtitle:'Ready well',wellFacts:{
       measuredLevel:"10'",measuredAtMs:Date.now()-48*3600000,measuredAge:'2d ago',measurementStale:true,
@@ -83,6 +89,9 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   const activeCard = page.locator('.active-card').filter({hasText:'Gabriel 7'});
   const availableWell = page.locator('.job-card').filter({hasText:'Gabriel 4'});
+  const driverRequest = page.locator('.job-card[data-work-type="request"]').filter({hasText:'Gabriel 6'});
+  assert(await driverRequest.isVisible(), 'a driver request is visible in Full loads without well inventory');
+  assert.match(await page.locator('.available .job-card').first().textContent(), /Gabriel 6/);
   const driverPanel = await page.getByRole('region', { name: 'Drivers' }).boundingBox();
   const workPanel = await page.getByRole('region', { name: 'Available work' }).boundingBox();
   const activePanel = await page.getByRole('region', { name: 'Active jobs' }).boundingBox();
@@ -104,6 +113,7 @@ try {
   assert.equal(await availableWell.getByText('Live well status suggestion · no saved job to cancel').count(), 0);
   assert.equal(await page.locator('.job-card').filter({hasText:'Gabriel 5'}).count(), 0);
   await page.getByRole('button', { name: 'Partials' }).click();
+  assert(await driverRequest.isVisible(), 'the Partials filter also leaves driver requests visible');
   assert(await page.locator('.job-card').filter({hasText:'Gabriel 5'}).getByText('100 BBL', { exact:true }).isVisible());
   assert(await page.locator('.job-card').filter({hasText:'Gabriel 5'}).getByText('Current estimate unavailable', { exact:false }).isVisible());
   assert.equal(await page.locator('.job-card').filter({hasText:'Gabriel 4'}).count(), 0);
