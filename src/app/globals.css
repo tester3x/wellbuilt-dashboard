@@ -736,3 +736,8 @@ body {
   .dispatch-live-board.dispatch-builder-focus .dispatch-workspace {display:block;overflow-y:auto;}
   .dispatch-live-board.dispatch-builder-focus .dispatch-workspace>.dispatch-builder {display:block;width:min(100%,1100px);margin:0 auto;overflow:visible;}
 }
+
+/* Driver requests stay distinct from suggested work. */
+.dispatch-makeover-card[data-work-type="request"] { border-color:#d5ae56; box-shadow:inset 3px 0 #d5ae56; animation:dispatch-request-attention 1.8s ease-in-out 3; }
+@keyframes dispatch-request-attention { 50% { box-shadow:inset 3px 0 #d5ae56, 0 0 10px #d5ae5670; } }
+@media(prefers-reduced-motion:reduce) { .dispatch-makeover-card[data-work-type="request"] { animation:none; } }

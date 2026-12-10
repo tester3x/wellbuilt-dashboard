@@ -11,6 +11,7 @@ interface Props {
   onRefreshRequests?: () => void;
   onAssignRequest?: (job: BoardJob) => Promise<void>;
   requestError?: string;
+  requestModeControl?: ReactNode;
   loading: boolean;
   canAssign: boolean;
   canAddCrew?: boolean;
@@ -74,7 +75,7 @@ function DispatchIcon({ name }: { name: DispatchIconName }) {
   return <svg className={`dispatch-icon dispatch-icon-${name}`} viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" focusable="false" aria-hidden="true">{paths[name]}</svg>;
 }
 
-export function DispatchMakeoverBoard({ drivers, available, active, loading, canAssign, canAddCrew, canManageCrew, canCancel, onCancel, onCancelActive, onAssign, onAssignActive, onCrewToggle, onOpen, onEdit, onCreate, onCompleted, planningLoadBbls, canManagePlanningSize, onSavePlanningSize, onRefreshRequests, requestError, onAssignRequest, onChangeLoads }: Props) {
+export function DispatchMakeoverBoard({ drivers, available, active, loading, canAssign, canAddCrew, canManageCrew, canCancel, onCancel, onCancelActive, onAssign, onAssignActive, onCrewToggle, onOpen, onEdit, onCreate, onCompleted, planningLoadBbls, canManagePlanningSize, onSavePlanningSize, onRefreshRequests, requestError, onAssignRequest, onChangeLoads, requestModeControl }: Props) {
   const [workFilter, setWorkFilter] = useState<'full' | 'partials' | 'all'>('full');
   const [sizeDraft, setSizeDraft] = useState(planningLoadBbls);
   const [sizeSaving, setSizeSaving] = useState(false);
@@ -129,7 +130,7 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
   const work = uniqueBoardJobs(available).filter(job => !job.wellFacts || workFilter === 'all'
     || (workFilter === 'full' ? (job.wellFacts.availableLoads ?? 0) > 0
       : (job.wellFacts.availableLoads ?? 0) === 0 && (job.wellFacts.pullableBarrels ?? 0) > 0))
-    .sort((a, b) => Number(b.id.startsWith('chat:')) - Number(a.id.startsWith('chat:')) || (workFilter === 'partials'
+    .sort((a, b) => Number(b.id.startsWith('chat:')) - Number(a.id.startsWith('chat:')) || (a.id.startsWith('chat:') && b.id.startsWith('chat:') ? (b.chatRequestedAt || 0) - (a.chatRequestedAt || 0) : 0) || (workFilter === 'partials'
       ? (a.wellFacts?.route || '').localeCompare(b.wellFacts?.route || '') || a.title.localeCompare(b.title)
       : (a.priority ?? 99) - (b.priority ?? 99) || a.title.localeCompare(b.title)));
   const activeJobs = groupActiveBoardJobs(active);
@@ -242,6 +243,7 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
           <label>Company planning load <input type="number" min={50} max={300} step={1} value={sizeDraft} disabled={!canManagePlanningSize || sizeSaving} onChange={event => setSizeDraft(Number(event.target.value))} /> BBL</label>
           {canManagePlanningSize && sizeDraft !== planningLoadBbls && <button type="button" disabled={sizeSaving || !Number.isInteger(sizeDraft) || sizeDraft < 50 || sizeDraft > 300} onClick={async () => { setSizeSaving(true); setSizeError(''); try { await onSavePlanningSize(sizeDraft); } catch (cause) { setSizeError(cause instanceof Error ? cause.message : 'Could not save planning size.'); } finally { setSizeSaving(false); } }}>Save</button>}
           {sizeError && <span role="alert">{sizeError}</span>}
+          {requestModeControl}
           {onRefreshRequests && <button type="button" onClick={onRefreshRequests}>Refresh driver requests</button>}
           {requestError && <span role="alert">{requestError}</span>}
           {requestActionError && <span role="alert">{requestActionError}</span>}
@@ -265,6 +267,7 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
               : <button type="button" disabled={!canAssign || !orderedDrivers.some(row => row.eligible && !row.activeJobs)} onClick={() => { const chosen = selectedDriverKeys.length ? selectedDriverKeys : orderedDrivers.filter(row => row.eligible && !row.activeJobs).slice(0, 1).map(row => row.key); select(job.id, chosen); }}><DispatchIcon name="assign" /> Assign</button>}</div>
           </div> : <p>{job.subtitle || 'Ready for dispatch'}</p>}
           {dropTarget === job.id && dragged?.type === 'driver' && <small className="dispatch-drop-hint">Drop {dragged.driverKeys?.length || 1} driver{(dragged.driverKeys?.length || 1) === 1 ? '' : 's'} to assign</small>}
+          {job.id.startsWith('chat:') && job.chatReviewReason && <p role="status">Automatic assignment held: {job.chatReviewReason.replace(/_/g,' ')}</p>}
           {job.id.startsWith('chat:') && <div className="card-actions"><button type="button" disabled={!canAssign || !onAssignRequest || !!requestBusy || !job.chatRequesterId || job.chatRequestedType !== 'Production Water' || !job.chatRequestedLoads} onClick={async () => { if (!onAssignRequest || requestBusy) return; setRequestBusy(job.id); setRequestActionError(''); try { await onAssignRequest(job); } catch (cause) { setRequestActionError(cause instanceof Error ? cause.message : 'Assignment failed'); } finally { setRequestBusy(null); } }}>{requestBusy === job.id ? 'Assigning…' : `Assign to ${job.chatRequesterName || 'requester'}`}</button></div>}
           {!job.wellFacts && !job.id.startsWith('chat:') && <div className="card-actions"><button type="button" onClick={() => onOpen(job.id)}>Details</button>{canCancel && onCancel && job.id.startsWith('project:') && <button type="button" className="dispatch-cancel-saved" onClick={() => { setCancelJobId(job.id); setCancelReason(''); setCancelError(''); }}>Cancel saved job</button>}{job.assignable === false
             ? <button type="button" onClick={() => onOpen(job.id)}>Plan crew</button>

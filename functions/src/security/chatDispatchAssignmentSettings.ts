@@ -11,7 +11,8 @@ export const chatDispatchAssignmentSettings = https.onCall(
   async request => {
     const data = request.data;
     if (!data || typeof data !== 'object' || Array.isArray(data) ||
-        Object.keys(data).some(key => !['op', 'mode'].includes(key)) ||
+        Object.keys(data).some(key => !['op', 'mode', 'companyId'].includes(key)) ||
+        typeof data.companyId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(data.companyId) ||
         (data.op !== 'get' && data.op !== 'set') ||
         (data.op === 'get' && data.mode !== undefined) ||
         (data.op === 'set' && data.mode !== 'manual' && data.mode !== 'auto')) {
@@ -19,6 +20,7 @@ export const chatDispatchAssignmentSettings = https.onCall(
     }
     const capability = data.op === 'set' ? 'manageCompany' : 'viewDispatch';
     const staff = await requireTrustedCompanyCapability(request.auth?.uid, capability);
+    if (data.companyId !== staff.companyId) throw new https.HttpsError('permission-denied', 'Assignment mode company mismatch');
     const db = admin.firestore();
     const ref = db.collection('chat_dispatch_assignment_settings').doc(staff.companyId);
     if (data.op === 'get') {

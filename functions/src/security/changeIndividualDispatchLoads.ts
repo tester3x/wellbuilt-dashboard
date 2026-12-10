@@ -14,7 +14,7 @@ import { ASSIGNMENT_OUTBOX } from './operational/assignmentChat';
 const refuse=(reason:string):never=>{throw new https.HttpsError('failed-precondition',reason);};
 
 /** Single atomic operation for explicit DDJD / Dashboard controls.
- * Kept unexported at the root until client and emulator checks are complete. */
+ * Callable enforces actor scope and preserves the original load family. */
 export async function executeIndividualLoadChange(db:Firestore, actor:LoadChangeActor, raw:unknown) {
   const change=parseLoadChange(raw);
   if (!change) throw new https.HttpsError('invalid-argument','invalid_load_change');

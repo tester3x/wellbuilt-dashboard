@@ -58,6 +58,7 @@ import {
 import { adminGetDashboardCatalog, adminGetDemoDriverRoster, adminGetWellPool, classifiedReadFailure } from '@/lib/adminDashboardCatalog';
 import { canViewGovernedWellPool, docBelongsToTenant, viewedCompanyId as resolveViewedCompanyId } from '@/lib/tenantScope';
 import { AppHeader } from '@/components/AppHeader';
+import { ChatAssignmentModeControl } from '@/components/ChatAssignmentModeControl';
 import { LoadTransferPanel } from '@/components/LoadTransferPanel';
 import { ExternalAssignmentDeliveryPanel } from '@/components/ExternalAssignmentDeliveryPanel';
 import { getExternalDeliveryAccess } from '@/lib/externalAssignmentDelivery';
@@ -1790,7 +1791,7 @@ function DispatchPageInner() {
 
   const [chatRequestRefresh, setChatRequestRefresh] = useState(0);
   const [chatRequestState, setChatRequestState] = useState<{ companyId: string; jobs: BoardJob[]; error?: string } | null>(null);
-  const chatRequestCompany = user && viewedCompanyId && user.companyId === viewedCompanyId && hasCapability(user, 'viewChat') && hasCapability(user, 'viewDispatch') ? viewedCompanyId : '';
+  const chatRequestCompany = user && viewedCompanyId && user.companyId === viewedCompanyId && hasCapability(user, 'viewChat', userCompany) && hasCapability(user, 'viewDispatch', userCompany) ? viewedCompanyId : '';
   useEffect(() => {
     let current = true;
     if (!chatRequestCompany) return () => { current = false; };
@@ -1807,6 +1808,7 @@ function DispatchPageInner() {
           subtitle: 'Requested by ' + row.requestedByName + ' · ' + (row.requestedLoadCount == null ? (row.quantityIntent === 'shift_fit' ? 'Fit remaining shift' : 'Quantity needs review') : row.requestedLoadCount + ' load(s)') + ' · ' + (row.requestedType || 'Job type needs review'),
           chatRequesterId: row.requestedByDriverId, chatRequesterName: row.requestedByName,
           chatRequestedType: row.requestedType, chatRequestedLoads: row.requestedLoadCount,
+          chatRequestedAt: row.createdAtMs, chatReviewReason: row.autoReviewReason,
           assignable: false, priority: -100,
         }));
         setChatRequestState({ companyId: chatRequestCompany, jobs, error: data.atLimit ? 'Request list reached its limit; additional requests may exist.' : undefined });
@@ -3486,6 +3488,7 @@ function DispatchPageInner() {
             if (!canCreateDispatch || user?.role === 'demo_viewer') throw new Error('Dispatch permission required');
             await changeDispatchLoads(input);
           }}
+          requestModeControl={chatRequestCompany && user ? <ChatAssignmentModeControl key={user.uid + ':' + chatRequestCompany} companyId={chatRequestCompany} canManage={hasCapability(user, 'manageCompany', userCompany)} /> : undefined}
           onRefreshRequests={chatRequestCompany ? () => setChatRequestRefresh(value => value + 1) : undefined}
           onAssignRequest={async request => {
             ensureCanCreateDispatch();

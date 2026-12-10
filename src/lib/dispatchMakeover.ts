@@ -45,7 +45,7 @@ export interface BoardJob { id: string; title: string; kind: 'service' | 'produc
   stageCode?: string; loadsCompleted?: number; loadsAssigned?: number; stageKnown?: boolean;
   wellFacts?: AvailableWellFacts; operator?: string; serviceType?: string;
   loadControl?: {anchorId:string; count:number; removableCount:number; eligible:boolean};
-  chatRequesterId?: string; chatRequesterName?: string; chatRequestedType?: string | null; chatRequestedLoads?: number | null; }
+  chatRequesterId?: string; chatRequesterName?: string; chatRequestedType?: string | null; chatRequestedLoads?: number | null; chatRequestedAt?: number; chatReviewReason?: string | null; }
 
 export function uniqueBoardJobs<T extends BoardJob>(jobs: T[]): T[] {
   return [...new Map(jobs.map(job => [job.id, job])).values()];
