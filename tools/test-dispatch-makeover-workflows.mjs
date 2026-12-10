@@ -35,9 +35,10 @@ assert.match(detailDrawer, /chatRequest\?\.chatWellKey[\s\S]*catalogRouteWells\.
 assert.match(detailDrawer, /Last measured after pull[\s\S]*Pullable volume[\s\S]*BBL at last reading/);
 assert.match(detailDrawer, /planChatRequest\(chatRequest\)/,
   'planning from the detail drawer uses the same request-bound job form as the card');
-assert.match(detailDrawer, /planChatRequest\(chatRequest, undefined, true\)[\s\S]*?Confirm Production Water/);
-assert.match(detailDrawer, /assignHotOilerRequest\(chatRequest\)[\s\S]*?Dispatch Hot Oiler/);
-const hotOiler = dispatchPage.match(/async function assignHotOilerRequest[\s\S]*?async function planChatRequest/)?.[0] || '';
+assert.match(dispatchPage, /renderRequestForm=\{renderChatRequestForm\}/);
+assert.match(dispatchPage, /onProduction=\{\(\) => assignChatRequest\(request, count, true\)\}/);
+assert.match(dispatchPage, /showWellFacts = \(job\.chatRequestedType == null \|\| job\.chatRequestedType === 'Production Water'\)/);
+const hotOiler = dispatchPage.match(/async function assignChatServiceRequest[\s\S]*?function renderChatRequestForm/)?.[0] || '';
 assert.match(hotOiler, /bbls: barrels[\s\S]*?await staffCreateDispatch\([\s\S]*?setDispatches/);
 assert.doesNotMatch(hotOiler, /dispatchPlanningLoadBbls|chatWellAvailability|reason:/);
 assert.match(chatAssign, /openAssignModal\(well\)[\s\S]*setBuilderChatRequest[\s\S]*setAssignDriverHash[\s\S]*setAssignLoadCount/,
@@ -47,7 +48,7 @@ assert.doesNotMatch(chatAssign, /staffCreateDispatch|submitPWDispatch|window\.co
 const pwSubmit = dispatchPage.match(/async function submitPWDispatch[\s\S]*?if \(quick\) throw err/)?.[0] || '';
 assert.match(pwSubmit, /markedDown && !window\.confirm\([\s\S]*?\)\) return;[\s\S]*?fromChat\?\.request\.id\.slice\(5\)[\s\S]*?staffCreateDispatch\(/,
   'the standard form submission confirms a down well and dispatches with the original request ID');
-assert.match(pwSubmit, /quick && \(markedDown \|\| pausedWellKeys\?\.has\(well\.wellName\)\)[\s\S]*?throw new Error/,
+assert.match(pwSubmit, /quick && !quick\.reviewed && \(markedDown \|\| pausedWellKeys\?\.has\(well\.wellName\)\)[\s\S]*?throw new Error/,
   'a direct assignment must recheck that the well needs no exception review');
 assert.match(pwSubmit, /if \(availabilityIssue\) throw new Error\(availabilityIssue\)/);
 assert.match(dispatchPage, /builderChatIssue && <p role="status"[\s\S]*?submitPWDispatch\(\)/);
@@ -66,6 +67,7 @@ const output = await build({ stdin: { contents: `
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DispatchMakeoverBoard } from './src/components/DispatchMakeoverBoard';
+import { DispatchChatRequestForm } from './src/components/DispatchChatRequestForm';
 import { chatWellReadingIssue } from './src/lib/dispatchAvailableWell';
 function Fixture() {
   const [available, setAvailable] = useState([
@@ -79,6 +81,9 @@ function Fixture() {
         estimatedLevel:"11'",availableLoads:0,pullableBarrels:130,planningLoadBbls:185,trend:'Inflow projection unavailable'}},
     {id:'chat:unknown',title:'Unresolved request',kind:'production',chatRequestedLoads:1,assignable:false},
     {id:'chat:hot',title:'Example Hot Oiler',kind:'service',subtitle:'60 BBL requested · Hot Oiler',chatWellKey:'Example 1',chatRequestedServiceType:'Hot Oiler',chatRequestedBbls:60,assignable:false},
+    {id:'chat:choose',title:'Example Choose Type',kind:'production',chatWellKey:'Example Choice',chatRequestedLoads:1,assignable:false,
+      wellFacts:{route:'North',tankCount:1,measuredLevel:"11'",measuredAge:'10h ago',readyThreshold:"13'",
+        estimatedLevel:"11'",availableLoads:0,pullableBarrels:130,planningLoadBbls:185,trend:'Inflow projection unavailable'}},
     {id:'project:p1',title:'Saved project',kind:'project',subtitle:'Two drivers requested',assignable:false},
     {id:'well:Gabriel 4',title:'Gabriel 4',kind:'production',subtitle:'Ready well',wellFacts:{
       measuredLevel:"10'",measuredAtMs:Date.now()-48*3600000,measuredAge:'2d ago',measurementStale:true,
@@ -92,13 +97,16 @@ function Fixture() {
   const [allowCancel, setAllowCancel] = useState(true);
   const [pausedWells, setPausedWells] = useState([]);
   const [assignedRequests, setAssignedRequests] = useState([]);
+  const [showInlineRequests, setShowInlineRequests] = useState(false);
   window.events ||= [];
   window.setCancelPermission = setAllowCancel;
+  window.showInlineRequests = () => setShowInlineRequests(true);
   return <DispatchMakeoverBoard drivers={[{key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0},
     {key:'d2',name:'Michael ZFold7 Burger',eligible:true,onShift:false,activeJobs:0,queuedJobs:0},
     {key:'d3',name:'Driver Day Off',eligible:false,onShift:false,activeJobs:0,queuedJobs:0}]}
     planningLoadBbls={140} canManagePlanningSize={true} onSavePlanningSize={async size => window.events.push(['size',size])}
-    available={available.filter(job => !pausedWells.some(well => job.id === 'well:' + well.wellName))}
+    available={available.filter(job => (showInlineRequests || !['chat:choose','chat:hot'].includes(job.id))
+      && !pausedWells.some(well => job.id === 'well:' + well.wellName))}
     pausedWells={pausedWells}
     onSetWellPaused={async (wellName, paused) => {
       window.events.push(['pause',wellName,paused]);
@@ -118,6 +126,10 @@ function Fixture() {
       driverName: 'Driver Two', maxLoads: chatWellReadingIssue(job.wellFacts) ? 0 : 20,
     } : job.chatWellKey && !job.chatRequestedServiceType ? { driverName: 'Driver Two', maxLoads: job.chatWellDown ? 0 : 20 } : null}
     onAssignRequest={async (job, loads) => {window.events.push(['plan-chat',job.id,loads]);}}
+    renderRequestForm={job => ['chat:choose','chat:hot'].includes(job.id) ? <DispatchChatRequestForm request={job}
+      serviceTypes={['Hot Oiler','Maintenance']} disabled={false}
+      onProduction={async () => {window.events.push(['choose-pw',job.id]);}}
+      onService={async type => {window.events.push(['choose-service',job.id,type,job.chatRequestedBbls ?? null]);}} /> : null}
     onDirectAssignRequest={async (job, loads) => {
       window.events.push(['assign-chat',job.id,loads]);
       await new Promise(resolve => { window.finishRequest = resolve; });
@@ -170,11 +182,6 @@ try {
   assert(await readyRequest.getByRole('button', { name:'Assign to Driver Two' }).isEnabled());
   await page.locator('.job-card').filter({ hasText:'Unresolved request' }).getByRole('button', { name:'Review' }).click();
   assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['open', 'chat:unknown']]);
-  const hotRequest = page.locator('.job-card').filter({ hasText:'Example Hot Oiler' });
-  assert(await hotRequest.getByText('60 BBL requested · Hot Oiler').isVisible());
-  assert.equal(await hotRequest.getByRole('button', { name:'Assign to Driver Two' }).count(), 0);
-  await hotRequest.getByRole('button', { name:'Review' }).click();
-  assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['open', 'chat:hot']]);
   await readyLoads.fill('2');
   await page.evaluate(() => { window.rejectRequest = true; });
   await readyRequest.getByRole('button', { name:'Assign to Driver Two' }).dblclick();
@@ -399,5 +406,20 @@ try {
   await page.evaluate(() => window.finishRequest());
   await page.locator('.active-card').filter({ hasText:'Partial request' }).getByText('Assigned · waiting').waitFor();
   assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['assign-chat', 'chat:partial', 1]]);
+  await page.evaluate(() => window.showInlineRequests());
+  const hotRequest = page.locator('.job-card').filter({ hasText:'Example Hot Oiler' });
+  await hotRequest.getByText('60 BBL requested · Hot Oiler').waitFor();
+  await hotRequest.getByRole('button', { name:'Dispatch Hot Oiler' }).click();
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['choose-service', 'chat:hot', 'Hot Oiler', 60]]);
+  const chooseType = page.locator('.job-card').filter({ hasText:'Example Choose Type' });
+  assert(await chooseType.getByText('130 BBL', {exact:true}).isVisible());
+  const form = chooseType.getByRole('form', { name:'Driver request job form' });
+  assert(await form.getByRole('button', { name:'Dispatch' }).isDisabled());
+  await form.getByRole('combobox', { name:'Job type' }).selectOption('pw');
+  await form.getByRole('button', { name:'Dispatch' }).click();
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['choose-pw', 'chat:choose']]);
+  await form.getByRole('combobox', { name:'Job type' }).selectOption('Maintenance');
+  await form.getByRole('button', { name:'Dispatch' }).click();
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['choose-service', 'chat:choose', 'Maintenance', null]]);
   console.log('PASS Live Dispatch board actions, confirmation, optional reason, server refusal and retained ready well.');
 } finally { await browser.close(); server.close(); }

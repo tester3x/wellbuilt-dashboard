@@ -6,6 +6,7 @@ import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
 import { fillEmptyDraftField, parseJobRequest } from '@/lib/dispatchJobRequestParser';
 import { actualCompletedInvoiceBarrels, dispatchMatchesBoardFocus, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, resolveBoardChatWell, type BoardCrewMember, type BoardJob } from '@/lib/dispatchMakeover';
 import { availableWellFacts, chatWellReadingIssue } from '@/lib/dispatchAvailableWell';
+import { DispatchChatRequestForm } from '@/components/DispatchChatRequestForm';
 
 import { useEffect, useState, useMemo, useCallback, useRef, Suspense, type ReactNode } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
@@ -1899,7 +1900,7 @@ function DispatchPageInner() {
       const well = resolveBoardChatWell(job.chatRequestedWell || '', catalogRouteWells);
       if (!well) return job;
       const chatWellDown = well.isDown || well.currentLevel === 'DOWN';
-      const showWellFacts = job.chatRequestedType === 'Production Water' && well.routeType !== 'freshwater';
+      const showWellFacts = (job.chatRequestedType == null || job.chatRequestedType === 'Production Water') && well.routeType !== 'freshwater';
       return {
         ...job, title: well.ndicName || well.wellName, chatWellKey: well.wellName, chatWellDown,
         wellFacts: showWellFacts ? availableWellFacts(well, asOfMs, dispatchPlanningLoadBbls) : undefined,
@@ -2011,29 +2012,31 @@ function DispatchPageInner() {
     };
   }
 
-  async function assignChatRequest(request: BoardJob, loads: number) {
+  async function assignChatRequest(request: BoardJob, loads: number, confirmProduction = false) {
     ensureCanCreateDispatch();
-    const target = chatAssignmentTarget(request);
+    const target = chatAssignmentTarget(request, confirmProduction);
     if (!target || !chatRequestCompany) throw new Error('This request needs review.');
     await submitPWDispatch({
       well: target.well, driverKey: target.driver.key, loads,
       chat: { companyId: chatRequestCompany, request },
+      reviewed: confirmProduction,
     });
   }
 
-  async function assignHotOilerRequest(request: BoardJob) {
+  async function assignChatServiceRequest(request: BoardJob, serviceType: string) {
     ensureCanCreateDispatch();
     if (!chatRequestCompany || user?.role === 'demo_viewer' || assigning) return;
     const latest = chatRequestJobs.find(job => job.id === request.id);
     const well = resolveBoardChatWell(request.chatRequestedWell || '', catalogRouteWells);
     const driver = drivers.find(row => request.chatRequesterId && assignmentIdentityForDriver(row).driverId === request.chatRequesterId);
     const barrels = latest?.chatRequestedBbls;
-    if (latest?.chatRequestedType !== 'Service Work' || latest.chatRequestedServiceType !== 'Hot Oiler' ||
-      typeof barrels !== 'number' || !(barrels > 0 && barrels <= 1000) || !well || !driver || statusUnavailable || readErrors.wells || dataLoading) {
-      throw new Error('The Hot Oiler request needs a verified well, driver and requested barrels.');
+    if (!latest || (latest.chatRequestedType != null && latest.chatRequestedType !== 'Service Work') ||
+      latest.chatRequestedLoads !== 1 || !well || !driver || statusUnavailable || readErrors.wells || dataLoading ||
+      (latest.chatRequestedServiceType ? serviceType !== latest.chatRequestedServiceType : !dynamicServiceTypes.includes(serviceType))) {
+      throw new Error('The request needs a verified well, driver and Service Work type.');
     }
     assertCanPredispatch(driver);
-    if ((well.isDown || well.currentLevel === 'DOWN') && !window.confirm('This well is marked down. Dispatch the Hot Oiler job anyway?')) return;
+    if ((well.isDown || well.currentLevel === 'DOWN') && !window.confirm('This well is marked down. Dispatch this Service Work job anyway?')) return;
     setAssigning(true);
     try {
       const dispatchId = request.id.slice(5);
@@ -2042,10 +2045,11 @@ function DispatchPageInner() {
         companyId: chatRequestCompany,
         wellName: well.wellName, ndicWellName: well.ndicName || '', route: well.route || '',
         operator: operatorForBuilderWell(well.wellName, allOperatorWells, well.ndicName) || well.operator || '',
-        jobType: 'service', serviceType: 'Hot Oiler',
-        jobTypeId: canonicalJobTypeIdForServiceType('Hot Oiler', customJobTypesList),
-        packageId: jobTypeToPackageId['Hot Oiler'] || 'water-hauling',
-        bbls: barrels, status: 'pending', priority: 5, assignedAt: Timestamp.now(),
+        jobType: 'service', serviceType,
+        jobTypeId: canonicalJobTypeIdForServiceType(serviceType, customJobTypesList),
+        packageId: jobTypeToPackageId[serviceType] || 'water-hauling',
+        ...(barrels != null ? { bbls: barrels } : {}),
+        status: 'pending', priority: 5, assignedAt: Timestamp.now(),
         assignedBy: user?.email || 'dashboard',
       };
       const created = await staffCreateDispatch({ ...job, dispatchId }, {
@@ -2056,16 +2060,28 @@ function DispatchPageInner() {
       finalizeAction(dispatchId);
       setChatRequestRefresh(value => value + 1);
       setBoardFocus(null);
-      setMessage(`Dispatched Hot Oiler at ${well.ndicName || well.wellName} to ${operationalDriverName(driver)}.`);
+      setMessage(`Dispatched ${serviceType} at ${well.ndicName || well.wellName} to ${operationalDriverName(driver)}.`);
     } finally {
       setAssigning(false);
     }
   }
 
-  async function planChatRequest(request: BoardJob, requestedCount?: number, confirmProduction = false) {
+  function renderChatRequestForm(request: BoardJob) {
+    const count = request.chatRequestedLoads;
+    if (!request.chatWellKey || !request.chatRequesterId || !count ||
+      (request.chatRequestedType != null && request.chatRequestedType !== 'Service Work') || user?.role === 'demo_viewer') return null;
+    const serviceTypes = dynamicServiceTypes.filter(type =>
+      !['pw', 'fresh-water', 'fresh-water-tank-refill', 'flowback-water'].includes(canonicalJobTypeIdForServiceType(type)));
+    return <DispatchChatRequestForm key={request.id} request={request} serviceTypes={serviceTypes}
+      disabled={!canCreateDispatch || assigning || statusUnavailable || !!readErrors.wells || dataLoading}
+      onProduction={() => assignChatRequest(request, count, true)}
+      onService={serviceType => assignChatServiceRequest(request, serviceType)} />;
+  }
+
+  async function planChatRequest(request: BoardJob, requestedCount?: number) {
     ensureCanCreateDispatch();
     if (!chatRequestCompany || user?.role === 'demo_viewer' || statusUnavailable || readErrors.wells || dataLoading) throw new Error('Current dispatch data unavailable');
-    const target = chatAssignmentTarget(request, confirmProduction);
+    const target = chatAssignmentTarget(request);
     if (!target) throw new Error('Request needs dispatcher review');
     const { well, driver, count } = target;
     openAssignModal(well);
@@ -2239,7 +2255,7 @@ function DispatchPageInner() {
 
   async function submitPWDispatch(quick?: {
     well: WellResponse; driverKey: string; loads: number;
-    chat?: NonNullable<typeof builderChatRequest>;
+    chat?: NonNullable<typeof builderChatRequest>; reviewed?: boolean;
   }) {
     const target = quick?.well || assignTarget;
     const driverKey = quick?.driverKey || assignDriverHash;
@@ -2268,7 +2284,7 @@ function DispatchPageInner() {
         const { markedDown, blockedReason, facts } = chatWellAvailability(well);
         const availabilityIssue = blockedReason || (!markedDown && chatWellReadingIssue(facts));
         if (availabilityIssue) throw new Error(availabilityIssue);
-        if (quick && (markedDown || pausedWellKeys?.has(well.wellName))) {
+        if (quick && !quick.reviewed && (markedDown || pausedWellKeys?.has(well.wellName))) {
           throw new Error('This well needs review. Open the request before assigning.');
         }
         if (markedDown && !window.confirm(
@@ -3725,6 +3741,7 @@ function DispatchPageInner() {
           onAssignRequest={planChatRequest}
           getRequestAssignment={getRequestAssignment}
           onDirectAssignRequest={assignChatRequest}
+          renderRequestForm={renderChatRequestForm}
           requestError={chatRequestState?.companyId === chatRequestCompany ? chatRequestState.error : undefined}
           planningLoadBbls={dispatchPlanningLoadBbls}
           canManagePlanningSize={!!user && hasCapability(user, 'manageCompany', userCompany)}
@@ -3952,23 +3969,16 @@ function DispatchPageInner() {
                     </article>) : <p>No separate completed jobs recorded for this well.</p>}
                 </details>;
               })()}
+              {chatRequest && renderChatRequestForm(chatRequest)}
               {chatRequest && chatDetailsError && <p role="alert">{chatDetailsError}</p>}
               <div className="dispatch-board-drawer-actions">
                 {project && canCreateDispatch && <button type="button" onClick={() => { openProjectEditor(project); setBoardMode('builder'); setBoardFocus(null); }}>Edit job</button>}
                 {chatRequest && well && canCreateDispatch && user?.role !== 'demo_viewer' && chatRequest.chatRequesterId &&
-                  (chatRequest.chatRequestedType === 'Production Water' || chatRequest.chatRequestedType == null) && chatRequest.chatRequestedLoads &&
+                  chatRequest.chatRequestedType === 'Production Water' && chatRequest.chatRequestedLoads &&
                   <button type="button" onClick={() => {
                     setChatDetailsError('');
-                    const review = chatRequest.chatRequestedType == null
-                      ? planChatRequest(chatRequest, undefined, true) : planChatRequest(chatRequest);
-                    void review.catch(error => setChatDetailsError(error instanceof Error ? error.message : 'Could not open assignment'));
-                  }}>{chatRequest.chatRequestedType == null ? 'Confirm Production Water' : 'Plan assignment'}</button>}
-                {chatRequest && well && canCreateDispatch && user?.role !== 'demo_viewer' &&
-                  chatRequest.chatRequestedServiceType === 'Hot Oiler' && chatRequest.chatRequestedBbls != null &&
-                  <button type="button" disabled={assigning} onClick={() => {
-                    setChatDetailsError('');
-                    void assignHotOilerRequest(chatRequest).catch(error => setChatDetailsError(error instanceof Error ? error.message : 'Assignment could not be confirmed'));
-                  }}>{assigning ? 'Sending…' : 'Dispatch Hot Oiler'}</button>}
+                    void planChatRequest(chatRequest).catch(error => setChatDetailsError(error instanceof Error ? error.message : 'Could not open assignment'));
+                  }}>Plan assignment</button>}
                 {!chatRequest && well && assignments.length === 0 && canCreateDispatch && <button type="button" onClick={() => { openAssignModal(well); handleBuilderTabChange('pw'); setWorkspaceTab('build'); setBoardMode('builder'); setBoardFocus(null); }}>Plan assignment</button>}
                 {!project && !well && assignments[0]?.jobType === 'service' && canCreateDispatch && <button type="button" onClick={() => { openEditSwModal(assignments[0]); setBoardFocus(null); }}>Edit service work</button>}
                 <button type="button" onClick={() => setBoardFocus(null)}>Back to board</button>

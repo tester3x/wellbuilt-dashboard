@@ -12,6 +12,7 @@ interface Props {
   onAssignRequest?: (job: BoardJob, loads?: number) => Promise<void>;
   getRequestAssignment?: (job: BoardJob) => { driverName: string; maxLoads: number; reviewReason?: string } | null;
   onDirectAssignRequest?: (job: BoardJob, loads: number) => Promise<void>;
+  renderRequestForm?: (job: BoardJob) => ReactNode;
   requestError?: string;
   requestModeControl?: ReactNode;
   loading: boolean;
@@ -79,7 +80,7 @@ function DispatchIcon({ name }: { name: DispatchIconName }) {
   return <svg className={`dispatch-icon dispatch-icon-${name}`} viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" focusable="false" aria-hidden="true">{paths[name]}</svg>;
 }
 
-export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], onSetWellPaused, active, loading, canAssign, canAddCrew, canManageCrew, canCancel, onCancel, onCancelActive, onAssign, onAssignActive, onCrewToggle, onOpen, onEdit, onCreate, onCompleted, planningLoadBbls, canManagePlanningSize, onSavePlanningSize, onRefreshRequests, requestError, onAssignRequest, getRequestAssignment, onDirectAssignRequest, onChangeLoads, requestModeControl }: Props) {
+export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], onSetWellPaused, active, loading, canAssign, canAddCrew, canManageCrew, canCancel, onCancel, onCancelActive, onAssign, onAssignActive, onCrewToggle, onOpen, onEdit, onCreate, onCompleted, planningLoadBbls, canManagePlanningSize, onSavePlanningSize, onRefreshRequests, requestError, onAssignRequest, getRequestAssignment, onDirectAssignRequest, renderRequestForm, onChangeLoads, requestModeControl }: Props) {
   const [workFilter, setWorkFilter] = useState<'full' | 'partials' | 'all'>('full');
   const [sizeDraft, setSizeDraft] = useState(planningLoadBbls);
   const [sizeSaving, setSizeSaving] = useState(false);
@@ -163,6 +164,12 @@ export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], on
       disabled={!!pauseBusy} onClick={() => void changeWellPause(job.id.slice(5), true)}>Pause</button>;
   }
   function renderChatActions(job: BoardJob) {
+    const form = renderRequestForm?.(job);
+    if (form) return <div className="card-actions dispatch-request-actions">
+      <button type="button" onClick={() => onOpen(job.id)}><DispatchIcon name="details" /> Details</button>
+      {form}
+      {renderAvailableCancel(job)}
+    </div>;
     const draft = requestLoadDrafts[job.id] ?? String(job.chatRequestedLoads ?? '');
     const count = Number(draft);
     const validCount = Number.isInteger(count) && count >= 1 && count <= 20;

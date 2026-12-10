@@ -156,6 +156,14 @@ const request=async (m,well,extra={})=>{const id=key(m);await db.doc('chat_dispa
   assert.equal(hotJob.serviceType,'Hot Oiler');
   assert.equal(hotJob.status,'pending');
   assert.equal((await db.doc('chat_dispatch_requests/'+hot).get()).get('assignmentMode'),'manual');
+  await db.doc('dispatches/'+hot).update({status:'completed'});
+  const chooseService=await request('choose-service-type','Example 3',{requestedType:null});
+  await processChatAutoAssignment(chooseService);
+  assert.equal((await db.doc('dispatches/'+chooseService).get()).exists,false);
+  assert.equal((await approve(chooseService,{wellName:'Example 3',jobType:'service',jobTypeId:'service-work',serviceType:'Maintenance'})).result,'created');
+  const chosenJob=(await db.doc('dispatches/'+chooseService).get()).data();
+  assert.equal(chosenJob.serviceType,'Maintenance');
+  assert.equal(chosenJob.bbls,undefined);
   console.log('PASS requests missing a type and 60 BBL Hot Oiler stay in Review under Auto; staff assignment preserves 60 BBL and retries do not duplicate.');
   console.log('PASS partial capacity held in Auto and assigned exactly once by dispatch without setting volume or a reason.');
   console.log('PASS tenant-scoped pause and resume persisted without touching well or dispatch records.');

@@ -38,12 +38,15 @@ export function chatRequestMatchesJob(input: ChatJobIdentity): boolean {
   if (!row || row.requestAction !== undefined || row.companyId !== input.companyId || typeof input.driverId !== 'string' ||
       !input.driverId.trim() || row.requestedByDriverId !== input.driverId ||
       !['needs_resolution', 'assigned'].includes(String(row.status))) return false;
-  const production = input.jobTypeId === 'pw' && (row.requestedType === 'Production Water' ||
+  const production = input.jobTypeId === 'pw' && input.serviceType == null && (row.requestedType === 'Production Water' ||
     (input.staffReviewed === true && row.requestedType == null));
-  const hotOiler = input.staffReviewed === true && input.jobTypeId === 'service-work' && input.serviceType === 'Hot Oiler' &&
-    row.requestedType === 'Service Work' && row.requestedServiceType === 'Hot Oiler' &&
-    typeof row.requestedBbls === 'number' && row.requestedBbls > 0 && row.requestedBbls <= 1000 && row.requestedBbls === input.bbls;
-  if (!production && !hotOiler) return false;
+  const service = input.staffReviewed === true && input.jobTypeId === 'service-work' && !!normalize(input.serviceType) &&
+    (row.requestedType == null || row.requestedType === 'Service Work') &&
+    (row.requestedServiceType == null
+      ? row.requestedBbls == null && input.bbls == null
+      : row.requestedServiceType === 'Hot Oiler' && input.serviceType === 'Hot Oiler' &&
+        typeof row.requestedBbls === 'number' && row.requestedBbls > 0 && row.requestedBbls <= 1000 && row.requestedBbls === input.bbls);
+  if (!production && !service) return false;
   const well = normalize(row.requestedWell);
   return !!well && [normalize(input.wellName), normalize(input.ndicWellName)].includes(well);
 }
@@ -55,7 +58,7 @@ export function chatBirthMatches(input: ChatJobIdentity & {
   if (!input.request || !chatRequestMatchesJob(input)) return false;
   const count = exactChatLoadCount(input.request);
   const loadCount = input.loadCount ?? 1;
-  if (input.request.requestedType === 'Service Work') return count === 1 && loadCount === 1;
+  if (input.jobTypeId === 'service-work') return count === 1 && loadCount === 1;
   const allowedCount = input.staffQuantityOverride
     ? typeof loadCount === 'number' && Number.isInteger(loadCount) && loadCount >= 1 && loadCount <= 20
     : count === loadCount;
