@@ -7,6 +7,7 @@ import { fillEmptyDraftField, parseJobRequest } from '@/lib/dispatchJobRequestPa
 import { actualCompletedInvoiceBarrels, dispatchMatchesBoardFocus, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, resolveBoardChatWell, type BoardCrewMember, type BoardJob } from '@/lib/dispatchMakeover';
 import { availableWellFacts, chatWellReadingIssue } from '@/lib/dispatchAvailableWell';
 import { DispatchChatRequestForm } from '@/components/DispatchChatRequestForm';
+import { AvailableDropoffEditor } from '@/components/AvailableDropoffEditor';
 
 import { useEffect, useState, useMemo, useCallback, useRef, Suspense, type ReactNode } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
@@ -701,6 +702,7 @@ function DispatchPageInner() {
   const [boardFocus, setBoardFocus] = useState<string | null>(null);
   const [chatDetailsError, setChatDetailsError] = useState('');
   const [chatJobTypes, setChatJobTypes] = useState<Record<string, string>>({});
+  const [availableDropoffs, setAvailableDropoffs] = useState<Record<string, NdicWell | null>>({});
   const [boardCompleted, setBoardCompleted] = useState(false);
   const [expandedBuilder,setExpandedBuilder]=useState(false);
   const [showBoardExceptions,setShowBoardExceptions]=useState(false);
@@ -2013,6 +2015,37 @@ function DispatchPageInner() {
     };
   }
 
+  function availableDropoffKey(jobId: string) {
+    return JSON.stringify([viewedCompanyId, jobId]);
+  }
+
+  function availableDropoff(jobId: string) {
+    return availableDropoffs[availableDropoffKey(jobId)];
+  }
+
+  function clearAvailableDropoff(jobId: string) {
+    const key = availableDropoffKey(jobId);
+    setAvailableDropoffs(previous => {
+      if (!(key in previous)) return previous;
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+  }
+
+  function renderAvailableDropoff(job: BoardJob) {
+    if (!canCreateDispatch || user?.role === 'demo_viewer' ||
+      (!job.id.startsWith('well:') && !(job.id.startsWith('chat:') && job.chatWellKey))) return null;
+    const key = availableDropoffKey(job.id);
+    const choice = availableDropoffs[key];
+    const selectedType = chatJobTypes[job.id];
+    const useServiceDestinations = job.kind === 'service' || (!!selectedType && selectedType !== 'pw');
+    return <AvailableDropoffEditor key={key} value={choice === undefined ? job.dropoff : choice?.well_name}
+      findOptions={query => useServiceDestinations ? locationResults(query)
+        : searchDisposals(query, allDisposals).map(row => ({ ...row, kind: 'SWD' }))}
+      onChange={location => setAvailableDropoffs(previous => ({ ...previous, [key]: location }))} />;
+  }
+
   async function assignChatRequest(request: BoardJob, loads: number, confirmProduction = false) {
     ensureCanCreateDispatch();
     const target = chatAssignmentTarget(request, confirmProduction);
@@ -2021,6 +2054,7 @@ function DispatchPageInner() {
       well: target.well, driverKey: target.driver.key, loads,
       chat: { companyId: chatRequestCompany, request },
       reviewed: confirmProduction,
+      dropoff: availableDropoff(request.id),
     });
   }
 
@@ -2050,6 +2084,7 @@ function DispatchPageInner() {
         jobTypeId: canonicalJobTypeIdForServiceType(serviceType, customJobTypesList),
         packageId: jobTypeToPackageId[serviceType] || 'water-hauling',
         ...(barrels != null ? { bbls: barrels } : {}),
+        ...dispatchDropoffFields(availableDropoff(request.id)),
         status: 'pending', priority: 5, assignedAt: Timestamp.now(),
         assignedBy: user?.email || 'dashboard',
       };
@@ -2059,6 +2094,7 @@ function DispatchPageInner() {
       setDispatches(previous => previous.some(row => row.id === created.dispatchId)
         ? previous : [{ ...job, id: created.dispatchId }, ...previous]);
       finalizeAction(dispatchId);
+      clearAvailableDropoff(request.id);
       setChatRequestRefresh(value => value + 1);
       setBoardFocus(null);
       setMessage(`Dispatched ${serviceType} at ${well.ndicName || well.wellName} to ${operationalDriverName(driver)}.`);
@@ -2075,7 +2111,14 @@ function DispatchPageInner() {
       !['pw', 'fresh-water', 'fresh-water-tank-refill', 'flowback-water'].includes(canonicalJobTypeIdForServiceType(type)));
     return <DispatchChatRequestForm key={request.id} request={request} serviceTypes={serviceTypes}
       selection={chatJobTypes[request.id] || ''}
-      onSelectionChange={selection => setChatJobTypes(previous => ({ ...previous, [request.id]: selection }))}
+      onSelectionChange={selection => {
+        setChatJobTypes(previous => ({ ...previous, [request.id]: selection }));
+        if (selection === 'pw') {
+          const key = availableDropoffKey(request.id);
+          setAvailableDropoffs(previous => previous[key] && previous[key]?.kind !== 'SWD'
+            ? { ...previous, [key]: null } : previous);
+        }
+      }}
       disabled={!canCreateDispatch || assigning || statusUnavailable || !!readErrors.wells || dataLoading}
       onProduction={() => assignChatRequest(request, count, true)}
       onService={serviceType => assignChatServiceRequest(request, serviceType)} />;
@@ -2088,6 +2131,11 @@ function DispatchPageInner() {
     if (!target) throw new Error('Request needs dispatcher review');
     const { well, driver, count } = target;
     openAssignModal(well);
+    const dropoff = availableDropoff(request.id);
+    if (dropoff) {
+      setAssignDisposal(dropoff.well_name);
+      setAssignDisposalWell(dropoff);
+    }
     setTicketSeriesOverride('');
     setInvoiceSeriesOverride('');
     setBuilderChatRequest({ companyId: chatRequestCompany, request });
@@ -2256,9 +2304,21 @@ function DispatchPageInner() {
     }
   }
 
+  function dispatchDropoffFields(row?: NdicWell | null, name = row?.well_name) {
+    if (!name) return {};
+    return {
+      disposal: name,
+      ...(row?.latitude != null ? { disposalLat: row.latitude } : {}),
+      ...(row?.longitude != null ? { disposalLng: row.longitude } : {}),
+      ...(row?.api_no ? { disposalApiNo: row.api_no } : {}),
+      ...(row?.legal_desc ? { disposalLegalDesc: row.legal_desc } : {}),
+      ...(row?.county ? { disposalCounty: row.county } : {}),
+    };
+  }
+
   async function submitPWDispatch(quick?: {
     well: WellResponse; driverKey: string; loads: number;
-    chat?: NonNullable<typeof builderChatRequest>; reviewed?: boolean;
+    chat?: NonNullable<typeof builderChatRequest>; reviewed?: boolean; dropoff?: NdicWell | null;
   }) {
     const target = quick?.well || assignTarget;
     const driverKey = quick?.driverKey || assignDriverHash;
@@ -2328,14 +2388,7 @@ function DispatchPageInner() {
         estimatedPullTime: liveWell?.nextPullTimeUTC || '',
         ...dispatchLevelSnapshot(liveWell, assignedAt.toMillis()),
         ...(loadCount > 1 ? { loadCount } : {}),
-        ...(!quick && assignDisposal ? {
-          disposal: assignDisposal,
-          ...(assignDisposalWell?.latitude ? { disposalLat: assignDisposalWell.latitude } : {}),
-          ...(assignDisposalWell?.longitude ? { disposalLng: assignDisposalWell.longitude } : {}),
-          ...(assignDisposalWell?.api_no ? { disposalApiNo: assignDisposalWell.api_no } : {}),
-          ...(assignDisposalWell?.legal_desc ? { disposalLegalDesc: assignDisposalWell.legal_desc } : {}),
-          ...(assignDisposalWell?.county ? { disposalCounty: assignDisposalWell.county } : {}),
-        } : {}),
+        ...(quick ? dispatchDropoffFields(quick.dropoff) : dispatchDropoffFields(assignDisposalWell, assignDisposal)),
       };
 
       const chatRequestId = fromChat?.request.id.slice(5);
@@ -2365,6 +2418,7 @@ function DispatchPageInner() {
       trackJobTypeUsage('Production Water', compId, 'water-hauling');
 
       setMessage(`Dispatched ${(fromChat && resolvedNdicName) || target.wellName} to ${driver.legalName || driver.displayName}`);
+      if (quick || fromChat) clearAvailableDropoff(fromChat?.request.id || `well:${target.wellName}`);
       if (fromChat) {
         setBuilderChatRequest(null);
         setChatRequestRefresh(value => value + 1);
@@ -3745,6 +3799,7 @@ function DispatchPageInner() {
           getRequestAssignment={getRequestAssignment}
           onDirectAssignRequest={assignChatRequest}
           renderRequestForm={renderChatRequestForm}
+          renderDropoffEditor={renderAvailableDropoff}
           requestError={chatRequestState?.companyId === chatRequestCompany ? chatRequestState.error : undefined}
           planningLoadBbls={dispatchPlanningLoadBbls}
           canManagePlanningSize={!!user && hasCapability(user, 'manageCompany', userCompany)}
@@ -3805,7 +3860,7 @@ function DispatchPageInner() {
             if (!driver || preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title))
               throw new Error('This driver is unavailable on the planned date. Review their schedule.');
             if (user?.role === 'demo_viewer' && loads !== 1) throw new Error('Demo dispatch supports one load at a time.');
-            await submitPWDispatch({ well, driverKey, loads });
+            await submitPWDispatch({ well, driverKey, loads, dropoff: availableDropoff(jobId) });
           }}
           onAssignActive={user?.role !== 'demo_viewer' ? async (jobId, driverKey, loads) => {
             if (user?.role === 'demo_viewer') throw new Error('Demo crew changes are unavailable.');
@@ -3972,6 +4027,7 @@ function DispatchPageInner() {
                     </article>) : <p>No separate completed jobs recorded for this well.</p>}
                 </details>;
               })()}
+              {job && renderAvailableDropoff(job)}
               {chatRequest && renderChatRequestForm(chatRequest)}
               {chatRequest && chatDetailsError && <p role="alert">{chatDetailsError}</p>}
               <div className="dispatch-board-drawer-actions">

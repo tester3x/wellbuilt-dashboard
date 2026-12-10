@@ -238,6 +238,14 @@ body {
 .dispatch-inline-request label {display:flex;align-items:center;flex-wrap:wrap;gap:.25rem;font-size:.75rem;color:#c1d7e0;}
 .dispatch-inline-request select {max-width:100%;min-height:2rem;border:1px solid #46606c;border-radius:.35rem;background:#101f29;color:#edf5f8;padding:.25rem;}
 .dispatch-inline-request [role="alert"] {flex-basis:100%;color:#f1d28a;text-align:right;}
+.available-dropoff {display:flex;align-items:flex-start;gap:.4rem;min-width:0;margin-top:.35rem;color:#b7cad4;font-size:.8rem;}
+.available-dropoff > span,.available-dropoff > strong {padding-block:.25rem;}
+.available-dropoff strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#edf5f8;}
+.available-dropoff button {flex:none;border:1px solid #46606c;border-radius:.35rem;padding:.25rem .45rem;color:#d9e6ee;background:#172b37;}
+.available-dropoff-search {flex:1;min-width:0;}
+.available-dropoff-input {width:100%;padding:.4rem;border:1px solid #46606c;border-radius:.35rem;background:#101f29;color:#edf5f8;}
+.available-dropoff-options {width:100%;border:1px solid #46606c;border-radius:.35rem;background:#152533;}
+.available-dropoff-options button {width:100%;}
 .dispatch-makeover-card .dispatch-cancel-available {color:#f5b8ae;}
 .dispatch-paused-wells {margin:0 0 .6rem;padding:.42rem .6rem;border:1px solid #57606a;border-radius:.4rem;color:#d9e6ee;font-size:.82rem;}
 .dispatch-paused-wells summary {cursor:pointer;font-weight:650;}

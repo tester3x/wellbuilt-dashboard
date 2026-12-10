@@ -13,6 +13,7 @@ interface Props {
   getRequestAssignment?: (job: BoardJob) => { driverName: string; maxLoads: number; reviewReason?: string } | null;
   onDirectAssignRequest?: (job: BoardJob, loads: number) => Promise<void>;
   renderRequestForm?: (job: BoardJob) => ReactNode;
+  renderDropoffEditor?: (job: BoardJob) => ReactNode;
   requestError?: string;
   requestModeControl?: ReactNode;
   loading: boolean;
@@ -80,7 +81,7 @@ function DispatchIcon({ name }: { name: DispatchIconName }) {
   return <svg className={`dispatch-icon dispatch-icon-${name}`} viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" focusable="false" aria-hidden="true">{paths[name]}</svg>;
 }
 
-export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], onSetWellPaused, active, loading, canAssign, canAddCrew, canManageCrew, canCancel, onCancel, onCancelActive, onAssign, onAssignActive, onCrewToggle, onOpen, onEdit, onCreate, onCompleted, planningLoadBbls, canManagePlanningSize, onSavePlanningSize, onRefreshRequests, requestError, onAssignRequest, getRequestAssignment, onDirectAssignRequest, renderRequestForm, onChangeLoads, requestModeControl }: Props) {
+export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], onSetWellPaused, active, loading, canAssign, canAddCrew, canManageCrew, canCancel, onCancel, onCancelActive, onAssign, onAssignActive, onCrewToggle, onOpen, onEdit, onCreate, onCompleted, planningLoadBbls, canManagePlanningSize, onSavePlanningSize, onRefreshRequests, requestError, onAssignRequest, getRequestAssignment, onDirectAssignRequest, renderRequestForm, renderDropoffEditor, onChangeLoads, requestModeControl }: Props) {
   const [workFilter, setWorkFilter] = useState<'full' | 'partials' | 'all'>('full');
   const [sizeDraft, setSizeDraft] = useState(planningLoadBbls);
   const [sizeSaving, setSizeSaving] = useState(false);
@@ -383,6 +384,7 @@ export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], on
           </div> : <p>{job.subtitle || 'Ready for dispatch'}</p>}
           {dropTarget === job.id && dragged?.type === 'driver' && <small className="dispatch-drop-hint">Drop {dragged.driverKeys?.length || 1} driver{(dragged.driverKeys?.length || 1) === 1 ? '' : 's'} to assign</small>}
           {job.id.startsWith('chat:') && job.wellFacts && <p className="dispatch-available-requester">{job.subtitle}</p>}
+          {renderDropoffEditor?.(job)}
           {job.id.startsWith('chat:') && job.chatReviewReason && <p role="status">Automatic assignment held: {job.chatReviewReason.replace(/_/g,' ')}</p>}
           {job.id.startsWith('chat:') && !job.wellFacts && renderChatActions(job)}
           {!job.wellFacts && !job.id.startsWith('chat:') && <div className="card-actions"><button type="button" onClick={() => onOpen(job.id)}>Details</button>{canCancel && onCancel && job.id.startsWith('project:') && <button type="button" className="dispatch-cancel-saved" onClick={() => { setCancelJobId(job.id); setCancelReason(''); setCancelError(''); }}>Cancel saved job</button>}{job.assignable === false

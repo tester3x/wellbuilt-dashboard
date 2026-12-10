@@ -37,6 +37,10 @@ assert.match(detailDrawer, /planChatRequest\(chatRequest\)/,
   'planning from the detail drawer uses the same request-bound job form as the card');
 assert.match(dispatchPage, /renderRequestForm=\{renderChatRequestForm\}/);
 assert.match(detailDrawer, /renderChatRequestForm\(chatRequest\)/);
+assert.match(dispatchPage, /renderDropoffEditor=\{renderAvailableDropoff\}/);
+assert.match(detailDrawer, /renderAvailableDropoff\(job\)/);
+assert.match(boardAssignHandlers, /dropoff: availableDropoff\(jobId\)/);
+assert.match(dispatchPage, /dropoff: availableDropoff\(request.id\)/);
 assert.match(dispatchPage, /onProduction=\{\(\) => assignChatRequest\(request, count, true\)\}/);
 assert.match(dispatchPage, /showWellFacts = \(job\.chatRequestedType == null \|\| job\.chatRequestedType === 'Production Water'\)/);
 const hotOiler = dispatchPage.match(/async function assignChatServiceRequest[\s\S]*?function renderChatRequestForm/)?.[0] || '';
@@ -69,6 +73,7 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DispatchMakeoverBoard } from './src/components/DispatchMakeoverBoard';
 import { DispatchChatRequestForm } from './src/components/DispatchChatRequestForm';
+import { AvailableDropoffEditor } from './src/components/AvailableDropoffEditor';
 import { chatWellReadingIssue } from './src/lib/dispatchAvailableWell';
 function Fixture() {
   const [available, setAvailable] = useState([
@@ -100,10 +105,14 @@ function Fixture() {
   const [assignedRequests, setAssignedRequests] = useState([]);
   const [showInlineRequests, setShowInlineRequests] = useState(false);
   const [requestTypes, setRequestTypes] = useState({});
+  const [dropoff, setDropoff] = useState('');
   const [detailId, setDetailId] = useState(null);
   window.events ||= [];
   window.setCancelPermission = setAllowCancel;
   window.showInlineRequests = () => setShowInlineRequests(true);
+  const renderDropoffEditor = job => job.id === 'chat:choose' ? <AvailableDropoffEditor value={dropoff}
+    findOptions={query => 'example swd 1'.includes(query.toLowerCase()) ? [{ well_name:'Example SWD 1', kind:'SWD' }] : []}
+    onChange={row => setDropoff(row?.well_name || '')} /> : null;
   const renderRequestForm = job => ['chat:choose','chat:hot'].includes(job.id) ? <DispatchChatRequestForm request={job}
     serviceTypes={['Hot Oiler','Maintenance']} disabled={false} selection={requestTypes[job.id] || ''}
     onSelectionChange={type => setRequestTypes(previous => ({...previous,[job.id]:type}))}
@@ -135,6 +144,7 @@ function Fixture() {
     } : job.chatWellKey && !job.chatRequestedServiceType ? { driverName: 'Driver Two', maxLoads: job.chatWellDown ? 0 : 20 } : null}
     onAssignRequest={async (job, loads) => {window.events.push(['plan-chat',job.id,loads]);}}
     renderRequestForm={renderRequestForm}
+    renderDropoffEditor={renderDropoffEditor}
     onDirectAssignRequest={async (job, loads) => {
       window.events.push(['assign-chat',job.id,loads]);
       await new Promise(resolve => { window.finishRequest = resolve; });
@@ -150,6 +160,7 @@ function Fixture() {
     onCompleted={() => window.events.push(['completed'])}
     onCancel={async (id, reason) => {window.events.push(['cancel',id,reason]);if(window.rejectCancel) throw Error('project_changed');setAvailable(rows => rows.filter(row => row.id !== id));}} />
     {detailId && <section role="dialog" aria-label="Request details">
+      {renderDropoffEditor(available.find(job => job.id === detailId))}
       {renderRequestForm(available.find(job => job.id === detailId))}
       <button onClick={() => setDetailId(null)}>Close details</button>
     </section>}
@@ -434,6 +445,11 @@ try {
   }
   await page.setViewportSize({width:1280,height:800});
   const form = chooseType.getByRole('form', { name:'Driver request job form' });
+  await chooseType.getByRole('button', { name:'Set drop-off' }).click();
+  await chooseType.getByRole('combobox', { name:'Search drop-off' }).fill('Ex');
+  await chooseType.getByRole('option', { name:/Example SWD 1/ }).click();
+  assert(await chooseType.getByText('Example SWD 1', {exact:true}).isVisible());
+  assert.equal(await chooseType.getByRole('combobox', { name:'Search drop-off' }).count(), 0);
   assert(await form.getByRole('button', { name:'Dispatch' }).isDisabled());
   await form.getByRole('combobox', { name:'Job type' }).selectOption('pw');
   await form.getByRole('button', { name:'Dispatch' }).click();
@@ -441,10 +457,18 @@ try {
   await form.getByRole('combobox', { name:'Job type' }).selectOption('Maintenance');
   await chooseType.getByRole('button', { name:'Details' }).click();
   const details = page.getByRole('dialog', { name:'Request details' });
+  assert(await details.getByText('Example SWD 1', {exact:true}).isVisible());
+  await details.getByRole('button', { name:'Edit drop-off' }).click();
+  await details.getByRole('combobox', { name:'Search drop-off' }).fill('Other');
+  await details.getByRole('button', { name:'Cancel drop-off edit' }).click();
+  assert(await details.getByText('Example SWD 1', {exact:true}).isVisible());
   assert.equal(await details.getByRole('combobox', { name:'Job type' }).inputValue(), 'Maintenance');
   await details.getByRole('combobox', { name:'Job type' }).selectOption('Hot Oiler');
   await details.getByRole('button', { name:'Close details' }).click();
   assert.equal(await form.getByRole('combobox', { name:'Job type' }).inputValue(), 'Hot Oiler');
+  await chooseType.getByRole('button', { name:'Edit drop-off' }).click();
+  await chooseType.getByRole('button', { name:'Remove drop-off' }).click();
+  await chooseType.getByText('Not set', {exact:true}).waitFor();
   assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['open', 'chat:choose']]);
   await form.getByRole('combobox', { name:'Job type' }).selectOption('Maintenance');
   await form.getByRole('button', { name:'Dispatch' }).click();
