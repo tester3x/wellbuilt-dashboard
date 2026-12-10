@@ -1791,6 +1791,68 @@ function DispatchPageInner() {
   const queueRows = showingSearchHits ? searchHits : pwQueue;
   const searchActive = wellQueueSearchActive(search);
 
+  const [pausedWellState, setPausedWellState] = useState<{ companyId: string; wells: Set<string> } | null>(null);
+  const [pausedWellRefresh, setPausedWellRefresh] = useState(0);
+  const pausedWellCompany = user && viewedCompanyId && (user.companyId === viewedCompanyId || isPlatformAdmin(user))
+    && hasCapability(user, 'viewDispatch', userCompany) ? viewedCompanyId : '';
+  useEffect(() => {
+    if (!pausedWellCompany || boardMode !== 'overview') return;
+    let live = true;
+    let inFlight = false;
+    const load = async () => {
+      if (inFlight || document.visibilityState === 'hidden') return;
+      inFlight = true;
+      try {
+        const { data } = await httpsCallable(getFirebaseFunctions(), 'staffAvailableWork')({
+          action: 'listPausedWells', companyId: pausedWellCompany,
+        });
+        const result = data as { companyId: string; wells: string[] };
+        if (live && result.companyId === pausedWellCompany && Array.isArray(result.wells)) {
+          setPausedWellState({ companyId: pausedWellCompany, wells: new Set(result.wells) });
+        }
+      } catch {
+        // Keep the last verified list for this company and retry on refresh.
+      } finally {
+        inFlight = false;
+      }
+    };
+    void load();
+    const timer = window.setInterval(load, 30_000);
+    window.addEventListener('focus', load);
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', load);
+      document.removeEventListener('visibilitychange', load);
+    };
+  }, [pausedWellCompany, pausedWellRefresh, boardMode, user]);
+  const pausedWellKeys = pausedWellState?.companyId === pausedWellCompany ? pausedWellState.wells : undefined;
+  const pausedWellJobs = useMemo(() => [...(pausedWellKeys || [])].map(wellName => {
+    const well = catalogRouteWells.find(row => row.wellName === wellName);
+    return { wellName, name: well?.ndicName || wellName, route: well?.route };
+  }).sort((a, b) => a.name.localeCompare(b.name)), [catalogRouteWells, pausedWellKeys]);
+
+  async function setSuggestionPaused(wellName: string, paused: boolean) {
+    ensureCanCreateDispatch();
+    if (!pausedWellCompany || (paused && !routeWells.some(well => well.wellName === wellName))) {
+      throw new Error('This well suggestion is no longer available.');
+    }
+    const { data } = await httpsCallable(getFirebaseFunctions(), 'staffAvailableWork')({
+      action: paused ? 'pauseWell' : 'resumeWell', companyId: pausedWellCompany, wellKey: wellName,
+    });
+    const result = data as { ok?: boolean; companyId?: string; paused?: boolean };
+    if (!result.ok || result.companyId !== pausedWellCompany || result.paused !== paused) {
+      throw new Error('The pause change was not confirmed.');
+    }
+    setPausedWellState(previous => {
+      const wells = new Set(previous?.companyId === pausedWellCompany ? previous.wells : []);
+      if (paused) wells.add(wellName);
+      else wells.delete(wellName);
+      return { companyId: pausedWellCompany, wells };
+    });
+    setPausedWellRefresh(value => value + 1);
+  }
   const [chatRequestRefresh, setChatRequestRefresh] = useState(0);
   const [chatRequestState, setChatRequestState] = useState<{ companyId: string; jobs: BoardJob[]; error?: string } | null>(null);
   // The server still requires trusted staff authority in the selected company.
@@ -1855,6 +1917,7 @@ function DispatchPageInner() {
         requiredBarrels: project.requiredBarrels, estimatedLoads: project.plannedLoads,
         requestedDrivers: project.requestedDrivers, priority: 0, assignable: false })),
     ...routeWells.filter(well => {
+      if (pausedWellKeys?.has(well.wellName)) return false;
       if (well.routeType === 'freshwater') return classifyWell(well, asOfMs).state === 'pull-now'
         && !pwAssignmentByWell.has(well.wellName)
         && !(well.ndicName && pwAssignmentByWell.has(well.ndicName))
@@ -1870,7 +1933,7 @@ function DispatchPageInner() {
       kind: well.routeType === 'freshwater' ? 'service' as const : 'production' as const, subtitle: `${well.route || 'No route'} · ${formatTTP(well, asOfMs)}`,
       wellFacts: well.routeType === 'freshwater' ? undefined : availableWellFacts(well, asOfMs, dispatchPlanningLoadBbls),
       priority: classifyWell(well, asOfMs, { loadBbls: dispatchPlanningLoadBbls }).sortOrder })),
-  ], [routeWells, asOfMs, dispatchPlanningLoadBbls, pwAssignmentByWell, pwCompletedByWell, projects, dispatches, chatRequestJobs]);
+  ], [routeWells, asOfMs, dispatchPlanningLoadBbls, pwAssignmentByWell, pwCompletedByWell, projects, dispatches, chatRequestJobs, pausedWellKeys]);
   const [verifiedHaulGroups, setVerifiedHaulGroups] = useState<Record<string, string>>({});
   const makeoverHaulLinks = JSON.stringify(dispatches.filter(job => job.id && job.invoiceDocId && job.companyId)
     .map(job => [job.id!, job.invoiceDocId!, job.companyId!, job.driverId || '']).sort((a, b) => a[0].localeCompare(b[0])));
@@ -3548,6 +3611,8 @@ function DispatchPageInner() {
               stageUpdatedAt: current?.stageUpdatedAt };
           })}
           available={makeoverAvailable} active={makeoverActive}
+          pausedWells={pausedWellJobs}
+          onSetWellPaused={canCreateDispatch && user?.role !== 'demo_viewer' && pausedWellCompany ? setSuggestionPaused : undefined}
           onChangeLoads={async input => {
             ensureCanCreateDispatch();
             if (!canCreateDispatch || user?.role === 'demo_viewer') throw new Error('Dispatch permission required');
@@ -3572,8 +3637,23 @@ function DispatchPageInner() {
           canManageCrew={canCreateDispatch && user?.role !== 'demo_viewer'}
           canCancel={canCreateDispatch && user?.role !== 'demo_viewer'}
           onCancel={async (jobId, reason) => {
-            if (!jobId.startsWith('project:')) throw new Error('Only saved unassigned jobs can be canceled.');
             ensureCanCreateDispatch();
+            if (jobId.startsWith('chat:')) {
+              const request = chatRequestJobs.find(row => row.id === jobId);
+              if (!request || !chatRequestCompany) throw new Error('This request is no longer available.');
+              const { data } = await httpsCallable(getFirebaseFunctions(), 'staffAvailableWork')({
+                action: 'cancelChatRequest', companyId: chatRequestCompany, requestId: jobId.slice(5),
+                ...(request.chatWellKey ? { wellKey: request.chatWellKey } : {}), reason,
+              });
+              const result = data as { ok?: boolean; companyId?: string; cancelledIds?: string[] };
+              if (!result.ok || result.companyId !== chatRequestCompany) throw new Error('Request cancellation was not confirmed.');
+              const cancelled = new Set((result.cancelledIds || []).map(id => 'chat:' + id));
+              setChatRequestState(previous => previous?.companyId === chatRequestCompany
+                ? { ...previous, jobs: previous.jobs.filter(row => !cancelled.has(row.id)) } : previous);
+              setChatRequestRefresh(value => value + 1);
+              return;
+            }
+            if (!jobId.startsWith('project:')) throw new Error('This job is no longer available.');
             const project = projects.find(row => row.id === jobId.slice(8));
             if (!project || project.companyId !== viewedCompanyId || project.status !== 'active'
               || dispatches.some(row => row.projectId === project.id)) {
@@ -3588,6 +3668,7 @@ function DispatchPageInner() {
             if (statusUnavailable || readErrors.wells || dataLoading) throw new Error('Current well status is unavailable. Wait for a fresh reading before assigning.');
             const well = routeWells.find(row => `well:${row.wellName}` === jobId);
             if (!well) throw new Error('This work is no longer available. Refresh the board.');
+            if (pausedWellKeys?.has(well.wellName)) throw new Error('Resume this well from Paused Available Work before assigning it.');
             const liveFacts = availableWellFacts(well, Date.now(), dispatchPlanningLoadBbls);
             if ((well.routeType === 'freshwater' && classifyWell(well, Date.now()).state !== 'pull-now')
               || (well.routeType !== 'freshwater' && (well.isDown || well.currentLevel === 'DOWN' || well.pipelineOperation?.mode === 'running'

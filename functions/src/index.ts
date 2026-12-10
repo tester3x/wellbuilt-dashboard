@@ -3658,6 +3658,7 @@ export {
   adminGetWellPerformance,
   dismissDispatch,
   staffWriteDispatch,
+  staffAvailableWork,
   staffCancelAvailableProject,
   staffIssueDispatchBatch,
   staffReviseProject,

@@ -220,10 +220,20 @@ body {
 .dispatch-available-compact[data-urgency="verify"] .dispatch-available-meta {color:#f1d28a;}
 .dispatch-available-compact .card-actions {grid-area:actions;justify-self:end;display:grid;grid-template-columns:5rem 7.75rem;gap:.25rem;}
 .dispatch-available-compact .card-actions button {display:flex;align-items:center;justify-content:center;gap:.25rem;min-width:0;width:100%;min-height:2rem;padding:.28rem .35rem;font-size:.77rem;white-space:nowrap;background:transparent;border:1px solid #46606c;border-radius:.35rem;color:#c1d7e0;}
-.dispatch-available-compact .card-actions button:last-child:not(:first-child) {background:#17382b;border-color:#426753;color:#d0eddb;}
+.dispatch-available-compact .card-actions button:nth-child(2) {background:#17382b;border-color:#426753;color:#d0eddb;}
 .dispatch-makeover-card.job-card .dispatch-available-requester {margin:.42rem 0 0;color:#b7cad4;font-size:.79rem;}
-@container (max-width:455px) {
-  .dispatch-available-compact {grid-template-columns:minmax(0,1fr) max-content;grid-template-areas:"identity identity" "reading summary" "forecast forecast" "meta meta" "actions actions";gap:.4rem .65rem;}
+.dispatch-available-compact .card-actions:has(.dispatch-cancel-available, .dispatch-pause-available) {grid-template-columns:4.3rem 7.75rem 3.8rem;}
+.dispatch-available-compact:has(.dispatch-cancel-available, .dispatch-pause-available) {grid-template-columns:minmax(0,1fr) minmax(0,16.35rem);}
+.dispatch-makeover-card .dispatch-cancel-available {color:#f5b8ae;}
+.dispatch-paused-wells {margin:0 0 .6rem;padding:.42rem .6rem;border:1px solid #57606a;border-radius:.4rem;color:#d9e6ee;font-size:.82rem;}
+.dispatch-paused-wells summary {cursor:pointer;font-weight:650;}
+.dispatch-paused-wells li {display:flex;align-items:center;justify-content:space-between;gap:.6rem;margin-top:.45rem;padding:.38rem 0;border-top:1px solid #354858;}
+.dispatch-paused-wells li > div {min-width:0;}
+.dispatch-paused-wells li strong {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.dispatch-paused-wells li small {display:block;color:#abc0cc;}
+
+@container (max-width:485px) {
+  .dispatch-available-compact,.dispatch-available-compact:has(.dispatch-cancel-available, .dispatch-pause-available) {grid-template-columns:minmax(0,1fr) max-content;grid-template-areas:"identity identity" "reading summary" "forecast forecast" "meta meta" "actions actions";gap:.4rem .65rem;}
   .dispatch-well-icon {display:none;}
   .dispatch-available-forecast {display:flex;flex-wrap:wrap;justify-content:end;gap:.18rem .65rem;}
 }

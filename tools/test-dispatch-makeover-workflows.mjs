@@ -62,13 +62,20 @@ function Fixture() {
       trend:'Inflow projection unavailable',availableLoads:0,pullableBarrels:100,planningLoadBbls:140,tankCount:1,route:'North'}},
   ]);
   const [allowCancel, setAllowCancel] = useState(true);
+  const [pausedWells, setPausedWells] = useState([]);
   window.events ||= [];
   window.setCancelPermission = setAllowCancel;
   return <DispatchMakeoverBoard drivers={[{key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0},
     {key:'d2',name:'Michael ZFold7 Burger',eligible:true,onShift:false,activeJobs:0,queuedJobs:0},
     {key:'d3',name:'Driver Day Off',eligible:false,onShift:false,activeJobs:0,queuedJobs:0}]}
     planningLoadBbls={140} canManagePlanningSize={true} onSavePlanningSize={async size => window.events.push(['size',size])}
-    available={available} active={[{id:'dispatch:dec7',title:'Gabriel 7',kind:'production',status:'in progress',
+    available={available.filter(job => !pausedWells.some(well => job.id === 'well:' + well.wellName))}
+    pausedWells={pausedWells}
+    onSetWellPaused={async (wellName, paused) => {
+      window.events.push(['pause',wellName,paused]);
+      setPausedWells(current => paused ? [...current,{wellName,name:wellName}] : current.filter(well => well.wellName !== wellName));
+    }}
+    active={[{id:'dispatch:dec7',title:'Gabriel 7',kind:'production',status:'in progress',
       pickup:'Gabriel 7',dropoff:'Hydro Clear',stageCode:'en_route_dropoff',destination:'Hydro Clear',
       loadsCompleted:1,loads:4,loadsAssigned:5,assignable:true,crewMembers:[{dispatchId:'dec7',name:'Driver One',removable:true,removalRevision:0}]},
       {id:'dispatch:pickup',title:'Pickup test',kind:'service',status:'in progress',stageCode:'en_route_pickup',
@@ -304,5 +311,19 @@ try {
   assert(await page.getByRole('dialog',{name:'Cancel Gabriel 7?'}).isVisible());
   await page.getByRole('button',{name:'Confirm cancellation'}).click();
   assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['active-cancel','dispatch:dec7']);
+  await driverRequest.getByRole('button',{name:'Cancel Gabriel 6 Federal 1H'}).click();
+  const cancelRequest = page.getByRole('dialog',{name:'Cancel Gabriel 6 Federal 1H?'});
+  assert(await cancelRequest.getByText(/original messages remain in chat/).isVisible());
+  await cancelRequest.getByRole('textbox',{name:'Reason (optional)'}).fill('Already pulled');
+  await cancelRequest.getByRole('button',{name:'Confirm cancellation'}).click();
+  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['cancel','chat:gabriel6','Already pulled']);
+  assert.equal(await driverRequest.count(),0);
+  await availableWell.getByRole('button',{name:'Pause Gabriel 4'}).click();
+  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['pause','Gabriel 4',true]);
+  assert.equal(await availableWell.count(),0);
+  await page.getByText('Paused Available Work (1)', {exact:true}).click();
+  await page.getByRole('button', {name:'Resume Gabriel 4'}).click();
+  assert.deepEqual((await page.evaluate(() => window.events)).at(-1), ['pause','Gabriel 4',false]);
+  assert(await availableWell.isVisible());
   console.log('PASS Live Dispatch board actions, confirmation, optional reason, server refusal and retained ready well.');
 } finally { await browser.close(); server.close(); }
