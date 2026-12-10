@@ -1972,19 +1972,59 @@ function DispatchPageInner() {
 
   // ─── Assign PW Job ─────────────────────────────────────────────────────────
 
-  async function planChatRequest(request: BoardJob) {
-    ensureCanCreateDispatch();
-    if (!chatRequestCompany || user?.role === 'demo_viewer' || statusUnavailable || readErrors.wells || dataLoading) throw new Error('Current dispatch data unavailable');
+  function chatAssignmentTarget(request: BoardJob) {
     const well = resolveBoardChatWell(request.chatRequestedWell || '', catalogRouteWells);
     const matchingDrivers = drivers.filter(d => assignmentIdentityForDriver(d).driverId === request.chatRequesterId);
     const count = request.chatRequestedLoads;
-    if (request.chatRequestedType !== 'Production Water' || typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 20 || !well || matchingDrivers.length !== 1) throw new Error('Request needs dispatcher review');
+    if (!request.chatRequesterId || request.chatRequestedType !== 'Production Water' ||
+      typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 20 || !well || matchingDrivers.length !== 1) return null;
+    return { well, driver: matchingDrivers[0], count };
+  }
+
+  function chatWellAvailability(well: WellResponse) {
+    const markedDown = well.isDown || well.currentLevel === 'DOWN';
+    const facts = availableWellFacts(well, Date.now(), dispatchPlanningLoadBbls);
+    const blocked = well.routeType === 'freshwater' || well.pipelineOperation?.mode === 'running' ||
+      suppressCompletedReentry(well) || pwAssignmentByWell.has(well.wellName) ||
+      !!(well.ndicName && pwAssignmentByWell.has(well.ndicName));
+    return { markedDown, blocked, maxLoads: facts.measurementStale ? 0 : Math.min(20, facts.availableLoads ?? 0) };
+  }
+
+  function getRequestAssignment(request: BoardJob) {
+    const target = chatAssignmentTarget(request);
+    if (!target || !chatRequestCompany || user?.role === 'demo_viewer' ||
+      statusUnavailable || readErrors.wells || dataLoading) return null;
+    const { well, driver } = target;
+    const { markedDown, blocked, maxLoads } = chatWellAvailability(well);
+    return {
+      driverName: operationalDriverName(driver),
+      maxLoads: markedDown || blocked || pausedWellKeys?.has(well.wellName) ||
+        preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title) ? 0 : maxLoads,
+    };
+  }
+
+  async function assignChatRequest(request: BoardJob, loads: number) {
+    ensureCanCreateDispatch();
+    const target = chatAssignmentTarget(request);
+    if (!target || !chatRequestCompany) throw new Error('This request needs review.');
+    await submitPWDispatch({
+      well: target.well, driverKey: target.driver.key, loads,
+      chat: { companyId: chatRequestCompany, request },
+    });
+  }
+
+  async function planChatRequest(request: BoardJob, requestedCount?: number) {
+    ensureCanCreateDispatch();
+    if (!chatRequestCompany || user?.role === 'demo_viewer' || statusUnavailable || readErrors.wells || dataLoading) throw new Error('Current dispatch data unavailable');
+    const target = chatAssignmentTarget(request);
+    if (!target) throw new Error('Request needs dispatcher review');
+    const { well, driver, count } = target;
     openAssignModal(well);
     setTicketSeriesOverride('');
     setInvoiceSeriesOverride('');
     setBuilderChatRequest({ companyId: chatRequestCompany, request });
-    setAssignDriverHash(matchingDrivers[0].key);
-    setAssignLoadCount(count);
+    setAssignDriverHash(driver.key);
+    setAssignLoadCount(requestedCount ?? count);
     setBoardMode('builder');
     setBoardFocus(null);
   }
@@ -2148,12 +2188,15 @@ function DispatchPageInner() {
     }
   }
 
-  async function submitPWDispatch(quick?: { well: WellResponse; driverKey: string; loads: number }) {
+  async function submitPWDispatch(quick?: {
+    well: WellResponse; driverKey: string; loads: number;
+    chat?: NonNullable<typeof builderChatRequest>;
+  }) {
     const target = quick?.well || assignTarget;
     const driverKey = quick?.driverKey || assignDriverHash;
-    const loadCount = quick?.loads || assignLoadCount;
+    const loadCount = quick?.loads ?? assignLoadCount;
     if (!target || !driverKey) return;
-    const fromChat = quick ? null : builderChatRequest;
+    const fromChat = quick ? quick.chat : builderChatRequest;
     if (quick && (pwAssignmentByWell.has(target.wellName) || (target.ndicName && pwAssignmentByWell.has(target.ndicName))))
       throw new Error('This well is already assigned. Refresh the board before assigning again.');
     setAssigning(true);
@@ -2173,12 +2216,12 @@ function DispatchPageInner() {
         if (!Number.isInteger(loadCount) || loadCount < 1 || loadCount > 20) {
           throw new Error('Enter a load count from 1 to 20.');
         }
-        const markedDown = well.isDown || well.currentLevel === 'DOWN';
-        const facts = availableWellFacts(well, Date.now(), dispatchPlanningLoadBbls);
-        if (well.routeType === 'freshwater' || well.pipelineOperation?.mode === 'running' || suppressCompletedReentry(well)
-          || pwAssignmentByWell.has(well.wellName) || (well.ndicName && pwAssignmentByWell.has(well.ndicName))
-          || (!markedDown && (facts.measurementStale || (facts.availableLoads ?? 0) < loadCount))) {
+        const { markedDown, blocked, maxLoads } = chatWellAvailability(well);
+        if (blocked || (!markedDown && maxLoads < loadCount)) {
           throw new Error('Current well availability does not support this request');
+        }
+        if (quick && (markedDown || pausedWellKeys?.has(well.wellName))) {
+          throw new Error('This well needs review. Open the request before assigning.');
         }
         if (markedDown && !window.confirm(
           `${well.ndicName || well.wellName} is marked DOWN. Send this Production Water job to ${request.chatRequesterName || 'the requesting driver'} for ${loadCount} load${loadCount === 1 ? '' : 's'}? The well will stay marked DOWN.`
@@ -2188,7 +2231,6 @@ function DispatchPageInner() {
       const assignedAt = Timestamp.now();
       const liveWell = wells.find(w => w.wellName === target.wellName);
       const priority = getPriority(liveWell || target);
-      const firestore = getFirestoreDb();
 
       // Extract first name from legalName for privacy-safe display
       const driverFirstName = driver.legalName ? driver.legalName.split(' ')[0] : driver.displayName;
@@ -3621,6 +3663,8 @@ function DispatchPageInner() {
           requestModeControl={chatRequestCompany && user ? <ChatAssignmentModeControl key={user.uid + ':' + chatRequestCompany} companyId={chatRequestCompany} canManage={hasCapability(user, 'manageCompany', userCompany)} /> : undefined}
           onRefreshRequests={chatRequestCompany ? () => setChatRequestRefresh(value => value + 1) : undefined}
           onAssignRequest={planChatRequest}
+          getRequestAssignment={getRequestAssignment}
+          onDirectAssignRequest={assignChatRequest}
           requestError={chatRequestState?.companyId === chatRequestCompany ? chatRequestState.error : undefined}
           planningLoadBbls={dispatchPlanningLoadBbls}
           canManagePlanningSize={!!user && hasCapability(user, 'manageCompany', userCompany)}

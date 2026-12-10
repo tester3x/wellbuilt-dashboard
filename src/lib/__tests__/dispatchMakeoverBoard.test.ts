@@ -70,6 +70,6 @@ test('repeated chat requests display one full card and preserve the selected qua
   assert.match(html, /data-kind="status"><strong>Marked down/);
   assert.doesNotMatch(html, /Inflow projection unavailable|Current estimate unavailable|Ready time unknown/);
   assert.match(html, /Tanks: 2/);
-  assert.equal((html.match(/ Plan assignment<\/button>/g) || []).length, 3);
-  assert.match(html, /<button type="button" disabled=""><svg[^>]*>[\s\S]*?<\/svg> Plan assignment<\/button>/);
+  assert.equal((html.match(/<span>Review<\/span><\/button>/g) || []).length, 3);
+  assert.doesNotMatch(html, /Assign to /);
 });

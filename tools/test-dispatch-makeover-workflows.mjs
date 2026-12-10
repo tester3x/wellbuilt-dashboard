@@ -29,6 +29,8 @@ assert.match(dispatchPage, /chatRequestCompany = user && viewedCompanyId && \(us
   'an Owner using a selected company can reach the server-authorized request list');
 const chatAssign = dispatchPage.match(/async function planChatRequest[\s\S]*?function openAssignModal/)?.[0] || '';
 assert.match(dispatchPage, /onAssignRequest=\{planChatRequest\}/);
+assert.match(dispatchPage, /getRequestAssignment=\{getRequestAssignment\}[\s\S]*onDirectAssignRequest=\{assignChatRequest\}/);
+assert.match(dispatchPage, /async function assignChatRequest[\s\S]*?await submitPWDispatch\(\{[\s\S]*?chat: \{ companyId: chatRequestCompany, request \}/);
 assert.match(detailDrawer, /chatRequest\?\.chatWellKey[\s\S]*catalogRouteWells\.find[\s\S]*availableWellFacts\(well/);
 assert.match(detailDrawer, /Last measured after pull[\s\S]*Pullable volume[\s\S]*BBL at last reading/);
 assert.match(detailDrawer, /planChatRequest\(chatRequest\)/,
@@ -40,6 +42,8 @@ assert.doesNotMatch(chatAssign, /staffCreateDispatch|submitPWDispatch|window\.co
 const pwSubmit = dispatchPage.match(/async function submitPWDispatch[\s\S]*?if \(quick\) throw err/)?.[0] || '';
 assert.match(pwSubmit, /markedDown && !window\.confirm\([\s\S]*?\)\) return;[\s\S]*?fromChat\?\.request\.id\.slice\(5\)[\s\S]*?staffCreateDispatch\(/,
   'the standard form submission confirms a down well and dispatches with the original request ID');
+assert.match(pwSubmit, /quick && \(markedDown \|\| pausedWellKeys\?\.has\(well\.wellName\)\)[\s\S]*?throw new Error/,
+  'a direct assignment must recheck that the well needs no exception review');
 
 const output = await build({ stdin: { contents: `
 import React, { useState } from 'react';
@@ -51,6 +55,8 @@ function Fixture() {
       wellFacts:{route:'North',tankCount:1,measuredLevel:"11'",measuredAge:'10h ago',readyThreshold:"10'",
         estimatedLevel:null,estimatedAtMs:null,availableLoads:1,pullableBarrels:160,trend:'Inflow projection unavailable'}},
 
+    {id:'chat:ready',title:'Ready request',kind:'production',chatWellKey:'Ready',chatRequesterId:'d2',chatRequesterName:'Driver Two',chatRequestedType:'Production Water',chatRequestedLoads:1,assignable:false},
+    {id:'chat:unknown',title:'Unresolved request',kind:'production',chatRequestedLoads:1,assignable:false},
     {id:'project:p1',title:'Saved project',kind:'project',subtitle:'Two drivers requested',assignable:false},
     {id:'well:Gabriel 4',title:'Gabriel 4',kind:'production',subtitle:'Ready well',wellFacts:{
       measuredLevel:"10'",measuredAtMs:Date.now()-48*3600000,measuredAge:'2d ago',measurementStale:true,
@@ -63,6 +69,7 @@ function Fixture() {
   ]);
   const [allowCancel, setAllowCancel] = useState(true);
   const [pausedWells, setPausedWells] = useState([]);
+  const [assignedRequests, setAssignedRequests] = useState([]);
   window.events ||= [];
   window.setCancelPermission = setAllowCancel;
   return <DispatchMakeoverBoard drivers={[{key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0},
@@ -79,13 +86,21 @@ function Fixture() {
       pickup:'Gabriel 7',dropoff:'Hydro Clear',stageCode:'en_route_dropoff',destination:'Hydro Clear',
       loadsCompleted:1,loads:4,loadsAssigned:5,assignable:true,crewMembers:[{dispatchId:'dec7',name:'Driver One',removable:true,removalRevision:0}]},
       {id:'dispatch:pickup',title:'Pickup test',kind:'service',status:'in progress',stageCode:'en_route_pickup',
-      pickup:'Pad 2',dropoff:'SWD 2',loadsCompleted:0,loads:1,loadsAssigned:1}]} loading={false} canAssign={true} canAddCrew={true} canManageCrew={true} canCancel={allowCancel}
+      pickup:'Pad 2',dropoff:'SWD 2',loadsCompleted:0,loads:1,loadsAssigned:1}, ...assignedRequests]} loading={false} canAssign={true} canAddCrew={true} canManageCrew={true} canCancel={allowCancel}
     onAssign={async (...args) => {
       window.assignAttempts = (window.assignAttempts || 0) + 1;
       if (window.failFirstAssign && window.assignAttempts === 1) throw Error('temporary connection failure');
       window.events.push(['assign',...args]);
     }}
-    onAssignRequest={async job => {window.events.push(['plan-chat',job.id]);}}
+    getRequestAssignment={job => job.chatWellKey ? { driverName: 'Driver Two', maxLoads: job.chatWellDown ? 0 : 2 } : null}
+    onAssignRequest={async (job, loads) => {window.events.push(['plan-chat',job.id,loads]);}}
+    onDirectAssignRequest={async (job, loads) => {
+      window.events.push(['assign-chat',job.id,loads]);
+      await new Promise(resolve => { window.finishRequest = resolve; });
+      if (window.rejectRequest) throw Error('Request needs a fresh well reading.');
+      setAvailable(rows => rows.filter(row => row.id !== job.id));
+      setAssignedRequests(rows => [...rows,{id:'dispatch:ready',title:job.title,kind:'production',driver:'Driver Two',stageCode:'pending',loadsAssigned:loads}]);
+    }}
     onOpen={id => window.events.push(['open',id])}
     onAssignActive={async (...args) => window.events.push(['active-assign',...args])}
     onCrewToggle={async member => window.events.push(['crew-toggle',member.dispatchId])}
@@ -119,8 +134,31 @@ try {
   assert.equal(await driverRequest.getByText(/estimate unavailable|time unknown|pull at/i).count(), 0);
 
   assert.match(await page.locator('.available .job-card').first().textContent(), /Gabriel 6 Federal 1H/);
-  await driverRequest.getByRole('button', { name: 'Plan assignment' }).click();
-  assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['plan-chat', 'chat:gabriel6']]);
+  await driverRequest.getByRole('button', { name: 'Review' }).click();
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['plan-chat', 'chat:gabriel6', 1]]);
+  const readyRequest = page.locator('.job-card').filter({ hasText:'Ready request' });
+  const readyLoads = readyRequest.getByRole('spinbutton', { name:'Loads' });
+  assert.equal(await readyLoads.inputValue(), '1');
+  await readyLoads.fill('3');
+  await readyRequest.getByRole('button', { name:'Review' }).click();
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['plan-chat', 'chat:ready', 3]]);
+  await page.locator('.job-card').filter({ hasText:'Unresolved request' }).getByRole('button', { name:'Review' }).click();
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['open', 'chat:unknown']]);
+  await readyLoads.fill('2');
+  await page.evaluate(() => { window.rejectRequest = true; });
+  await readyRequest.getByRole('button', { name:'Assign to Driver Two' }).dblclick();
+  assert(await readyRequest.getByRole('button', { name:'Assigning…' }).isDisabled());
+  assert.equal(await page.locator('.active-card').filter({ hasText:'Ready request' }).count(), 0);
+  await page.evaluate(() => window.finishRequest());
+  await page.getByRole('alert').filter({ hasText:'Request needs a fresh well reading.' }).waitFor();
+  assert(await readyRequest.isVisible());
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['assign-chat', 'chat:ready', 2]]);
+  await page.evaluate(() => { window.rejectRequest = false; });
+  await readyRequest.getByRole('button', { name:'Assign to Driver Two' }).click();
+  await page.evaluate(() => window.finishRequest());
+  await page.locator('.active-card').filter({ hasText:'Ready request' }).getByText('Assigned · waiting').waitFor();
+  assert.equal(await readyRequest.count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['assign-chat', 'chat:ready', 2]]);
   const driverPanel = await page.getByRole('region', { name: 'Drivers' }).boundingBox();
   const workPanel = await page.getByRole('region', { name: 'Available work' }).boundingBox();
   const activePanel = await page.getByRole('region', { name: 'Active jobs' }).boundingBox();
@@ -207,7 +245,7 @@ try {
         name.getBoundingClientRect().bottom <= status.getBoundingClientRect().top + 1;
     }));
     assert.equal(driverNamesFit, true, `Driver names need a single row above their status at ${width}px`);
-    const requestAction = await driverRequest.getByRole('button', { name: 'Plan assignment' }).boundingBox();
+    const requestAction = await driverRequest.getByRole('button', { name: 'Review' }).boundingBox();
     const regularAction = await availableWell.getByRole('button', { name: 'Assign', exact: true }).boundingBox();
     assert(requestAction && regularAction && Math.abs(requestAction.width - regularAction.width) < 2,
       `Available Work action widths should match at ${width}px`);

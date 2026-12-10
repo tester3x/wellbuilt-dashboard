@@ -9,7 +9,9 @@ interface Props {
   active: BoardJob[];
   onChangeLoads?: (input:{anchorId:string;operationId:string;action:'add'|'remove';count:1}) => Promise<void>;
   onRefreshRequests?: () => void;
-  onAssignRequest?: (job: BoardJob) => Promise<void>;
+  onAssignRequest?: (job: BoardJob, loads?: number) => Promise<void>;
+  getRequestAssignment?: (job: BoardJob) => { driverName: string; maxLoads: number } | null;
+  onDirectAssignRequest?: (job: BoardJob, loads: number) => Promise<void>;
   requestError?: string;
   requestModeControl?: ReactNode;
   loading: boolean;
@@ -77,7 +79,7 @@ function DispatchIcon({ name }: { name: DispatchIconName }) {
   return <svg className={`dispatch-icon dispatch-icon-${name}`} viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" focusable="false" aria-hidden="true">{paths[name]}</svg>;
 }
 
-export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], onSetWellPaused, active, loading, canAssign, canAddCrew, canManageCrew, canCancel, onCancel, onCancelActive, onAssign, onAssignActive, onCrewToggle, onOpen, onEdit, onCreate, onCompleted, planningLoadBbls, canManagePlanningSize, onSavePlanningSize, onRefreshRequests, requestError, onAssignRequest, onChangeLoads, requestModeControl }: Props) {
+export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], onSetWellPaused, active, loading, canAssign, canAddCrew, canManageCrew, canCancel, onCancel, onCancelActive, onAssign, onAssignActive, onCrewToggle, onOpen, onEdit, onCreate, onCompleted, planningLoadBbls, canManagePlanningSize, onSavePlanningSize, onRefreshRequests, requestError, onAssignRequest, getRequestAssignment, onDirectAssignRequest, onChangeLoads, requestModeControl }: Props) {
   const [workFilter, setWorkFilter] = useState<'full' | 'partials' | 'all'>('full');
   const [sizeDraft, setSizeDraft] = useState(planningLoadBbls);
   const [sizeSaving, setSizeSaving] = useState(false);
@@ -98,6 +100,8 @@ export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], on
   const validLoads = /^[1-9]$/.test(loadsInput);
   const [busy, setBusy] = useState(false);
   const [requestBusy, setRequestBusy] = useState<string | null>(null);
+  const requestFlight = useRef(false);
+  const [requestLoadDrafts, setRequestLoadDrafts] = useState<Record<string, string>>({});
   const [requestActionError, setRequestActionError] = useState('');
   const [error, setError] = useState('');
   const [crewBusy, setCrewBusy] = useState<string | null>(null);
@@ -139,7 +143,7 @@ export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], on
       : (a.priority ?? 99) - (b.priority ?? 99) || a.title.localeCompare(b.title)));
   function renderAvailableCancel(job: BoardJob) {
     if (!canCancel || !onCancel) return null;
-    return <button type="button" className="dispatch-cancel-available" aria-label={'Cancel ' + job.title} onClick={() => {
+    return <button type="button" className="dispatch-cancel-available" aria-label={'Cancel ' + job.title} disabled={requestBusy === job.id} onClick={() => {
       setCancelJobId(job.id);
       setCancelReason('');
       setCancelError('');
@@ -159,18 +163,41 @@ export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], on
       disabled={!!pauseBusy} onClick={() => void changeWellPause(job.id.slice(5), true)}>Pause</button>;
   }
   function renderChatActions(job: BoardJob) {
-    const canPlan = canAssign && onAssignRequest && !requestBusy && job.chatRequesterId
-      && job.chatWellKey && job.chatRequestedType === 'Production Water' && job.chatRequestedLoads;
-    return <div className="card-actions">
-      <button type="button" onClick={() => onOpen(job.id)}><DispatchIcon name="details" /> Details</button>
-      <button type="button" disabled={!canPlan} onClick={async () => {
-        if (!canPlan || !onAssignRequest) return;
+    const assignment = getRequestAssignment?.(job);
+    const maxLoads = assignment?.maxLoads ?? 0;
+    const showDirect = maxLoads > 0 && !!onDirectAssignRequest;
+    const draft = requestLoadDrafts[job.id] ?? String(job.chatRequestedLoads ?? '');
+    const count = Number(draft);
+    const validCount = Number.isInteger(count) && count >= 1 && count <= 20;
+    const direct = showDirect && validCount && count <= maxLoads;
+    return <div className="card-actions dispatch-request-actions">
+      {assignment && <button type="button" onClick={() => onOpen(job.id)}><DispatchIcon name="details" /> Details</button>}
+      {showDirect && <label>Loads <input type="number" min={1} max={20} value={draft} disabled={!canAssign || !!requestBusy}
+        onChange={event => setRequestLoadDrafts(previous => ({ ...previous, [job.id]: event.target.value }))} /></label>}
+      <button type="button" className="dispatch-request-submit" disabled={!!requestBusy || (direct && !canAssign)} onClick={async () => {
+        if (requestFlight.current) return;
+        if (!assignment || !onAssignRequest || !canAssign) {
+          onOpen(job.id);
+          return;
+        }
+        requestFlight.current = true;
         setRequestBusy(job.id);
         setRequestActionError('');
-        try { await onAssignRequest(job); }
-        catch (cause) { setRequestActionError(cause instanceof Error ? cause.message : 'Could not open assignment'); }
-        finally { setRequestBusy(null); }
-      }}><DispatchIcon name="assign" /> {requestBusy === job.id ? 'Opening…' : 'Plan assignment'}</button>
+        try {
+          if (direct && onDirectAssignRequest) {
+            await onDirectAssignRequest(job, count);
+            setRequestLoadDrafts(previous => {
+              const next = { ...previous };
+              delete next[job.id];
+              return next;
+            });
+          } else {
+            await onAssignRequest(job, validCount ? count : undefined);
+          }
+        }
+        catch (cause) { setRequestActionError(cause instanceof Error ? cause.message : 'Assignment could not be confirmed'); }
+        finally { requestFlight.current = false; setRequestBusy(null); }
+      }}><DispatchIcon name="assign" /> <span>{requestBusy === job.id ? (direct ? 'Assigning…' : 'Opening…') : direct ? `Assign to ${assignment?.driverName}` : 'Review'}</span></button>
       {renderAvailableCancel(job)}
     </div>;
   }
