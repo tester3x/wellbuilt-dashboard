@@ -43,7 +43,10 @@ export function availableWellFacts(well: WellResponse, asOfMs: number, planningL
   const bottom = typeof well.bottomLevel === 'number' && Number.isFinite(well.bottomLevel) ? well.bottomLevel : null;
   const upper = typeof well.tankHeight === 'number' && Number.isFinite(well.tankHeight) && well.tankHeight > 0
     ? well.tankHeight : 20;
-  const usableLevel = hasProjection ? classification.estFeet : ageHours != null && ageHours < 24 ? rawMeasured : null;
+  // Down wells have no inflow projection. Their volume is historical and
+  // should be displayed with the reading age, including old readings.
+  const usableLevel = hasProjection ? classification.estFeet
+    : ageHours != null && (classification.state === 'down' || ageHours < 24) ? rawMeasured : null;
   const pullableBarrels = usableLevel != null && bottom != null && bblPerFoot != null
     ? Math.max(0, (Math.min(usableLevel, upper) - bottom) * bblPerFoot) : null;
   const wholeLoads = pullableBarrels == null ? null : Math.floor((pullableBarrels + 1e-7) / planningLoadBbls);

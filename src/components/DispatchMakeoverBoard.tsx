@@ -280,7 +280,11 @@ export function DispatchMakeoverBoard({ drivers, available, active, loading, can
           {job.wellFacts ? <div className="dispatch-available-compact" data-urgency={job.chatWellDown ? 'verify' : job.wellFacts.measurementStale ? 'verify' : job.wellFacts.nearFull ? 'near-full' : job.wellFacts.availableLoads === 0 ? 'partial' : 'ready'}>
             <div className="dispatch-available-identity"><span className="dispatch-well-icon"><DispatchIcon name="pumpjack" /></span><div className="dispatch-available-name"><strong title={job.title}>{job.title}</strong><small><DispatchIcon name="pin" /> <span title={job.wellFacts.route}>{job.wellFacts.route}</span></small></div></div>
             <div className="dispatch-available-summary" data-kind={job.chatWellDown ? 'status' : 'estimate'}>
-              {job.chatWellDown ? <strong>Marked down</strong> : <>
+              {job.chatWellDown ? <>
+                <strong>Marked down</strong>
+                <span>{job.wellFacts.pullableBarrels == null ? 'Barrels unknown' : `${Math.floor(job.wellFacts.pullableBarrels)} BBL`}</span>
+                {job.wellFacts.pullableBarrels != null && <b>At last reading</b>}
+              </> : <>
                 <b>Est. available</b>
                 <strong>{job.wellFacts.availableLoads == null ? '—' : `${job.wellFacts.availableLoads} ${job.wellFacts.availableLoads === 1 ? 'Load' : 'Loads'}`}</strong>
                 {job.wellFacts.pullableBarrels != null && <span>{Math.floor(job.wellFacts.pullableBarrels)} BBL</span>}

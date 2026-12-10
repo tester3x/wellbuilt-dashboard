@@ -75,3 +75,16 @@ test('near-full accent requires a known tank height and usable level', () => {
     lastPullBottomLevel: "19'", flowRate: 'Unknown' }), now);
   assert.equal(stale.nearFull, false);
 });
+
+test('marked-down well retains volume from its measured level without an inflow forecast', () => {
+  const well = base('Down', { isDown: true, currentLevel: 'DOWN', lastPullBottomLevel: "11'" });
+  const facts = availableWellFacts(well, now);
+  assert.equal(facts.measuredLevel, "11'");
+  assert.equal(facts.measuredAge, '2d ago');
+  assert.equal(facts.pullableBarrels, 160);
+  assert.equal(facts.estimatedLevel, null);
+  assert.equal(facts.readyAge, null);
+  assert.equal(availableWellFacts({...well, lastPullDateTimeUTC: undefined}, now).pullableBarrels, null);
+  assert.equal(availableWellFacts({...well, bblPerFoot: undefined, tanks: undefined}, now).pullableBarrels, null);
+  assert.equal(availableWellFacts({...well, lastPullBottomLevel: "3'"}, now).pullableBarrels, 0);
+});

@@ -1835,15 +1835,10 @@ function DispatchPageInner() {
       const well = resolveBoardChatWell(job.chatRequestedWell || '', catalogRouteWells);
       if (!well) return job;
       const chatWellDown = well.isDown || well.currentLevel === 'DOWN';
-      const facts = availableWellFacts(well, asOfMs, dispatchPlanningLoadBbls);
-      const wellFacts = chatWellDown ? {
-        ...facts, availableLoads: null, pullableBarrels: null, estimatedLevel: null, estimatedAtMs: null,
-        trend: 'Well marked down', readyAge: null, nearFull: false,
-      } : facts;
       const showWellFacts = job.chatRequestedType === 'Production Water' && well.routeType !== 'freshwater';
       return {
         ...job, title: well.ndicName || well.wellName, chatWellKey: well.wellName, chatWellDown,
-        wellFacts: showWellFacts ? wellFacts : undefined,
+        wellFacts: showWellFacts ? availableWellFacts(well, asOfMs, dispatchPlanningLoadBbls) : undefined,
         subtitle: showWellFacts ? job.subtitle : [job.subtitle, well.route, chatWellDown ? 'Marked down' : ''].filter(Boolean).join(' · '),
       };
     });

@@ -44,7 +44,7 @@ function Fixture() {
   const [available, setAvailable] = useState([
     {id:'chat:gabriel6',title:'Gabriel 6 Federal 1H',kind:'production',chatWellKey:'Gabriel 6',chatRequesterId:'d2',chatRequesterName:'Driver Two',chatRequestedType:'Production Water',chatRequestedLoads:1,chatWellDown:true,assignable:false,
       wellFacts:{route:'North',tankCount:1,measuredLevel:"11'",measuredAge:'10h ago',readyThreshold:"10'",
-        estimatedLevel:null,estimatedAtMs:null,availableLoads:null,pullableBarrels:null,trend:'Well marked down'}},
+        estimatedLevel:null,estimatedAtMs:null,availableLoads:1,pullableBarrels:160,trend:'Inflow projection unavailable'}},
 
     {id:'project:p1',title:'Saved project',kind:'project',subtitle:'Two drivers requested',assignable:false},
     {id:'well:Gabriel 4',title:'Gabriel 4',kind:'production',subtitle:'Ready well',wellFacts:{
@@ -102,6 +102,8 @@ try {
   assert(await driverRequest.isVisible(), 'a driver request is visible in Full loads without well inventory');
   assert.equal(await driverRequest.getByText('Marked down', { exact: true }).count(), 1);
   assert(await driverRequest.getByText('Last measured:', { exact: false }).isVisible());
+  assert(await driverRequest.getByText('160 BBL', { exact: true }).isVisible());
+  assert(await driverRequest.getByText('At last reading', { exact: true }).isVisible());
   assert.equal(await driverRequest.getByText(/estimate unavailable|time unknown|pull at/i).count(), 0);
 
   assert.match(await page.locator('.available .job-card').first().textContent(), /Gabriel 6 Federal 1H/);
