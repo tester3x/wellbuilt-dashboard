@@ -5,7 +5,7 @@ import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
 import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
 import { fillEmptyDraftField, parseJobRequest } from '@/lib/dispatchJobRequestParser';
 import { actualCompletedInvoiceBarrels, dispatchMatchesBoardFocus, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, resolveBoardChatWell, type BoardCrewMember, type BoardJob } from '@/lib/dispatchMakeover';
-import { availableWellFacts, chatLoadAvailabilityIssue, chatPartialLoadBarrels } from '@/lib/dispatchAvailableWell';
+import { availableWellFacts, chatWellReadingIssue } from '@/lib/dispatchAvailableWell';
 
 import { useEffect, useState, useMemo, useCallback, useRef, Suspense, type ReactNode } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
@@ -1994,7 +1994,7 @@ function DispatchPageInner() {
     return { markedDown, blockedReason, facts };
   }
 
-  function getRequestAssignment(request: BoardJob, loads: number) {
+  function getRequestAssignment(request: BoardJob) {
     const target = chatAssignmentTarget(request);
     if (!target || !chatRequestCompany || user?.role === 'demo_viewer' ||
       statusUnavailable || readErrors.wells || dataLoading) return null;
@@ -2002,13 +2002,12 @@ function DispatchPageInner() {
     const { markedDown, blockedReason, facts } = chatWellAvailability(well);
     const needsReview = blockedReason || (markedDown ? 'Well marked down. Dispatch must confirm in Review.' : undefined)
       || (pausedWellKeys?.has(well.wellName) ? 'This well’s automatic suggestion is paused.' : undefined)
-      || (preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title) ? 'The requesting driver is scheduled off.' : undefined);
-    const partialBarrels = !needsReview ? chatPartialLoadBarrels(facts, loads) : null;
+      || (preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title) ? 'The requesting driver is scheduled off.' : undefined)
+      || chatWellReadingIssue(facts);
     return {
       driverName: operationalDriverName(driver),
-      maxLoads: needsReview || facts.measurementStale ? 0 : Math.min(20, facts.availableLoads ?? 0),
-      reviewReason: needsReview || (partialBarrels !== null ? `About ${partialBarrels} BBL pullable. Review to approve a partial load.`
-        : chatLoadAvailabilityIssue(facts, loads)),
+      maxLoads: needsReview ? 0 : 20,
+      reviewReason: needsReview,
     };
   }
 
@@ -2241,13 +2240,12 @@ function DispatchPageInner() {
   async function submitPWDispatch(quick?: {
     well: WellResponse; driverKey: string; loads: number;
     chat?: NonNullable<typeof builderChatRequest>;
-  }, approvePartial = false) {
+  }) {
     const target = quick?.well || assignTarget;
     const driverKey = quick?.driverKey || assignDriverHash;
     const loadCount = quick?.loads ?? assignLoadCount;
     if (!target || !driverKey) return;
     const fromChat = quick ? quick.chat : builderChatRequest;
-    if (approvePartial && (quick || !fromChat)) return;
     if (quick && (pwAssignmentByWell.has(target.wellName) || (target.ndicName && pwAssignmentByWell.has(target.ndicName))))
       throw new Error('This well is already assigned. Refresh the board before assigning again.');
     setAssigning(true);
@@ -2268,15 +2266,8 @@ function DispatchPageInner() {
           throw new Error('Enter a load count from 1 to 20.');
         }
         const { markedDown, blockedReason, facts } = chatWellAvailability(well);
-        if (blockedReason) throw new Error(blockedReason);
-        if (approvePartial) {
-          if (markedDown || chatPartialLoadBarrels(facts, loadCount) === null) {
-            throw new Error('Well availability changed. Review the current amount before assigning.');
-          }
-        } else if (!markedDown) {
-          const availabilityIssue = chatLoadAvailabilityIssue(facts, loadCount);
-          if (availabilityIssue) throw new Error(availabilityIssue);
-        }
+        const availabilityIssue = blockedReason || (!markedDown && chatWellReadingIssue(facts));
+        if (availabilityIssue) throw new Error(availabilityIssue);
         if (quick && (markedDown || pausedWellKeys?.has(well.wellName))) {
           throw new Error('This well needs review. Open the request before assigning.');
         }
@@ -2388,11 +2379,8 @@ function DispatchPageInner() {
     ? resolveBoardChatWell(builderChatRequest.request.chatRequestedWell || '', catalogRouteWells)
     : undefined;
   const builderChatAvailability = builderChatWell ? chatWellAvailability(builderChatWell) : undefined;
-  const builderPartialBarrels = builderChatAvailability && !builderChatAvailability.blockedReason &&
-    !builderChatAvailability.markedDown && !statusUnavailable && !readErrors.wells && !dataLoading
-    ? chatPartialLoadBarrels(builderChatAvailability.facts, assignLoadCount) : null;
   const builderChatIssue = builderChatAvailability && (builderChatAvailability.blockedReason ||
-    (!builderChatAvailability.markedDown && chatLoadAvailabilityIssue(builderChatAvailability.facts, assignLoadCount)));
+    (!builderChatAvailability.markedDown && chatWellReadingIssue(builderChatAvailability.facts)));
 
   // ─── Submit Service Work Job ───────────────────────────────────────────────
 
@@ -4279,7 +4267,7 @@ function DispatchPageInner() {
                       Chat request from {builderChatRequest.request.chatRequesterName || 'the driver'}.
                     </p>}
                     {builderChatIssue && <p role="status" className="text-sm text-amber-200">
-                      {builderPartialBarrels !== null ? `About ${builderPartialBarrels} BBL estimated pullable. The driver records the actual amount.` : builderChatIssue}
+                      {builderChatIssue}
                     </p>}
                     {/* Loads + Notes — loads greyed in multi-well mode */}
                     <div className="flex gap-2">
@@ -4319,11 +4307,10 @@ function DispatchPageInner() {
                           {assigning ? 'Sending...' : `Dispatch ${totalSelectedLoads} Load${totalSelectedLoads !== 1 ? 's' : ''}`}
                         </button>
                       ) : (
-                        <button onClick={() => void submitPWDispatch(undefined, builderPartialBarrels !== null)}
-                          disabled={!assignTarget || !assignDriverHash || assigning || (!!builderChatIssue && builderPartialBarrels === null)} data-demo-builder-target="dispatch"
+                        <button onClick={() => void submitPWDispatch()}
+                          disabled={!assignTarget || !assignDriverHash || assigning || !!builderChatIssue} data-demo-builder-target="dispatch"
                           className="flex-1 px-4 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:bg-gray-600 disabled:cursor-not-allowed text-white text-xs font-medium rounded transition-colors">
-                          {assigning ? 'Sending...' : builderPartialBarrels !== null ? 'Dispatch partial load'
-                            : assignLoadCount > 1 ? `Dispatch ${assignLoadCount} Loads` : 'Dispatch'}
+                          {assigning ? 'Sending...' : assignLoadCount > 1 ? `Dispatch ${assignLoadCount} Loads` : 'Dispatch'}
                         </button>
                       )}
                     </div>

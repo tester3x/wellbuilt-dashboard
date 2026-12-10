@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { availableWellFacts, chatPartialLoadBarrels } from '../dispatchAvailableWell';
+import { availableWellFacts, chatWellReadingIssue } from '../dispatchAvailableWell';
 import type { WellResponse } from '../wellPoolCore';
 
 const now = Date.parse('2026-12-08T12:00:00Z');
@@ -10,15 +10,13 @@ const base = (wellName: string, overrides: Partial<WellResponse> = {}): WellResp
   bottomLevel: 3, bblPerFoot: 20, tanks: 1, route: 'North', ...overrides,
 });
 
-test('Review can offer the estimated barrels for one partial load only', () => {
+test('the manual reading check is independent of the company planning load size', () => {
   const facts = availableWellFacts(base('Example well'), now);
-  const partial = { ...facts, availableLoads: 0, measurementStale: false, pullableBarrels: 120.88 };
-  assert.equal(chatPartialLoadBarrels(partial, 1), 121);
-  assert.equal(chatPartialLoadBarrels(partial, 2), null);
-  assert.equal(chatPartialLoadBarrels({ ...partial, pullableBarrels: 0 }, 1), null);
-  assert.equal(chatPartialLoadBarrels({ ...partial, pullableBarrels: null }, 1), null);
-  assert.equal(chatPartialLoadBarrels({ ...partial, measurementStale: true }, 1), null);
-  assert.equal(chatPartialLoadBarrels({ ...partial, availableLoads: 1 }, 1), null);
+  for (const pullableBarrels of [0, 130, 185, 250]) {
+    assert.equal(chatWellReadingIssue({ ...facts, availableLoads: 0, planningLoadBbls: 185, measurementStale: false, pullableBarrels }), undefined);
+  }
+  assert.match(chatWellReadingIssue({ ...facts, measurementStale: false, pullableBarrels: null }) ?? '', /unknown/);
+  assert.match(chatWellReadingIssue({ ...facts, measurementStale: true }) ?? '', /24 hours/);
 });
 
 test('old measured bottom and live inflow estimate remain separately labeled', () => {

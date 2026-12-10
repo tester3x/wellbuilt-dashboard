@@ -20,19 +20,9 @@ export interface AvailableWellFacts {
   route: string;
 }
 
-export function chatLoadAvailabilityIssue(facts: AvailableWellFacts, loads: number): string | undefined {
+export function chatWellReadingIssue(facts: AvailableWellFacts): string | undefined {
   if (facts.measurementStale) return `The last well reading is ${facts.measuredAge}. A reading less than 24 hours old is needed to assign this request.`;
   if (facts.pullableBarrels == null) return 'Pullable barrels are unknown. Verify the well level and tank settings before assigning.';
-  if ((facts.availableLoads ?? 0) >= loads) return;
-  const needed = loads * facts.planningLoadBbls;
-  return `About ${Math.round(facts.pullableBarrels)} BBL pullable. ${loads === 1 ? 'One load needs' : `${loads} loads need`} ${needed} BBL at the company’s planning size.`;
-}
-
-export function chatPartialLoadBarrels(facts: AvailableWellFacts, loads: number): number | null {
-  if (loads !== 1 || facts.measurementStale || facts.availableLoads !== 0 ||
-    facts.pullableBarrels == null || !Number.isFinite(facts.pullableBarrels)) return null;
-  const barrels = Math.round(facts.pullableBarrels);
-  return barrels > 0 ? barrels : null;
 }
 
 /** A post-pull bottom is a measurement. outgoing.currentLevel is a snapshot

@@ -10,7 +10,7 @@ interface Props {
   onChangeLoads?: (input:{anchorId:string;operationId:string;action:'add'|'remove';count:1}) => Promise<void>;
   onRefreshRequests?: () => void;
   onAssignRequest?: (job: BoardJob, loads?: number) => Promise<void>;
-  getRequestAssignment?: (job: BoardJob, loads: number) => { driverName: string; maxLoads: number; reviewReason?: string } | null;
+  getRequestAssignment?: (job: BoardJob) => { driverName: string; maxLoads: number; reviewReason?: string } | null;
   onDirectAssignRequest?: (job: BoardJob, loads: number) => Promise<void>;
   requestError?: string;
   requestModeControl?: ReactNode;
@@ -166,7 +166,7 @@ export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], on
     const draft = requestLoadDrafts[job.id] ?? String(job.chatRequestedLoads ?? '');
     const count = Number(draft);
     const validCount = Number.isInteger(count) && count >= 1 && count <= 20;
-    const assignment = getRequestAssignment?.(job, validCount ? count : job.chatRequestedLoads ?? 1);
+    const assignment = getRequestAssignment?.(job);
     const maxLoads = assignment?.maxLoads ?? 0;
     const showDirect = maxLoads > 0 && !!onDirectAssignRequest;
     const direct = showDirect && validCount && count <= maxLoads;
