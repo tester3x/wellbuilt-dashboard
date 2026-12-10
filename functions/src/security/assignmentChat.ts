@@ -42,7 +42,7 @@ export async function deliverAssignmentChat(dispatchId: string): Promise<'delive
       return;
     }
     const now = admin.firestore.Timestamp.now();
-    const text = assignmentText(currentJob, dispatchId);
+    const text = assignmentText(currentJob);
     const preview = { text, senderId: 'system:dispatch', senderName: 'Dispatch', type: 'system', timestamp: now };
     tx.create(messageRef, { ...preview, createdAt: now, systemType: 'job_assigned',
       systemData: { companyId: event.companyId, driverId: event.driverId, dispatchId,

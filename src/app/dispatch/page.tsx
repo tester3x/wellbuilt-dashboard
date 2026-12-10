@@ -2316,6 +2316,11 @@ function DispatchPageInner() {
       if (fromChat) {
         setBuilderChatRequest(null);
         setChatRequestRefresh(value => value + 1);
+        if (!quick) {
+          setBoardMode('overview');
+          setWorkspaceTab('jobs');
+          setRightPanelTab('jobs');
+        }
       }
       if (!quick) { setTicketSeriesOverride(''); setInvoiceSeriesOverride(''); }
       setAssignTarget(null);

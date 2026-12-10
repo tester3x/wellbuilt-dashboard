@@ -56,6 +56,8 @@ beforeEach(() => jest.clearAllMocks());
 test('successful staff birth creates one correlated chat message; retry does not duplicate it', async () => {
   const { rows, writes } = fixture();
   expect(await deliverAssignmentChat(id)).toBe('delivered');
+  expect(rows.get(messagePath)?.text).toBe('New Production water job: Gunslinger');
+  expect(rows.get(threadPath)?.lastMessage.text).toBe(rows.get(messagePath)?.text);
   expect(rows.get(messagePath)?.systemData).toMatchObject({ companyId: 'company-a', driverId: 'driver-a', dispatchId: id });
   expect(rows.get(eventPath)?.status).toBe('delivered');
   expect(await deliverAssignmentChat(id)).toBe('delivered');

@@ -11,7 +11,7 @@ test('one canonical dispatch ID yields one message identity across a multi-drive
   expect(validAssignmentOutbox(id, event, job)).toBe(true);
   expect(validAssignmentOutbox('dispatch-2', { ...event, dispatchId: 'dispatch-2', driverId: 'driver-b' },
     { ...job, driverId: 'driver-b' })).toBe(true);
-  expect(assignmentText(job, id)).toContain('Service work job: Gunslinger · Dispatch dispatch-1');
+  expect(assignmentText(job)).toBe('New Service work job: Gunslinger');
 });
 
 test('no cross-company, mismatched driver, or driver-built birth is eligible', () => {
@@ -23,8 +23,8 @@ test('no cross-company, mismatched driver, or driver-built birth is eligible', (
 });
 
 test('text is bounded to one job and does not render client-supplied identity', () => {
-  const text = assignmentText({ ...job, wellName: 'W'.repeat(500), driverName: 'secret' }, id);
+  const text = assignmentText({ ...job, wellName: 'W'.repeat(500), driverName: 'secret', dispatchId: id });
   expect(text.length).toBeLessThan(200);
   expect(text).not.toContain('secret');
-  expect(text).toContain('Dispatch dispatch-1');
+  expect(text).not.toContain(id);
 });

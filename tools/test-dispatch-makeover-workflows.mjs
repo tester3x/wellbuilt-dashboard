@@ -49,6 +49,8 @@ assert.match(dispatchPage, /builderChatIssue && <p role="status"[\s\S]*?submitPW
 assert.match(pwSubmit, /approvePartial && \(quick \|\| !fromChat\)/);
 assert.match(pwSubmit, /chatPartialLoadBarrels\(facts, loadCount\) === null/);
 assert.doesNotMatch(pwSubmit, /\bbbls:/, 'a reviewed PW pickup must not attach an estimated or actual quantity');
+assert.match(pwSubmit, /await staffCreateDispatch\([\s\S]*?if \(fromChat\) \{[\s\S]*?if \(!quick\) \{\s*setBoardMode\('overview'\);\s*setWorkspaceTab\('jobs'\);\s*setRightPanelTab\('jobs'\)/,
+  'a successful assignment from Review returns to the live jobs board');
 const serviceSubmit = dispatchPage.match(/async function submitServiceWork\(\) \{[\s\S]*?await executeServiceWorkWorkflow\(/)?.[0] || '';
 assert.match(serviceSubmit, /assertCanPredispatch/);
 assert.doesNotMatch(serviceSubmit, /chatWellAvailability|chatPartialLoadBarrels|dispatchPlanningLoadBbls|availableLoads/,

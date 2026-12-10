@@ -9,10 +9,10 @@ export function assignmentMessageId(dispatchId: string): string {
   return 'assignment_' + createHash('sha256').update(dispatchId).digest('hex');
 }
 
-export function assignmentText(job: Record<string, unknown>, dispatchId: string): string {
+export function assignmentText(job: Record<string, unknown>): string {
   const title = String(job.ndicWellName || job.wellName || '').trim().replace(/\s+/g, ' ').slice(0, 120);
   const type = job.jobType === 'service' ? 'Service work' : 'Production water';
-  return `New ${type} job: ${title} · Dispatch ${dispatchId}`;
+  return `New ${type} job: ${title}`;
 }
 
 export function validAssignmentOutbox(dispatchId: string, row: Record<string, unknown>, job: Record<string, unknown>): boolean {
