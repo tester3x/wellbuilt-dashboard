@@ -45,7 +45,9 @@ assert.match(pwSubmit, /markedDown && !window\.confirm\([\s\S]*?\)\) return;[\s\
 assert.match(pwSubmit, /quick && \(markedDown \|\| pausedWellKeys\?\.has\(well\.wellName\)\)[\s\S]*?throw new Error/,
   'a direct assignment must recheck that the well needs no exception review');
 assert.match(pwSubmit, /if \(availabilityIssue\) throw new Error\(availabilityIssue\)/);
-assert.match(dispatchPage, /builderChatIssue && <p role="status"[\s\S]*?\{builderChatIssue\}[\s\S]*?disabled=\{!assignTarget \|\| !assignDriverHash \|\| assigning \|\| !!builderChatIssue\}/);
+assert.match(dispatchPage, /builderChatIssue && <p role="status"[\s\S]*?submitPWDispatch\(undefined, builderPartialBarrels \?\? undefined\)[\s\S]*?Approve partial load/);
+assert.match(pwSubmit, /approvedPartialBarrels !== undefined && \(quick \|\| !fromChat\)/);
+assert.match(pwSubmit, /chatPartialLoadBarrels\(facts, loadCount\) !== approvedPartialBarrels[\s\S]*?bbls: approvedPartialBarrels/);
 
 const output = await build({ stdin: { contents: `
 import React, { useState } from 'react';

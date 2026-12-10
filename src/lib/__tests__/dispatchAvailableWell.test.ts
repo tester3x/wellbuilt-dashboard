@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { availableWellFacts } from '../dispatchAvailableWell';
+import { availableWellFacts, chatPartialLoadBarrels } from '../dispatchAvailableWell';
 import type { WellResponse } from '../wellPoolCore';
 
 const now = Date.parse('2026-12-08T12:00:00Z');
@@ -8,6 +8,18 @@ const base = (wellName: string, overrides: Partial<WellResponse> = {}): WellResp
   wellName, currentLevel: '10\'0"', etaToMax: '', flowRate: '24:00:00', timestamp: '',
   lastPullBottomLevel: '10\'0"', lastPullDateTimeUTC: '2026-12-06T12:00:00Z',
   bottomLevel: 3, bblPerFoot: 20, tanks: 1, route: 'North', ...overrides,
+});
+
+test('Review can offer the estimated barrels for one partial load only', () => {
+  const facts = availableWellFacts(base('Example well'), now);
+  const partial = { ...facts, availableLoads: 0, measurementStale: false, pullableBarrels: 120.88 };
+  assert.equal(chatPartialLoadBarrels(partial, 1), 121);
+  assert.equal(chatPartialLoadBarrels(partial, 2), null);
+  assert.equal(chatPartialLoadBarrels({ ...partial, pullableBarrels: 139.8 }, 1), 139);
+  assert.equal(chatPartialLoadBarrels({ ...partial, pullableBarrels: 0 }, 1), null);
+  assert.equal(chatPartialLoadBarrels({ ...partial, pullableBarrels: null }, 1), null);
+  assert.equal(chatPartialLoadBarrels({ ...partial, measurementStale: true }, 1), null);
+  assert.equal(chatPartialLoadBarrels({ ...partial, availableLoads: 1 }, 1), null);
 });
 
 test('old measured bottom and live inflow estimate remain separately labeled', () => {

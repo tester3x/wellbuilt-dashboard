@@ -28,6 +28,13 @@ export function chatLoadAvailabilityIssue(facts: AvailableWellFacts, loads: numb
   return `About ${Math.round(facts.pullableBarrels)} BBL pullable. ${loads === 1 ? 'One load needs' : `${loads} loads need`} ${needed} BBL at the company’s planning size.`;
 }
 
+export function chatPartialLoadBarrels(facts: AvailableWellFacts, loads: number): number | null {
+  if (loads !== 1 || facts.measurementStale || facts.availableLoads !== 0 ||
+    facts.pullableBarrels == null || !Number.isFinite(facts.pullableBarrels)) return null;
+  const barrels = Math.min(Math.round(facts.pullableBarrels), facts.planningLoadBbls - 1);
+  return barrels > 0 ? barrels : null;
+}
+
 /** A post-pull bottom is a measurement. outgoing.currentLevel is a snapshot
  * estimate, so it must never be relabeled as a measured tank level. */
 export function availableWellFacts(well: WellResponse, asOfMs: number, planningLoadBbls = 140): AvailableWellFacts {

@@ -107,6 +107,28 @@ const request=async (m,well,extra={})=>{const id=key(m);await db.doc('chat_dispa
   assert.deepEqual((await available({action:'listPausedWells'})).wells,[]);
   assert.deepEqual((await rt.ref('well_config/Gabriel 6').get()).val(),config);
   assert.equal((await db.collection('dispatches').get()).size,5);
+  await rt.ref('well_config/Partial Well').set({...config,bblPerFoot:20});
+  await rt.ref('packets/outgoing/response_partial').set({...status,wellName:'Partial Well',
+    currentLevel:"9'0",lastPullBottomLevel:"9'0"});
+  await mode('auto');
+  const partialId=await request('partial','Partial Well');
+  await processChatAutoAssignment(partialId);
+  const partialRef=db.doc('chat_dispatch_requests/'+partialId);
+  const partialDispatchRef=db.doc('dispatches/'+partialId);
+  assert.equal((await partialRef.get()).get('autoReviewReason'),'well_capacity_or_operator_unverified');
+  assert.equal((await partialDispatchRef.get()).exists,false);
+  const approvePartial=()=>staffWriteDispatch.run({auth:{uid:staffId,token:{}},data:{
+    op:'create',dispatchId:partialId,record:{driverId,wellName:'Partial Well',jobType:'pw',bbls:121},
+    packetRef:{packageId:'water-hauling',revision:1},
+  }});
+  assert.equal((await approvePartial()).result,'created');
+  assert.equal((await approvePartial()).result,'already_exists');
+  assert.equal((await partialRef.get()).get('assignmentMode'),'manual');
+  assert.equal((await partialRef.get()).get('assignedLoadCount'),1);
+  assert.equal((await partialDispatchRef.get()).get('bbls'),121);
+  assert.equal((await partialDispatchRef.get()).get('status'),'pending');
+  assert.equal((await db.collection('dispatches').get()).size,6);
+  console.log('PASS partial capacity held in Auto and assigned exactly once by dispatch with planned BBL and no reason.');
   console.log('PASS tenant-scoped pause and resume persisted without touching well or dispatch records.');
   console.log('PASS chat cancellation: matching aliases cancelled together, exact next action refused, chat references and unrelated requests preserved.');
   console.log('PASS manual correction: two simultaneous one-load chat requests became one dispatch of two loads, with timestamps and unrelated requests preserved.');
