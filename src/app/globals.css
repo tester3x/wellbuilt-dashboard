@@ -230,6 +230,7 @@ body {
 .dispatch-request-submit span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .dispatch-request-actions label {display:flex;align-items:center;gap:.3rem;font-size:.75rem;color:#b7cad4;}
 .dispatch-request-actions input {width:3rem;min-height:2rem;padding:.2rem .35rem;border:1px solid #46606c;border-radius:.35rem;}
+.dispatch-request-reason {flex-basis:100%;color:#f1d28a;font-size:.75rem;text-align:right;}
 .dispatch-makeover-card .dispatch-cancel-available {color:#f5b8ae;}
 .dispatch-paused-wells {margin:0 0 .6rem;padding:.42rem .6rem;border:1px solid #57606a;border-radius:.4rem;color:#d9e6ee;font-size:.82rem;}
 .dispatch-paused-wells summary {cursor:pointer;font-weight:650;}

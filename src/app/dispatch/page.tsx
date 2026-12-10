@@ -5,7 +5,7 @@ import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
 import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
 import { fillEmptyDraftField, parseJobRequest } from '@/lib/dispatchJobRequestParser';
 import { actualCompletedInvoiceBarrels, dispatchMatchesBoardFocus, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, resolveBoardChatWell, type BoardCrewMember, type BoardJob } from '@/lib/dispatchMakeover';
-import { availableWellFacts } from '@/lib/dispatchAvailableWell';
+import { availableWellFacts, chatLoadAvailabilityIssue } from '@/lib/dispatchAvailableWell';
 
 import { useEffect, useState, useMemo, useCallback, useRef, Suspense, type ReactNode } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
@@ -1984,22 +1984,28 @@ function DispatchPageInner() {
   function chatWellAvailability(well: WellResponse) {
     const markedDown = well.isDown || well.currentLevel === 'DOWN';
     const facts = availableWellFacts(well, Date.now(), dispatchPlanningLoadBbls);
-    const blocked = well.routeType === 'freshwater' || well.pipelineOperation?.mode === 'running' ||
-      suppressCompletedReentry(well) || pwAssignmentByWell.has(well.wellName) ||
-      !!(well.ndicName && pwAssignmentByWell.has(well.ndicName));
-    return { markedDown, blocked, maxLoads: facts.measurementStale ? 0 : Math.min(20, facts.availableLoads ?? 0) };
+    let blockedReason: string | undefined;
+    if (well.routeType === 'freshwater') blockedReason = 'This source is freshwater. Review the requested well and job type.';
+    else if (well.pipelineOperation?.mode === 'running') blockedReason = 'The pipeline is running at this well.';
+    else if (pwAssignmentByWell.has(well.wellName) || (well.ndicName && pwAssignmentByWell.has(well.ndicName))) {
+      blockedReason = 'This well already has an active Production Water assignment.';
+    } else if (suppressCompletedReentry(well)) blockedReason = 'Waiting for a new well reading after the last assignment.';
+    return { markedDown, blockedReason, facts };
   }
 
-  function getRequestAssignment(request: BoardJob) {
+  function getRequestAssignment(request: BoardJob, loads: number) {
     const target = chatAssignmentTarget(request);
     if (!target || !chatRequestCompany || user?.role === 'demo_viewer' ||
       statusUnavailable || readErrors.wells || dataLoading) return null;
     const { well, driver } = target;
-    const { markedDown, blocked, maxLoads } = chatWellAvailability(well);
+    const { markedDown, blockedReason, facts } = chatWellAvailability(well);
+    const needsReview = blockedReason || (markedDown ? 'Well marked down. Dispatch must confirm in Review.' : undefined)
+      || (pausedWellKeys?.has(well.wellName) ? 'This well’s automatic suggestion is paused.' : undefined)
+      || (preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title) ? 'The requesting driver is scheduled off.' : undefined);
     return {
       driverName: operationalDriverName(driver),
-      maxLoads: markedDown || blocked || pausedWellKeys?.has(well.wellName) ||
-        preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title) ? 0 : maxLoads,
+      maxLoads: needsReview || facts.measurementStale ? 0 : Math.min(20, facts.availableLoads ?? 0),
+      reviewReason: needsReview || chatLoadAvailabilityIssue(facts, loads),
     };
   }
 
@@ -2216,10 +2222,9 @@ function DispatchPageInner() {
         if (!Number.isInteger(loadCount) || loadCount < 1 || loadCount > 20) {
           throw new Error('Enter a load count from 1 to 20.');
         }
-        const { markedDown, blocked, maxLoads } = chatWellAvailability(well);
-        if (blocked || (!markedDown && maxLoads < loadCount)) {
-          throw new Error('Current well availability does not support this request');
-        }
+        const { markedDown, blockedReason, facts } = chatWellAvailability(well);
+        const availabilityIssue = blockedReason || (!markedDown && chatLoadAvailabilityIssue(facts, loadCount));
+        if (availabilityIssue) throw new Error(availabilityIssue);
         if (quick && (markedDown || pausedWellKeys?.has(well.wellName))) {
           throw new Error('This well needs review. Open the request before assigning.');
         }
@@ -2321,6 +2326,13 @@ function DispatchPageInner() {
       setAssigning(false);
     }
   }
+
+  const builderChatWell = builderChatRequest
+    ? resolveBoardChatWell(builderChatRequest.request.chatRequestedWell || '', catalogRouteWells)
+    : undefined;
+  const builderChatAvailability = builderChatWell ? chatWellAvailability(builderChatWell) : undefined;
+  const builderChatIssue = builderChatAvailability && (builderChatAvailability.blockedReason ||
+    (!builderChatAvailability.markedDown && chatLoadAvailabilityIssue(builderChatAvailability.facts, assignLoadCount)));
 
   // ─── Submit Service Work Job ───────────────────────────────────────────────
 
@@ -4196,8 +4208,9 @@ function DispatchPageInner() {
                       )}
                     </div>
                     {builderChatRequest && <p className="text-xs text-gray-300">
-                      Chat request from {builderChatRequest.request.chatRequesterName || 'the driver'}. Review the load count before dispatching.
+                      Chat request from {builderChatRequest.request.chatRequesterName || 'the driver'}.
                     </p>}
+                    {builderChatIssue && <p role="status" className="text-sm text-amber-200">{builderChatIssue}</p>}
                     {/* Loads + Notes — loads greyed in multi-well mode */}
                     <div className="flex gap-2">
                       <div className="w-16">
@@ -4236,7 +4249,7 @@ function DispatchPageInner() {
                           {assigning ? 'Sending...' : `Dispatch ${totalSelectedLoads} Load${totalSelectedLoads !== 1 ? 's' : ''}`}
                         </button>
                       ) : (
-                        <button onClick={() => void submitPWDispatch()} disabled={!assignTarget || !assignDriverHash || assigning} data-demo-builder-target="dispatch"
+                        <button onClick={() => void submitPWDispatch()} disabled={!assignTarget || !assignDriverHash || assigning || !!builderChatIssue} data-demo-builder-target="dispatch"
                           className="flex-1 px-4 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:bg-gray-600 disabled:cursor-not-allowed text-white text-xs font-medium rounded transition-colors">
                           {assigning ? 'Sending...' : assignLoadCount > 1 ? `Dispatch ${assignLoadCount} Loads` : 'Dispatch'}
                         </button>

@@ -44,11 +44,14 @@ assert.match(pwSubmit, /markedDown && !window\.confirm\([\s\S]*?\)\) return;[\s\
   'the standard form submission confirms a down well and dispatches with the original request ID');
 assert.match(pwSubmit, /quick && \(markedDown \|\| pausedWellKeys\?\.has\(well\.wellName\)\)[\s\S]*?throw new Error/,
   'a direct assignment must recheck that the well needs no exception review');
+assert.match(pwSubmit, /if \(availabilityIssue\) throw new Error\(availabilityIssue\)/);
+assert.match(dispatchPage, /builderChatIssue && <p role="status"[\s\S]*?\{builderChatIssue\}[\s\S]*?disabled=\{!assignTarget \|\| !assignDriverHash \|\| assigning \|\| !!builderChatIssue\}/);
 
 const output = await build({ stdin: { contents: `
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DispatchMakeoverBoard } from './src/components/DispatchMakeoverBoard';
+import { chatLoadAvailabilityIssue } from './src/lib/dispatchAvailableWell';
 function Fixture() {
   const [available, setAvailable] = useState([
     {id:'chat:gabriel6',title:'Gabriel 6 Federal 1H',kind:'production',chatWellKey:'Gabriel 6',chatRequesterId:'d2',chatRequesterName:'Driver Two',chatRequestedType:'Production Water',chatRequestedLoads:1,chatWellDown:true,assignable:false,
@@ -56,6 +59,7 @@ function Fixture() {
         estimatedLevel:null,estimatedAtMs:null,availableLoads:1,pullableBarrels:160,trend:'Inflow projection unavailable'}},
 
     {id:'chat:ready',title:'Ready request',kind:'production',chatWellKey:'Ready',chatRequesterId:'d2',chatRequesterName:'Driver Two',chatRequestedType:'Production Water',chatRequestedLoads:1,assignable:false},
+    {id:'chat:partial',title:'Partial request',kind:'production',chatWellKey:'Partial',chatRequesterId:'d2',chatRequesterName:'Driver Two',chatRequestedType:'Production Water',chatRequestedLoads:1,assignable:false},
     {id:'chat:unknown',title:'Unresolved request',kind:'production',chatRequestedLoads:1,assignable:false},
     {id:'project:p1',title:'Saved project',kind:'project',subtitle:'Two drivers requested',assignable:false},
     {id:'well:Gabriel 4',title:'Gabriel 4',kind:'production',subtitle:'Ready well',wellFacts:{
@@ -92,7 +96,10 @@ function Fixture() {
       if (window.failFirstAssign && window.assignAttempts === 1) throw Error('temporary connection failure');
       window.events.push(['assign',...args]);
     }}
-    getRequestAssignment={job => job.chatWellKey ? { driverName: 'Driver Two', maxLoads: job.chatWellDown ? 0 : 2 } : null}
+    getRequestAssignment={(job, loads) => job.id === 'chat:partial' ? {
+      driverName: 'Driver Two', maxLoads: 0,
+      reviewReason: chatLoadAvailabilityIssue({measurementStale:false,availableLoads:0,pullableBarrels:120.88,planningLoadBbls:140}, loads),
+    } : job.chatWellKey ? { driverName: 'Driver Two', maxLoads: job.chatWellDown ? 0 : 2 } : null}
     onAssignRequest={async (job, loads) => {window.events.push(['plan-chat',job.id,loads]);}}
     onDirectAssignRequest={async (job, loads) => {
       window.events.push(['assign-chat',job.id,loads]);
@@ -136,6 +143,11 @@ try {
   assert.match(await page.locator('.available .job-card').first().textContent(), /Gabriel 6 Federal 1H/);
   await driverRequest.getByRole('button', { name: 'Review' }).click();
   assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['plan-chat', 'chat:gabriel6', 1]]);
+  const partialRequest = page.locator('.job-card').filter({ hasText:'Partial request' });
+  assert(await partialRequest.getByText('About 121 BBL pullable. One load needs 140 BBL at the company’s planning size.').isVisible());
+  assert.equal(await partialRequest.getByRole('button', { name:'Assign to Driver Two' }).count(), 0);
+  await partialRequest.getByRole('button', { name:'Review' }).click();
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)), [['plan-chat', 'chat:partial', 1]]);
   const readyRequest = page.locator('.job-card').filter({ hasText:'Ready request' });
   const readyLoads = readyRequest.getByRole('spinbutton', { name:'Loads' });
   assert.equal(await readyLoads.inputValue(), '1');
