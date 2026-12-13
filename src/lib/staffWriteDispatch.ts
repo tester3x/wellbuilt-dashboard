@@ -1,4 +1,5 @@
 import { httpsCallable } from 'firebase/functions';
+import { traceChatDispatchTiming } from './dispatchAssignmentTiming';
 import { getFirebaseFunctions } from './firebase';
 import {
   STAFF_WRITE_DISPATCH_CALLABLE,
@@ -87,7 +88,21 @@ export function getDispatchCallableInvoker(): CallableInvoker {
 
 function invoker(): (payload: unknown) => Promise<{ data: unknown }> {
   const fn = httpsCallable(getFirebaseFunctions(), STAFF_WRITE_DISPATCH_CALLABLE);
-  return (payload) => fn(payload) as Promise<{ data: unknown }>;
+  return async payload => {
+    const input = payload as { op?: string; dispatchId?: string } | null;
+    const id = input?.op === 'create' ? input.dispatchId : undefined;
+    if (!id || !/^chat_[a-f0-9]{64}$/.test(id)) return fn(payload) as Promise<{ data: unknown }>;
+    const startedAt = performance.now();
+    traceChatDispatchTiming(id, 'call_start');
+    try {
+      const response = await fn(payload);
+      traceChatDispatchTiming(id, 'call_confirmed', startedAt);
+      return response;
+    } catch (error) {
+      traceChatDispatchTiming(id, 'call_error', startedAt);
+      throw error;
+    }
+  };
 }
 
 export async function staffCreateDispatch(

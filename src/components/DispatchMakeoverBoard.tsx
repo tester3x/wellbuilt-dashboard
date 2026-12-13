@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { traceChatDispatchTiming } from '@/lib/dispatchAssignmentTiming';
 import { assignBoardCrew, boardStaffing, groupActiveBoardJobs, consolidateAvailableBoardJobs, isBoardDriverWorking, sortBoardDrivers, uniqueBoardJobs, type BoardCrewMember, type BoardDriver, type BoardJob } from '@/lib/dispatchMakeover';
 
 interface Props {
@@ -193,6 +194,7 @@ export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], on
         setRequestActionError('');
         try {
           if (direct && onDirectAssignRequest) {
+            traceChatDispatchTiming(job.id.slice(5), 'assign_click');
             await onDirectAssignRequest(job, count);
             setRequestLoadDrafts(previous => {
               const next = { ...previous };
