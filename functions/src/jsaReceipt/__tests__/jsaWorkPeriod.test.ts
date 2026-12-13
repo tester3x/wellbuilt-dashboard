@@ -1,6 +1,13 @@
-import {advanceJsaWorkPeriod,OFF_SHIFT_JSA_WINDOW_MS,jsaShiftClosureReason,type JsaWorkPeriod} from '../jsaWorkPeriod';
+import {advanceJsaWorkPeriod,automaticJsaShiftClosureReason,OFF_SHIFT_JSA_WINDOW_MS,jsaShiftClosureReason,type JsaWorkPeriod} from '../jsaWorkPeriod';
 const input={companyId:'c',driverId:'d',day:'2026-10-18',shift:{state:'none' as const},now:1,newId:'a'.repeat(48)};
 const first=()=>advanceJsaWorkPeriod(null,input).current;
+test('the authoritative shift cut leaves its current JSA open until explicit closure or the next shift',()=>{
+ const old={...first(),shiftId:'2026-10-18_220000'};
+ expect(automaticJsaShiftClosureReason(old,input.shift,old.shiftId)).toBeNull();
+ expect(automaticJsaShiftClosureReason(old,input.shift,'2026-10-17_220000')).toBe('shift_ended');
+ const next={state:'open' as const,periodId:'2026-10-19_220000',originLocalDate:'2026-10-19'};
+ expect(automaticJsaShiftClosureReason(old,next,old.shiftId)).toBe('shift_replaced');
+});
 test('pre-shift context survives midnight without starting HOS',()=>{
  const old=first();expect(advanceJsaWorkPeriod(old,{...input,day:'2026-10-19',now:2,newId:'b'.repeat(48)}).current).toEqual(old);
 });

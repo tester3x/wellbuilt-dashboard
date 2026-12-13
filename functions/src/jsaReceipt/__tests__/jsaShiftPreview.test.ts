@@ -30,6 +30,20 @@ test('off shift can show a more recent closed standalone JSA with additions',asy
  const out=await readShiftJsaPreview(deps({shift:async()=>({state:'none'}),history:async()=>({requests:[read],standalone:[r]})}),owner,body);
  expect(out.record).toMatchObject({id:r.id,state:'closed',additions:r.additions});
 });
+test('after dispatch ends the shift, the exact open JSA takes priority over newer history',async()=>{
+ const history=jest.fn(deps().history);
+ const open={...owner,id:period,state:'open',createdAtMs:1,shiftId};
+ const d=deps({shift:async()=>({state:'none',lastClosedShiftId:shiftId}),activeOffShiftPeriod:async()=>open,history});
+ const result=await readShiftJsaPreview(d,owner,body);
+ const standalone=await readJsaHomeState(d,owner,{protocolVersion:1,operation:'read'});
+ expect(result).toMatchObject({shiftState:'none',record:{id},closePeriodId:period});
+ expect(standalone).toMatchObject({shiftState:'none',action:'resume',jsaPeriodId:period,active:{id}});
+ expect(history).not.toHaveBeenCalled();
+ const closed=await readShiftJsaPreview({...d,activeOffShiftPeriod:async()=>({...open,state:'finalized'})},owner,body);
+ expect(closed).not.toHaveProperty('closePeriodId');
+ const active=await readShiftJsaPreview({...d,shift:deps().shift},owner,body);
+ expect(active).not.toHaveProperty('closePeriodId');
+});
 test('unknown shift and missing selected artifact fail instead of silently using an older JSA',async()=>{
  await expect(readShiftJsaPreview(deps({shift:async()=>({state:'unverifiable'})}),owner,body)).rejects.toThrow('shift_unavailable');
  await expect(readShiftJsaPreview(deps({shift:async()=>({state:'none'}),artifact:async()=>null}),owner,body)).rejects.toThrow('record_unavailable');

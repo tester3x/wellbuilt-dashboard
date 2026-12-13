@@ -4,7 +4,7 @@ import { createHash } from 'crypto';
 import { resolveSubject } from '../security/operational/shiftAuthorityCallables';
 import { decideResolve, shiftAuthorityPath, type ShiftAuthorityRecord } from '../security/operational/shiftAuthority';
 import { parseAuthPrincipal, requireAudience } from './jsaReceiptCore';
-import type { JsaWorkPeriod } from './jsaWorkPeriod';
+import { matchesOffShiftPeriod, type JsaWorkPeriod } from './jsaWorkPeriod';
 import { canonicalJsaMode, parseJobCloseEndIntent, sameCloseIntent } from './jsaOffShiftEndCore';
 
 export const jsaOffShiftPeriod = https.onCall(async request => {
@@ -104,9 +104,23 @@ export const jsaOffShiftPeriod = https.onCall(async request => {
   }
   return db.runTransaction(async tx => {
     const authority = await tx.get(db.doc(shiftAuthorityPath(owner.driverId)));
-    const shift = decideResolve((authority.data() || null) as ShiftAuthorityRecord | null, owner);
+    const authorityRecord = (authority.data() || null) as ShiftAuthorityRecord | null;
+    const shift = decideResolve(authorityRecord, owner);
     const period = (await tx.get(active)).data() as JsaWorkPeriod | undefined;
-    if (shift.state !== 'none' || period?.state !== 'open' || period.shiftId !== null
+    const historyRef = operation === 'end' ? db.doc('jsa_work_periods/' + periodId) : null;
+    const ownedHistory = (entry: JsaWorkPeriod | undefined) => !!entry &&
+      entry.id === periodId && entry.companyId === owner.companyId && entry.driverId === owner.driverId;
+    if (historyRef) {
+      const previous = (await tx.get(historyRef)).data() as JsaWorkPeriod | undefined;
+      if (previous && ownedHistory(previous) && previous.state === 'finalized' &&
+          previous.finalizationReason === 'driver_ended_off_shift') return { periodId, ended: true };
+      if (!previous || !ownedHistory(previous) || previous.state !== 'open' ||
+          previous.shiftId !== period?.shiftId) {
+        throw new https.HttpsError('failed-precondition', 'Off-shift JSA changed. Reopen the current JSA.');
+      }
+    }
+    if (shift.state !== 'none' || !period || !matchesOffShiftPeriod(period, authorityRecord?.lastClosedPeriodId)
+        || (operation === 'read' && period.shiftId !== null)
         || period.companyId !== owner.companyId || period.driverId !== owner.driverId) {
       if (operation === 'read') return { periodId: null };
       throw new https.HttpsError('failed-precondition', 'No open off-shift JSA.');
@@ -123,7 +137,7 @@ export const jsaOffShiftPeriod = https.onCall(async request => {
     if (operation === 'read') return { periodId: period.id };
     const finalized = { ...period, state: 'finalized', finalizedAtMs: Date.now(), finalizationReason: 'driver_ended_off_shift' };
     tx.set(active, finalized);
-    tx.set(db.doc('jsa_work_periods/' + period.id), finalized);
+    tx.set(historyRef!, finalized);
     return { periodId: period.id, ended: true };
   });
 });

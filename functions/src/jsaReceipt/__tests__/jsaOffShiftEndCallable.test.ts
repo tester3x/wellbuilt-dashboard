@@ -9,7 +9,7 @@ jest.mock('../jsaReceiptCore', () => ({ parseAuthPrincipal: () => ({ ok: true,
   value: { uid: 'u', companyId: 'c', driverId: 'd', app: 'wbt' } }), requireAudience: () => ({ ok: true }) }));
 jest.mock('../../security/operational/shiftAuthorityCallables', () => ({ resolveSubject: async () => ({ companyId: 'c', driverId: 'd' }) }));
 jest.mock('../../security/operational/shiftAuthority', () => ({ shiftAuthorityPath: () => 'driver_shift_authority/d',
-  decideResolve: () => ({ state: 'none' }) }));
+  decideResolve: (row?: { open?: boolean }) => ({ state: row?.open ? 'open' : 'none' }) }));
 
 const period = 'a'.repeat(48);
 const intent = { version: 1, intentId: 'close:invoice-1', companyId: 'c', driverId: 'd',
@@ -67,6 +67,26 @@ test('ends exact job period once and returns same receipt on retry', async () =>
   const count = writes.length;
   expect(await run({ operation: 'end_for_job', intent })).toMatchObject({ ended: true, alreadyEnded: true });
   expect(writes).toHaveLength(count);
+});
+
+test('after a dispatch cut, explicit end closes the retained signed period once without touching work',async()=>{
+  const shiftId='2026-11-01_100747';
+  const activePath='jsa_active_work_periods/'+activeId;
+  const periodPath='jsa_work_periods/'+period;
+  const retained={...docs.get(periodPath),shiftId};
+  docs.set(activePath,retained);
+  docs.set(periodPath,retained);
+  docs.set('driver_shift_authority/d',{lastClosedPeriodId:shiftId});
+  expect(await run({operation:'read'})).toEqual({periodId:null}); // Job-summary contract.
+  docs.set('driver_shift_authority/d',{open:true,lastClosedPeriodId:shiftId});
+  await expect(run({operation:'end',periodId:period})).rejects.toThrow('No open');
+  expect(writes).toHaveLength(0);
+  docs.set('driver_shift_authority/d',{lastClosedPeriodId:shiftId});
+  await expect(run({operation:'end',periodId:period})).resolves.toMatchObject({ended:true,periodId:period});
+  expect(writes).toEqual([activePath,periodPath]);
+  await expect(run({operation:'end',periodId:period})).resolves.toMatchObject({ended:true});
+  expect(writes).toHaveLength(2);
+  expect(docs.get('invoices/invoice-1')?.status).toBe('closed');
 });
 
 test('changed ticket or period cannot replay the receipt', async () => {

@@ -17,6 +17,11 @@ export async function readShiftJsaPreview(deps:ShiftPreviewDeps,owner:{companyId
   const home=await readJsaHomeState({...deps,shift:async()=>shift},owner,{protocolVersion:1,operation:'read'});
   return {...base,record:('record' in home?home.record:null)||null};
  }
+ const home=await readJsaHomeState({...deps,shift:async()=>shift},owner,{protocolVersion:1,operation:'read'});
+ if(home.action==='resume' && 'record' in home && home.record){
+  const closePeriodId=home.active?.kind==='governed' && 'jsaPeriodId' in home ? home.jsaPeriodId : undefined;
+  return {...base,record:home.record,...(closePeriodId?{closePeriodId}:{})};
+ }
  const history=await deps.history();
  const checked=(rows:Row[])=>{if(rows.length>2000||rows.some(r=>r.companyId!==owner.companyId||r.driverId!==owner.driverId))throw Error('scope_or_size');return rows;};
  const candidates=[
