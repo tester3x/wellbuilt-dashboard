@@ -15,7 +15,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSessionDeepLinkState } from '@/lib/useSessionDeepLinkState';
 import { pruneExpandedGroups } from '@/lib/expandedGroupsRestoreCore';
 import { isActiveDispatchCard, isCancelledDispatchCard } from '@/lib/dispatchActiveVisibility';
-import { isDriverBuiltDispatch, reassignmentBlockedReason, reassignmentFailureMessage } from '@/lib/dispatchReassignmentNotice';
+import { canReassignWaitingProduction, isDriverBuiltDispatch, reassignmentBlockedReason, reassignmentFailureMessage } from '@/lib/dispatchReassignmentNotice';
 import { operationalDriverName } from '@/lib/operationalDriverName';
 import { preferredDropoff } from '@/lib/preferredDropoff';
 import { WaterOrderBuilder } from '@/components/WaterOrderBuilder';
@@ -1680,10 +1680,21 @@ function DispatchPageInner() {
   // level basis is still stale (pre-pull) — prevents the completed→reappear flash.
   const suppressCompletedReentry = (w: WellResponse): boolean => {
     if (pwAssignmentByWell.has(w.wellName) || (w.ndicName && pwAssignmentByWell.has(w.ndicName))) return false; // active assignment takes precedence
-    const c = pwCompletedByWell.get(w.wellName) || (w.ndicName ? pwCompletedByWell.get(w.ndicName) : undefined);
-    if (!c) return false;
-    return isStaleCompletedReentry({ basisMs: wellBasisMs(w), completedAssignedMs: c.assignedMs });
+    return hasStaleCompletedReading(w);
   };
+
+  function hasStaleCompletedReading(well: WellResponse): boolean {
+    const completed = pwCompletedByWell.get(well.wellName) || (well.ndicName ? pwCompletedByWell.get(well.ndicName) : undefined);
+    return !!completed && isStaleCompletedReentry({ basisMs: wellBasisMs(well), completedAssignedMs: completed.assignedMs });
+  }
+
+  function pwOverlapWarning(well: WellResponse): string | undefined {
+    const existing = pwAssignmentByWell.get(well.wellName) || (well.ndicName ? pwAssignmentByWell.get(well.ndicName) : undefined);
+    if (!existing) return undefined;
+    const age = existing.assignedMs ? ' · assigned ' + formatDispatchTime(existing.job.assignedAt) : '';
+    return 'Existing PW work: ' + existing.driver + ' · ' + existing.status.replace(/_/g, ' ')
+      + ' · ' + remainingDispatchLoads(existing.job) + ' remaining' + age + '. Check for overlapping loads.';
+  }
 
   // Route-scoped well collection: all tab counts and queue views derive from this
   // collection when a route filter is active; 'all' yields the full company catalog.
@@ -1935,14 +1946,12 @@ function DispatchPageInner() {
         && !suppressCompletedReentry(well);
       if (well.isDown || well.currentLevel === 'DOWN' || well.pipelineOperation?.mode === 'running') return false;
       const facts = availableWellFacts(well, asOfMs, dispatchPlanningLoadBbls);
-      return facts.pullableBarrels != null && facts.pullableBarrels > 0
-        && !pwAssignmentByWell.has(well.wellName)
-        && !(well.ndicName && pwAssignmentByWell.has(well.ndicName))
-        && !suppressCompletedReentry(well);
+      return facts.pullableBarrels != null && facts.pullableBarrels > 0 && !hasStaleCompletedReading(well);
     })
       .map(well => ({ id: `well:${well.wellName}`, title: well.ndicName || well.wellName,
       kind: well.routeType === 'freshwater' ? 'service' as const : 'production' as const, subtitle: `${well.route || 'No route'} · ${formatTTP(well, asOfMs)}`,
       wellFacts: well.routeType === 'freshwater' ? undefined : availableWellFacts(well, asOfMs, dispatchPlanningLoadBbls),
+      overlapWarning: well.routeType === 'freshwater' ? undefined : pwOverlapWarning(well),
       priority: classifyWell(well, asOfMs, { loadBbls: dispatchPlanningLoadBbls }).sortOrder })),
   ], [routeWells, asOfMs, dispatchPlanningLoadBbls, pwAssignmentByWell, pwCompletedByWell, projects, dispatches, chatRequestJobs, pausedWellKeys]);
   const [verifiedDispatchInvoices, setVerifiedDispatchInvoices] = useState<Record<string, { invoiceDocId: string; group?: string; dropoff?: string }>>({});
@@ -2006,9 +2015,7 @@ function DispatchPageInner() {
     let blockedReason: string | undefined;
     if (well.routeType === 'freshwater') blockedReason = 'This source is freshwater. Review the requested well and job type.';
     else if (well.pipelineOperation?.mode === 'running') blockedReason = 'The pipeline is running at this well.';
-    else if (pwAssignmentByWell.has(well.wellName) || (well.ndicName && pwAssignmentByWell.has(well.ndicName))) {
-      blockedReason = 'This well already has an active Production Water assignment.';
-    } else if (suppressCompletedReentry(well)) blockedReason = 'Waiting for a new well reading after the last assignment.';
+    else if (hasStaleCompletedReading(well)) blockedReason = 'Waiting for a new well reading after the last assignment.';
     return { markedDown, blockedReason, facts };
   }
 
@@ -2026,6 +2033,7 @@ function DispatchPageInner() {
       driverName: operationalDriverName(driver),
       maxLoads: needsReview ? 0 : 20,
       reviewReason: needsReview,
+      overlapWarning: pwOverlapWarning(well),
     };
   }
 
@@ -2339,7 +2347,8 @@ function DispatchPageInner() {
     const loadCount = quick?.loads ?? assignLoadCount;
     if (!target || !driverKey) return;
     const fromChat = quick ? quick.chat : builderChatRequest;
-    if (quick && (pwAssignmentByWell.has(target.wellName) || (target.ndicName && pwAssignmentByWell.has(target.ndicName))))
+    if (quick && target.routeType === 'freshwater' &&
+        (pwAssignmentByWell.has(target.wellName) || (target.ndicName && pwAssignmentByWell.has(target.ndicName))))
       throw new Error('This well is already assigned. Refresh the board before assigning again.');
     setAssigning(true);
     try {
@@ -3112,6 +3121,18 @@ function DispatchPageInner() {
         setReassignError(blocked);
         return;
       }
+      let expectedWaitingPw: { driverId: string; assignedAtMs: number } | undefined;
+      if (reassignMode === 'in_place' && reassignJob.jobType === 'pw') {
+        const assignedAtMs = reassignJob.assignedAt?.toMillis?.();
+        const driverId = reassignJob.driverId;
+        if (!currentJob || !canReassignWaitingProduction(currentJob) || assignedDriver?.key === driver.key ||
+            !driverId || !assignedAtMs || currentJob.driverId !== driverId || currentJob.assignedAt?.toMillis?.() !== assignedAtMs) {
+          setReassignError('This transfer needs a waiting Production Water assignment and a different receiving driver.');
+          return;
+        }
+        assertCanPredispatch(driver);
+        expectedWaitingPw = { driverId, assignedAtMs };
+      }
       const driverFirstName = driver.legalName ? driver.legalName.split(' ')[0] : driver.displayName;
 
       // ── In-place reassign (assigned-but-not-started): update the SAME dispatch
@@ -3125,6 +3146,7 @@ function DispatchPageInner() {
             assignedAt: Timestamp.now(),
             assignedBy: user?.email || 'dashboard',
             status: 'pending', // hand the same job to the new driver
+            ...(expectedWaitingPw ? { expectedWaitingPw } : {}),
           });
         }
         setMessage(`Reassigned ${reassignJob.ndicWellName || reassignJob.wellName} to ${driverFirstName}`);
@@ -3867,9 +3889,8 @@ function DispatchPageInner() {
               || (well.routeType !== 'freshwater' && (well.isDown || well.currentLevel === 'DOWN' || well.pipelineOperation?.mode === 'running'
               || liveFacts.pullableBarrels == null || liveFacts.pullableBarrels <= 0
               ))
-              || suppressCompletedReentry(well)
-              || pwAssignmentByWell.has(well.wellName) || (well.ndicName && pwAssignmentByWell.has(well.ndicName)))
-              throw new Error('This well is no longer eligible for assignment. Review its current status.');
+               || hasStaleCompletedReading(well))
+               throw new Error('This well is no longer eligible for assignment. Review its current status.');
             const driver = drivers.find(row => row.key === driverKey);
             if (!driver || preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title))
               throw new Error('This driver is unavailable on the planned date. Review their schedule.');
@@ -3881,13 +3902,13 @@ function DispatchPageInner() {
             const driver = drivers.find(row => row.key === driverKey);
             if (!driver || preDispatchBlocked(driver, builderShiftDate, driverShiftDot(driver).title))
               throw new Error('This driver is unavailable on the planned date. Review their schedule.');
-            if (hasActiveDriverCommitment(dispatches, drivers, driverKey))
-              throw new Error('This driver has another active job. Refresh and review their current work.');
             const sourceRows = dispatches.filter(row => isActiveDispatchCard(row)
               && (jobId.startsWith('project:') ? row.projectId === jobId.slice(8)
                 : jobId.startsWith('service:') ? row.serviceGroupId === jobId.slice(8)
                   : jobId.startsWith('dispatch:') ? row.id === jobId.slice(9) : false));
             const source = sourceRows[0];
+            if (source?.jobType !== 'pw' && hasActiveDriverCommitment(dispatches, drivers, driverKey))
+              throw new Error('This driver has another active job. Refresh and review their current work.');
             if (!source || source.companyId !== viewedCompanyId || !['service', 'pw'].includes(source.jobType)
               || source.builderOwnership?.kind === 'driver' || source.source === 'driver' || source.splitGroupId
               || !source.wellName?.trim() || (source.jobType === 'service' && !source.disposal?.trim()) || !source.jobTypeId || !source.packageId
@@ -4025,7 +4046,12 @@ function DispatchPageInner() {
                   </dl>
                   {canCreateDispatch && user?.role !== 'demo_viewer' && <div className="dispatch-board-drawer-actions">
                     {row.jobType === 'service' && <button type="button" onClick={() => { openEditSwModal(row); setBoardFocus(null); }}>Edit service work</button>}
-                    {(row.status === 'pending' || row.status === 'accepted') && !isDriverBuiltDispatch(row) && <button type="button" onClick={() => { openReassignModal(row); setBoardFocus(null); }}>Reassign driver</button>}
+                    {(row.status === 'pending' || row.status === 'accepted') && isDriverBuiltDispatch(row) && row.jobType === 'pw' &&
+                      <p role="status">{reassignmentBlockedReason(row)}</p>}
+                    {(row.status === 'pending' || row.status === 'accepted') && !isDriverBuiltDispatch(row) && row.jobType !== 'pw' &&
+                      <button type="button" onClick={() => { openReassignModal(row); setBoardFocus(null); }}>Reassign driver</button>}
+                    {row.jobType === 'pw' && canReassignWaitingProduction(row) &&
+                      <button type="button" onClick={() => { openReassignInPlace(row); setBoardFocus(null); }}>Transfer waiting assignment</button>}
                     {canChangeCrew && member && (row.jobType !== 'pw' || productionIntent) && <button type="button" onClick={() => {
                       if (productionIntent && productionIntent !== 'undo' && !window.confirm(productionIntent === 'finish_current'
                         ? 'Cancel later loads? The driver will finish the current load.' : 'Cancel this unstarted load?')) return;
@@ -4364,6 +4390,9 @@ function DispatchPageInner() {
                     </p>}
                     {builderChatIssue && <p role="status" className="text-sm text-amber-200">
                       {builderChatIssue}
+                    </p>}
+                    {assignTarget && assignTarget.routeType !== 'freshwater' && pwOverlapWarning(assignTarget) && <p className="text-sm text-amber-200">
+                      {pwOverlapWarning(assignTarget)}
                     </p>}
                     {/* Loads + Notes — loads greyed in multi-well mode */}
                     <div className="flex gap-2">

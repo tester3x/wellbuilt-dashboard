@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { reassignmentBlockedReason, reassignmentFailureMessage } from '../dispatchReassignmentNotice';
+import { canReassignWaitingProduction, reassignmentBlockedReason, reassignmentFailureMessage } from '../dispatchReassignmentNotice';
 
 test('started and paused jobs explain the driver, stage and safe next steps', () => {
   const text = reassignmentBlockedReason({ wellName: 'Example 5', driverName: 'Test Driver', status: 'in_progress', driverStage: 'en_route_pickup' })!;
@@ -41,26 +41,31 @@ function visit(node: ts.Node) {
 }
 visit(ast); assert.ok(handler);
 const js = ts.transpileModule(handler + '\nsubmitReassign;', { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
-function harness(status: string, mode = 'in_place', failure?: unknown, origin: Record<string, string> = {}) {
+function harness(status: string, mode = 'in_place', failure?: unknown, origin: Record<string, unknown> = {}, production = false) {
   const writes: string[] = [], errors: string[] = [], messages: string[] = [], busy: boolean[] = [];
   let finish!: (value: unknown) => void;
   const read = new Promise(resolve => { finish = resolve; });
-  const original = { id: 'dispatch-test', wellName: 'Example 5', status: 'pending', driverName: 'Source Driver', loadCount: 1 };
+  const original = { id: 'dispatch-test', wellName: 'Example 5', status: 'pending', driverName: 'Source Driver', loadCount: 1,
+    ...(production ? { jobType: 'pw', driverId: 'source-driver', assignedAt: { toMillis: () => 1000 } } : {}) };
+  const updates: { id: string; record: Record<string, unknown> }[] = [];
   const scope = {
     reassignJob: original, reassignDriverHash: 'target', reassignMode: mode, reassignLoads: 0,
     drivers: [{ key: 'target', legalName: 'Target Driver', displayName: 'Target Driver' }],
     user: { email: 'office@example.test' }, setReassigning: (value: boolean) => busy.push(value), setReassignError: (value: string) => errors.push(value),
     getFirestoreDb: () => ({}), doc: () => ({}), getDocFromServer: () => read,
     resolveDispatchDriver: () => ({ displayName: 'Source Driver' }), operationalDriverName: () => 'Source Driver',
-    reassignmentBlockedReason, reassignmentFailureMessage,
+    canReassignWaitingProduction, reassignmentBlockedReason, reassignmentFailureMessage, assertCanPredispatch: () => {},
     Timestamp: { now: () => ({}) }, assignmentIdentityForDriver: () => ({ driverId: 'target' }),
-    staffUpdateDispatch: async () => { if (failure) throw failure; writes.push('update'); },
+    staffUpdateDispatch: async (id: string, record: Record<string, unknown>) => {
+      if (failure) throw failure;
+      updates.push({ id, record }); writes.push('update');
+    },
     staffCreateDispatch: async () => { writes.push('create'); }, staffCancelDispatch: async () => { writes.push('cancel'); },
     setMessage: (value: string) => messages.push(value), setReassignJob: () => {}, setReassignDriverHash: () => {}, setReassignMode: () => {},
     finalizeAction: () => {}, setTimeout: () => 0,
   };
   const invoke = runInNewContext(js, scope) as () => Promise<void>;
-  return { writes, errors, messages, busy, invoke, finish: () => finish({ id: original.id, exists: () => true, data: () => ({ ...original, ...origin, status }) }) };
+  return { writes, updates, errors, messages, busy, invoke, finish: () => finish({ id: original.id, exists: () => true, data: () => ({ ...original, ...origin, status }) }) };
 }
 
 test('a driver starting after the modal opened blocks both reassignment paths before any write', async () => {
@@ -84,4 +89,22 @@ test('driver-owned queued jobs cannot create a replacement or change ownership t
 test('a server refusal stays in the modal instead of an expiring page banner', async () => {
   const h = harness('pending', 'in_place', Error('invalid_transition:in_progress->pending')), work = h.invoke();
   h.finish(); await work; assert.match(h.errors.at(-1)!, /changed state/); assert.deepEqual(h.messages, []); assert.equal(h.busy.at(-1), false);
+});
+
+test('waiting PW transfers target the original ID and carry its expected owner and revision', async () => {
+  const h = harness('pending', 'in_place', undefined, {}, true), work = h.invoke();
+  h.finish(); await work;
+  assert.deepEqual(h.writes, ['update']);
+  assert.equal(h.updates[0].id, 'dispatch-test');
+  assert.equal(JSON.stringify(h.updates[0].record.expectedWaitingPw), JSON.stringify({ driverId: 'source-driver', assignedAtMs: 1000 }));
+  assert.equal(h.updates[0].record.loadCount, undefined);
+});
+
+test('a changed owner, attached invoice, or driver-owned PW source stops the transfer', async () => {
+  for (const change of [{ driverId: 'another-driver' }, { invoiceDocId: 'invoice' }, { builderOwnership: { kind: 'driver' } }]) {
+    const h = harness('pending', 'in_place', undefined, change, true), work = h.invoke();
+    h.finish(); await work;
+    assert.deepEqual(h.writes, []);
+    assert.ok(h.errors.at(-1));
+  }
 });

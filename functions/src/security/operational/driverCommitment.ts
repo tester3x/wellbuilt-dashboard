@@ -131,8 +131,8 @@ export function conflictingCommitment(
     // Planned split stops are one job family. A different independent job is
     // never silently made current or queued behind it.
     if (group && job.splitGroupId === group) continue;
-    // Only the server-verified PW chat birth requests this narrow exception.
-    // It creates pending loads, not permission to start another active job.
+    // The verified PW staff birth may queue pending loads. Starting a
+    // different job still requires the driver-side authority checks.
     if (input.source === 'staff' && input.allowPendingProductionWater === true) continue;
     if (input.source === 'driver' && input.verifiedHaulGroupId && input.verifiedHaulAnchorId
       && (job.id === input.verifiedHaulAnchorId || job.haulGroupId === input.verifiedHaulGroupId)) continue;

@@ -164,6 +164,15 @@ export async function writeDispatchWithVerifiedAccess(
     const incoming = (raw.record && typeof raw.record === 'object' && !Array.isArray(raw.record))
       ? { ...(raw.record as Record<string, unknown>) }
       : {};
+    const expectedWaitingPw = incoming.expectedWaitingPw as { driverId?: unknown; assignedAtMs?: unknown } | undefined;
+    if ('expectedWaitingPw' in incoming) {
+      if (op !== 'update' || !expectedWaitingPw || !isCanonicalDriverId(expectedWaitingPw.driverId) ||
+          typeof expectedWaitingPw.assignedAtMs !== 'number' || !Number.isFinite(expectedWaitingPw.assignedAtMs) ||
+          expectedWaitingPw.assignedAtMs <= 0 || incoming.status !== 'pending') {
+        throw new httpsV2.HttpsError('invalid-argument', 'invalid_waiting_pw_transfer');
+      }
+      delete incoming.expectedWaitingPw;
+    }
     const allow = op === 'update' ? DISPATCH_UPDATE_ALLOWLIST : DISPATCH_CREATE_ALLOWLIST;
     const serialized = serializeStaffDispatchRecord(incoming, allow);
     if (!serialized.ok) throwDecided(serialized);
@@ -386,7 +395,9 @@ export async function writeDispatchWithVerifiedAccess(
             companyId: decided.companyId, driverId: fields.driverId,
             dispatchId: id.dispatchId,
             source: 'staff',
-            allowPendingProductionWater: !!chatLoads && jobType.jobTypeId === 'pw',
+            // Staff can queue a separate PW job without promoting it to active work.
+            allowPendingProductionWater: decided.status === 'pending' && jobType.jobTypeId === 'pw'
+              && (origin === 'staff' || !!chatLoads),
             splitGroupId: typeof fields.splitGroupId === 'string' ? fields.splitGroupId : undefined,
             staffBatchId: typeof fields.staffBatchId === 'string' ? fields.staffBatchId : undefined,
           });
@@ -453,6 +464,17 @@ export async function writeDispatchWithVerifiedAccess(
       if (decided.idempotent) {
         return { idempotent: true as const, dispatchId };
       }
+      if (expectedWaitingPw) {
+        const assignedAt = job?.assignedAt as { toMillis?: () => number } | undefined;
+        if (!job || job.jobType !== 'pw' || job.status !== 'pending' || job.driverId !== expectedWaitingPw.driverId ||
+            assignedAt?.toMillis?.() !== expectedWaitingPw.assignedAtMs ||
+            job.driverStage || job.acceptedAt || job.startedAt || job.loadsCompleted || job.lastPullPacketId ||
+            job.invoiceDocId || job.invoiceNumber || job.ticketNumber || job.splitGroupId ||
+            job.dispatchLoadGroupId || job.projectId || job.serviceGroupId || job.ticketSeriesId || job.invoiceSeriesId ||
+            job.removalState || job.type === 'transfer') {
+          throw new httpsV2.HttpsError('failed-precondition', 'waiting_pw_assignment_changed');
+        }
+      }
       const bindGate = rejectBindingMutation(job || {}, incoming);
       if (!bindGate.ok) throwDecided(bindGate);
       if (op === 'cancel') {
@@ -475,6 +497,20 @@ export async function writeDispatchWithVerifiedAccess(
         fields.status = decided.status;
       } else {
         delete fields.status;
+      }
+      if (expectedWaitingPw && job) {
+        if (!fields.driverId || fields.driverId === job.driverId) {
+          throw new httpsV2.HttpsError('failed-precondition', 'waiting_pw_receiving_driver_required');
+        }
+        // The assignment change and its audit entry commit together on the original ID.
+        tx.create(ref.collection('assignment_transfers').doc(), {
+          fromDriverId: job.driverId,
+          toDriverId: fields.driverId,
+          previousAssignedAt: job.assignedAt,
+          previousAssignedBy: job.assignedBy ?? null,
+          actorUid: access.uid,
+          transferredAt: FieldValue.serverTimestamp(),
+        });
       }
       tx.update(ref, {
         ...fields,

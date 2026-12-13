@@ -1,8 +1,39 @@
-type Job = { wellName?: string; ndicWellName?: string; driverName?: string; driverFirstName?: string; status?: string; driverStage?: string; source?: string; assignedBy?: string };
+type Job = { wellName?: string; ndicWellName?: string; driverName?: string; driverFirstName?: string; status?: string; driverStage?: string; source?: string; assignedBy?: string; builderOwnership?: { kind?: string }; driverCreateAssignedAt?: unknown };
+type WaitingProductionJob = Job & {
+  id?: string;
+  driverId?: string;
+  assignedAt?: { toMillis?: () => number };
+  jobType?: string;
+  type?: string;
+  removalState?: string;
+  loadsCompleted?: number;
+  acceptedAt?: unknown;
+  startedAt?: unknown;
+  lastPullPacketId?: string;
+  invoiceDocId?: string;
+  invoiceNumber?: string;
+  ticketNumber?: string;
+  splitGroupId?: string;
+  dispatchLoadGroupId?: string;
+  projectId?: string;
+  serviceGroupId?: string;
+  ticketSeriesId?: string;
+  invoiceSeriesId?: string;
+};
 
 export function isDriverBuiltDispatch(job: Job): boolean {
   const assignedBy = job.assignedBy?.trim() || '';
-  return job.source?.trim() === 'driver' || assignedBy === 'driver' || assignedBy.startsWith('driver:');
+  return job.builderOwnership?.kind === 'driver' || job.driverCreateAssignedAt != null ||
+    job.source?.trim() === 'driver' || assignedBy === 'driver' || assignedBy.startsWith('driver:');
+}
+
+export function canReassignWaitingProduction(job: WaitingProductionJob): boolean {
+  return !!job.id && !!job.driverId && !!job.assignedAt?.toMillis?.() &&
+    !job.removalState && job.type !== 'transfer' && job.jobType === 'pw' && job.status === 'pending' && !isDriverBuiltDispatch(job) &&
+    !job.driverStage && !job.acceptedAt && !job.startedAt && !job.loadsCompleted && !job.lastPullPacketId &&
+    !job.invoiceDocId && !job.invoiceNumber && !job.ticketNumber &&
+    !job.splitGroupId && !job.dispatchLoadGroupId && !job.projectId && !job.serviceGroupId &&
+    !job.ticketSeriesId && !job.invoiceSeriesId;
 }
 
 export function reassignmentBlockedReason(job: Job | null): string | null {
@@ -35,6 +66,7 @@ export function reassignmentFailureMessage(error: unknown): string {
   if (message.includes('driver_built_job_owned_by_builder')) return 'Dispatch cannot reassign a driver-built job. The original job builder owns it, including while it is queued. Ask the builder to manage it in WB T.';
   if (/permission-denied|unauthenticated/.test(code)) return 'Reassignment was not confirmed. Your account could not authorize this change. Sign in again or contact your administrator.';
   if (/unavailable|deadline-exceeded/.test(code)) return 'Reassignment was not confirmed by the server. Check your connection and retry; your selection is still here.';
+  if (message.includes('waiting_pw_assignment_changed')) return 'The waiting assignment changed before the transfer was saved. Refresh Dispatch and verify the current driver and status.';
   if (/invalid_transition/.test(message)) return 'The job changed state while you were reassigning it. Refresh Dispatch and check whether the driver has started it. An empty started job must be cancelled or returned to the queue first; a loaded job needs Load Transfer.';
   return `Reassignment was not confirmed. ${message.replace(/^FirebaseError:\s*/i, '')}`;
 }

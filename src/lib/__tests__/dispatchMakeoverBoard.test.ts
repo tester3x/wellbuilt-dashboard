@@ -73,3 +73,23 @@ test('repeated chat requests display one full card and preserve the selected qua
   assert.equal((html.match(/<span>Review<\/span><\/button>/g) || []).length, 3);
   assert.doesNotMatch(html, /Assign to /);
 });
+
+test('an active driver can be selected for additional PW with an overlap notice', () => {
+  const html = renderToStaticMarkup(createElement(DispatchMakeoverBoard, {
+    drivers: [{ key: 'a', name: 'Alex', eligible: true, onShift: true, activeJobs: 1, queuedJobs: 0 }],
+    active: [], loading: false, canAssign: true,
+    available: [{
+      id: 'chat:another', title: 'Example Federal 6-1H', kind: 'production',
+      chatRequesterId: 'driver-a', chatRequesterName: 'Alex', chatRequestedType: 'Production Water',
+      chatRequestedLoads: 1, subtitle: 'Requested 1 load',
+    }],
+    getRequestAssignment: () => ({
+      driverName: 'Alex', maxLoads: 20, overlapWarning: 'Existing PW work: Alex. Check for overlapping loads.',
+    }),
+    onDirectAssignRequest: async () => {}, onAssign: async () => {}, onOpen: () => {},
+    onCreate: () => {}, onCompleted: () => {},
+  }));
+  assert.match(html, /aria-label="Select Alex"(?! disabled)/);
+  assert.match(html, /Existing PW work: Alex. Check for overlapping loads./);
+  assert.match(html, /Assign to Alex/);
+});

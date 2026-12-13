@@ -41,7 +41,7 @@ export interface BoardCrewMember { dispatchId: string; driverKey?: string; name:
   pickup?: string; actualBarrels?: number }
 export interface BoardJob { id: string; title: string; kind: 'service' | 'production' | 'project';
   subtitle?: string; status?: string; driver?: string; crew?: string[]; crewMembers?: BoardCrewMember[]; groupId?: string;
-  loads?: number; priority?: number; assignable?: boolean; requiredBarrels?: number; estimatedLoads?: number;
+  loads?: number; priority?: number; assignable?: boolean; requiredBarrels?: number; estimatedLoads?: number; overlapWarning?: string;
   hauledBarrels?: number; remainingBarrels?: number; needsDriver?: boolean; coverageUnknown?: boolean; requestedDrivers?: number;
   pickup?: string; dropoff?: string; stage?: string; destination?: string; stageUpdatedAt?: unknown;
   stageCode?: string; loadsCompleted?: number; loadsAssigned?: number; stageKnown?: boolean;

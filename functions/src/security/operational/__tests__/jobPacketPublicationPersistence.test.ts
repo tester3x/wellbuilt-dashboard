@@ -25,7 +25,8 @@ const UID = 'g019-test-staff';
 const PACKAGE = 'g019-water';
 const INITIAL_TIME = '2026-01-02T03:04:05.006Z';
 type Doc = Record<string, unknown>;
-type Ref = { path: string; get: () => Promise<{ exists: boolean; data: () => Doc | undefined }> };
+type Ref = { path: string; get: () => Promise<{ exists: boolean; data: () => Doc | undefined }>;
+  collection: (name: string) => { doc: (id?: string) => Ref } };
 type Write = { op: 'create' | 'update'; path: string; data: Doc };
 
 // Preserve SDK objects, including their prototypes; never JSON-normalize reads.
@@ -70,7 +71,8 @@ class FirebaseIo {
   firestore = {
     collection: (name: string) => ({ doc: (id: string): Ref => {
       const path = `${name}/${id}`;
-      return { path, get: async () => this.snapshot(path) };
+      return { path, get: async () => this.snapshot(path),
+        collection: child => ({ doc: (id = 'audit-test') => this.firestore.collection(path + '/' + child).doc(id) }) };
     } }),
     runTransaction: async <T>(callback: (tx: {
       get: (ref: Ref) => Promise<ReturnType<FirebaseIo['snapshot']>>;
@@ -110,6 +112,11 @@ class FirebaseIo {
 
   database = {
     ref: (path: string) => {
+      if (path === 'drivers/profiles/receiving-driver') {
+        return { once: async () => ({ exists: () => true, val: () => ({
+          active: true, companyId: COMPANY, displayName: 'Receiving Driver', legalName: 'Receiving Driver',
+        }) }) };
+      }
       if (path !== 'well_config') throw new Error('unexpected_rtdb_path');
       return { once: async (event: string) => {
         expect(event).toBe('value');
@@ -212,6 +219,32 @@ describe('G-019 real publication persistence to dispatch binding', () => {
       contentHash: published.contentHash, policyHash: published.policyHash,
     });
     expect(await dispatch()).toMatchObject({ ok: true, result: 'already_exists' });
+  });
+
+  it('moves the original waiting staff PW assignment and atomically audits its former owner', async () => {
+    const assignedAt = Timestamp.fromMillis(5000);
+    const waiting = { companyId: COMPANY, driverId: 'source-driver', jobType: 'pw', status: 'pending',
+      wellName: 'Test Well', disposal: 'Test Disposal', loadCount: 1, notes: 'Original instructions', assignedAt };
+    const current = { ...waiting, driverId: 'receiving-driver', status: 'in_progress', driverStage: 'on_site_pickup' };
+    io.docs.set('dispatches/current', current);
+    const transfer = () => staffWriteDispatch.run({
+      auth: { uid: UID, token: {} },
+      data: { op: 'update', dispatchId: 'waiting', record: { driverId: 'receiving-driver',
+        status: 'pending', expectedWaitingPw: { driverId: 'source-driver', assignedAtMs: 5000 } } },
+    } as never);
+
+    io.docs.set('dispatches/waiting', { ...waiting, driverStage: 'on_site_pickup' });
+    await expect(transfer()).rejects.toThrow('waiting_pw_assignment_changed');
+    expect(io.committed).toHaveLength(0);
+    io.docs.set('dispatches/waiting', waiting);
+    await expect(transfer()).resolves.toMatchObject({ dispatchId: 'waiting' });
+    expect(io.docs.get('dispatches/waiting')).toMatchObject({ ...waiting, driverId: 'receiving-driver' });
+    expect(io.docs.get('dispatches/current')).toEqual(current);
+    expect(io.docs.get('dispatches/waiting/assignment_transfers/audit-test')).toMatchObject({
+      fromDriverId: 'source-driver', toDriverId: 'receiving-driver', previousAssignedAt: assignedAt, actorUid: UID,
+    });
+    await expect(transfer()).rejects.toThrow('waiting_pw_assignment_changed');
+    expect(io.committed).toHaveLength(2);
   });
 
   it('captures one timestamp outside transaction retries for revision, receipt and head', async () => {
