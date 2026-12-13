@@ -164,7 +164,7 @@ body {
 .dispatch-makeover-panel header h2 small {font-size:.73em;color:#bfcbd4;}
 .dispatch-makeover-card.driver-card {padding:.65rem .75rem;margin-bottom:.45rem;min-height:4.15rem;background:linear-gradient(120deg,#17242d,#111e27);border:1px solid #3b4f5c;border-left-width:5px;border-radius:.65rem;box-shadow:0 5px 12px #0004;}
 .dispatch-makeover-card.driver-card[data-driver-state="ready"] {border-left-color:#40ee3b;box-shadow:0 5px 12px #0004,inset 3px 0 #40ee3b;}
-.dispatch-makeover-card.driver-card[data-driver-state="assigned"] {border-left-color:#249dff;box-shadow:0 5px 12px #0004,inset 3px 0 #249dff;}
+.dispatch-makeover-card.driver-card[data-driver-state="assigned"] {border-left-color:#f3c758;box-shadow:0 5px 12px #0004,inset 3px 0 #f3c758;}
 .dispatch-makeover-card.driver-card[data-driver-state="off"] {border-left-color:#6f8591;box-shadow:0 5px 12px #0004,inset 3px 0 #6f8591;}
 .dispatch-makeover-card.driver-card.selected {background:#0b344d;border-color:#159dff;box-shadow:0 0 0 1px #159dff,inset 4px 0 #159dff;}
 .dispatch-makeover-panel.drivers > header {display:grid;grid-template-columns:minmax(0,1fr);gap:.28rem;align-items:start;}
@@ -172,7 +172,7 @@ body {
 .dispatch-driver-name {grid-column:1/-1;grid-row:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#f0f7fc;font-size:1rem;line-height:1.2;}
 .dispatch-driver-status {grid-column:2;grid-row:2;justify-self:start;color:#bfd0db;font-size:.75rem;font-weight:600;white-space:nowrap;}
 .dispatch-makeover-card.driver-card[data-driver-state="ready"] .dispatch-driver-status {color:#86eca8;}
-.dispatch-makeover-card.driver-card[data-driver-state="assigned"] .dispatch-driver-status {color:#9fd5fb;}
+.dispatch-makeover-card.driver-card[data-driver-state="assigned"] .dispatch-driver-status {color:#f3d486;}
 .dispatch-driver-check {grid-column:1;grid-row:2;width:1.2rem;height:1.2rem;border-width:2px;border-radius:.3rem;}
 .dispatch-driver-selection-status {font-size:.78rem;margin:0;padding:0;flex-wrap:wrap;justify-content:space-between;}
 .dispatch-driver-selection-status .selected-count {padding:.2rem .55rem;background:#12dce6;color:#07171d;font-weight:800;border-radius:.4rem;}

@@ -94,9 +94,29 @@ test('a queue draft needs the exact selected pickup, destination, quantity, load
   ]) expect(parseQueuedProjectDraft(invalid)).toBeNull();
 });
 
-test('verified staff PW advance reservations do not change existing work or authorize driver bypass', () => {
+test('verified staff pending reservations do not change existing work or authorize driver bypass', () => {
   const jobs = [{id:'active',companyId:'company-a',driverId:'driver-a',status:'in_progress'}];
-  expect(conflictingCommitment(jobs,{...input,source:'staff',allowPendingProductionWater:true})).toBeNull();
+  expect(conflictingCommitment(jobs,{...input,source:'staff',allowPendingStaffAssignment:true})).toBeNull();
   expect(conflictingCommitment(jobs,{...input,source:'staff'})).toBe('active');
-  expect(conflictingCommitment(jobs,{...input,source:'driver',allowPendingProductionWater:true})).toBe('active');
+  expect(conflictingCommitment(jobs,{...input,source:'driver',allowPendingStaffAssignment:true})).toBe('active');
+});
+
+test('another pending staff job preserves the active job and queued-project predecessor', async () => {
+  const current = { id: 'current', companyId: input.companyId, driverId: input.driverId, status: 'in_progress' };
+  const guard = { lastDispatchId: 'current', next: [{ afterDispatchId: 'current' }] };
+  const query = { kind: 'query' };
+  const writes: unknown[] = [];
+  const db = { collection: () => ({ doc: () => ({}), where: () => query }) };
+  const tx = {
+    get: async (ref: unknown) => ref === query ?
+      { docs: [{ id: current.id, data: () => current }] } : { data: () => guard },
+    set: (_ref: unknown, patch: unknown) => writes.push(patch),
+  };
+  await expect(reserveDriverCommitment(tx as never, db as never, {
+    ...input, dispatchId: 'waiting-service', source: 'staff', allowPendingStaffAssignment: true,
+  })).resolves.toBeNull();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).not.toHaveProperty('lastDispatchId');
+  expect(writes[0]).not.toHaveProperty('next');
+  expect(current.status).toBe('in_progress');
 });

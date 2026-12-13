@@ -395,9 +395,11 @@ export async function writeDispatchWithVerifiedAccess(
             companyId: decided.companyId, driverId: fields.driverId,
             dispatchId: id.dispatchId,
             source: 'staff',
-            // Staff can queue a separate PW job without promoting it to active work.
-            allowPendingProductionWater: decided.status === 'pending' && jobType.jobTypeId === 'pw'
-              && (origin === 'staff' || !!chatLoads),
+            // Only verified staff births may queue independent service work.
+            // Automated chat remains limited to its existing PW contract.
+            allowPendingStaffAssignment: decided.status === 'pending' &&
+              (jobType.jobTypeId === 'pw' && (origin === 'staff' || !!chatLoads) ||
+               origin === 'staff' && jobType.baseJobTypeId === 'service-work' && !fields.projectId && !fields.splitGroupId),
             splitGroupId: typeof fields.splitGroupId === 'string' ? fields.splitGroupId : undefined,
             staffBatchId: typeof fields.staffBatchId === 'string' ? fields.staffBatchId : undefined,
           });

@@ -54,7 +54,7 @@ test('three selected drivers save once each; partial failure retains only remain
   assert.deepEqual(saved, ['a', 'b', 'c']);
 });
 
-test('free drivers lead, followed by projected return time and then off-shift drivers', () => {
+test('available drivers lead and status changes preserve stable name order within each group', () => {
   const rows = [
     { key: 'late', name: 'Late', eligible: true, onShift: true, activeJobs: 1, queuedJobs: 0, nextAvailableAt: 200 },
     { key: 'off', name: 'Off', eligible: true, onShift: false, activeJobs: 0, queuedJobs: 0 },
@@ -63,6 +63,8 @@ test('free drivers lead, followed by projected return time and then off-shift dr
     { key: 'free', name: 'Free', eligible: true, onShift: true, activeJobs: 0, queuedJobs: 0 },
   ];
   assert.deepEqual(sortBoardDrivers(rows).map(row => row.key), ['free', 'early', 'late', 'unknown', 'off']);
+  assert.deepEqual(sortBoardDrivers(rows.map(row => row.key === 'late' ? { ...row, working: false } : row)).map(row => row.key),
+    ['free', 'late', 'early', 'unknown', 'off']);
   assert.equal(rows[0].key, 'late', 'input roster remains untouched');
 });
 
@@ -260,4 +262,16 @@ test('verified multi-haul groups only same tenant, driver, and open-invoice link
   assert.deepEqual(group?.crewMembers?.map(member => [member.pickup, member.ticketNumber, member.invoiceNumber, member.actualBarrels]),
     [['Gabriel 4', 'T-0004', 'I-0004', 65], ['Gabriel 5', 'T-0005', 'I-0005', undefined]]);
   assert.equal(projected.length, 3);
+});
+
+test('mixed pending jobs survive current completion and only the canceled ID disappears', () => {
+  const driver = { key: 'driver-a', driverId: 'driver-a', companyId: 'company', displayName: 'Driver A' };
+  const base = { companyId: 'company', driverId: 'driver-a', driverName: 'Driver A', loadCount: 1 };
+  const pw = { ...base, id: 'pending-pw', wellName: 'North Pad', jobType: 'pw', status: 'pending', assignedAt: Date.UTC(2026, 11, 12) };
+  const sw = { ...base, id: 'pending-sw', wellName: 'South Pad', jobType: 'service', status: 'pending', assignedAt: Date.UTC(2026, 11, 13) };
+  const current = { ...base, id: 'current', wellName: 'Central Pad', jobType: 'pw', status: 'in_progress' };
+  const ids = (rows: typeof current[]) => projectActiveBoardDispatches(rows, [], [driver]).map(row => row.id);
+  assert.deepEqual(ids([current, pw, sw]), ['dispatch:current', 'dispatch:pending-pw', 'dispatch:pending-sw']);
+  assert.deepEqual(ids([{ ...current, status: 'completed' }, pw, sw]), ['dispatch:pending-pw', 'dispatch:pending-sw']);
+  assert.deepEqual(ids([{ ...current, status: 'completed' }, { ...pw, status: 'cancelled' }, sw]), ['dispatch:pending-sw']);
 });

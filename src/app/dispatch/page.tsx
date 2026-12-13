@@ -4,7 +4,7 @@ import { FreshWaterRate } from '@/components/FreshWaterRate';
 import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
 import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
 import { fillEmptyDraftField, parseJobRequest } from '@/lib/dispatchJobRequestParser';
-import { activeDispatchDropoff, actualCompletedInvoiceBarrels, dispatchMatchesBoardFocus, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, resolveBoardChatWell, type BoardCrewMember, type BoardJob, type ProductionCancellation } from '@/lib/dispatchMakeover';
+import { activeDispatchDropoff, actualCompletedInvoiceBarrels, dispatchMatchesBoardFocus, projectActiveBoardDispatches, projectBarrelProgress, resolveBoardChatWell, type BoardCrewMember, type BoardJob, type ProductionCancellation } from '@/lib/dispatchMakeover';
 import { availableWellFacts, chatWellReadingIssue } from '@/lib/dispatchAvailableWell';
 import { DispatchChatRequestForm } from '@/components/DispatchChatRequestForm';
 import { AvailableDropoffEditor } from '@/components/AvailableDropoffEditor';
@@ -3815,7 +3815,8 @@ function DispatchPageInner() {
             const shift = driverShiftDot(driver).title;
             return { key: driver.key, name: operationalDriverName(driver),
               onShift: shift === 'On shift', eligible: !preDispatchBlocked(driver, builderShiftDate, shift),
-              activeJobs: active.length, queuedJobs: 0,
+              activeJobs: active.length, working: active.some(row => row.status === 'in_progress' || row.status === 'paused' || row.status === 'accepted'),
+              queuedJobs: active.filter(row => row.status === 'pending' || row.status === 'pending_approval').length,
               currentWork: current?.ndicWellName || current?.wellName || '',
               currentStage: current?.driverStage?.replace(/_/g, ' ') || current?.status?.replace(/_/g, ' '),
               destination: current?.driverDest || current?.hauledTo || current?.disposal || current?.disposalName,
@@ -3907,8 +3908,6 @@ function DispatchPageInner() {
                 : jobId.startsWith('service:') ? row.serviceGroupId === jobId.slice(8)
                   : jobId.startsWith('dispatch:') ? row.id === jobId.slice(9) : false));
             const source = sourceRows[0];
-            if (source?.jobType !== 'pw' && hasActiveDriverCommitment(dispatches, drivers, driverKey))
-              throw new Error('This driver has another active job. Refresh and review their current work.');
             if (!source || source.companyId !== viewedCompanyId || !['service', 'pw'].includes(source.jobType)
               || source.builderOwnership?.kind === 'driver' || source.source === 'driver' || source.splitGroupId
               || !source.wellName?.trim() || (source.jobType === 'service' && !source.disposal?.trim()) || !source.jobTypeId || !source.packageId
