@@ -1,4 +1,5 @@
 import { groupedLoadStartConflict, planChatBirthLoads, individualLoadGroupId, planIndividualLoads, resolveExtraLoadTarget, selectRemovableLoad } from '../individualDispatchLoads';
+import { isIndependentDriverPlan } from '../createDriverDispatch';
 
 const scope = {companyId:'company-a',driverId:'driver-a'};
 const group = individualLoadGroupId(scope,'anchor');
@@ -53,4 +54,24 @@ test('advance assignments remain pending until independent active work finishes'
   expect(groupedLoadStartConflict([anchor,{...other,driverId:'foreign',status:'accepted'}],scope,anchor)).toBeNull();
   const service={...other,dispatchLoadGroupId:undefined,jobType:'service'};
   expect(groupedLoadStartConflict([anchor,service],scope,service)).toBe('anchor');
+});
+
+test('authenticated one-load drawer plans wait without weakening either direction of the start fence', () => {
+  const plan = {...scope, id:'dplan_plan123_01', status:'pending', source:'driver',
+    driverPlanId:'plan123', driverPlanSlot:1, driverPlanCount:2};
+  const next = {...plan, id:'dplan_plan123_02', driverPlanSlot:2};
+  const current = {...scope, id:'ordinary', status:'in_progress'};
+  expect(isIndependentDriverPlan(plan.id, plan)).toBe(true);
+  expect(isIndependentDriverPlan(next.id, next)).toBe(true);
+  expect(isIndependentDriverPlan('different', plan)).toBe(false);
+  for (const patch of [{projectId:'project'}, {splitGroupId:'split'}, {splitSequence:1}, {haulGroupId:'haul'},
+    {driverPlanCount:0}, {driverPlanCount:21}, {driverPlanSlot:3}]) {
+    expect(isIndependentDriverPlan(plan.id, {...plan, ...patch})).toBe(false);
+  }
+  expect(groupedLoadStartConflict([current, plan, next], scope, plan)).toBe('ordinary');
+  expect(groupedLoadStartConflict([{...current,status:'completed'}, plan, next], scope, plan)).toBeNull();
+  const started = {...plan,status:'in_progress'};
+  expect(groupedLoadStartConflict([started, next], scope, next)).toBe(plan.id);
+  expect(groupedLoadStartConflict([started, {...current,status:'pending'}], scope, current)).toBe(plan.id);
+  expect(groupedLoadStartConflict([{...started,companyId:'foreign'}, next], scope, next)).toBeNull();
 });

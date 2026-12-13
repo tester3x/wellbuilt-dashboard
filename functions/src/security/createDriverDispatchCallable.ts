@@ -2,7 +2,7 @@ import * as httpsV2 from 'firebase-functions/v2/https';
 import * as admin from 'firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { requireSecureDriver } from './requireDriverAuth';
-import { driverMayJoinProject, evaluateDriverDispatchBirth } from './operational/createDriverDispatch';
+import { driverMayJoinProject, evaluateDriverDispatchBirth, isIndependentDriverPlan } from './operational/createDriverDispatch';
 import { parsePacketRef } from './operational/dispatchPacketPin';
 import { checkWell, loadAuthorizedWellCatalog, loadVerifiedRevision } from './operational/dispatchPinRuntime';
 import { authorizeSplitDeliveryStop } from './operational/splitStopAuthorization';
@@ -127,6 +127,7 @@ export const createDriverDispatchIfAbsent = httpsV2.onCall(
         companyId: driver.companyId as string, driverId: driver.driverId,
         dispatchId,
         source: 'driver',
+        allowPendingDriverPlan: decided.fields?.status === 'pending' && isIndependentDriverPlan(dispatchId, decided.fields),
         splitGroupId: typeof record.splitGroupId === 'string' ? record.splitGroupId : undefined,
         verifiedHaulGroupId: haulGroupId || undefined,
         verifiedHaulAnchorId: haulAnchorId,

@@ -121,9 +121,15 @@ export function queuedDispatchId(companyId: string, driverId: string, commitment
   return 'queue_' + createHash('sha256').update(`${companyId.length}:${companyId}${driverId.length}:${driverId}${commitmentId.length}:${commitmentId}`).digest('hex');
 }
 
-export function conflictingCommitment(
-  jobs: CommitmentJob[], input: { companyId: string; driverId: string; dispatchId: string; splitGroupId?: string; staffBatchId?: string; verifiedHaulGroupId?: string; verifiedHaulAnchorId?: string; allowPendingStaffAssignment?: boolean; source: 'staff' | 'driver' },
-): string | null {
+type CommitmentInput = { companyId: string; driverId: string; dispatchId: string; splitGroupId?: string;
+  staffBatchId?: string; verifiedHaulGroupId?: string; verifiedHaulAnchorId?: string;
+  allowPendingStaffAssignment?: boolean; allowPendingDriverPlan?: boolean; source: 'staff' | 'driver' };
+
+function canWaitIndependently(input: CommitmentInput): boolean {
+  return input.source === 'staff' ? input.allowPendingStaffAssignment === true : input.allowPendingDriverPlan === true;
+}
+
+export function conflictingCommitment(jobs: CommitmentJob[], input: CommitmentInput): string | null {
   const group = input.splitGroupId?.trim() || '';
   for (const job of jobs) {
     if (job.companyId !== input.companyId || job.driverId !== input.driverId || job.id === input.dispatchId
@@ -131,9 +137,9 @@ export function conflictingCommitment(
     // Planned split stops are one job family. A different independent job is
     // never silently made current or queued behind it.
     if (group && job.splitGroupId === group) continue;
-    // The verified staff birth may queue independent pending work. Starting a
-    // different job still requires the driver-side authority checks.
-    if (input.source === 'staff' && input.allowPendingStaffAssignment === true) continue;
+    // Verified advance assignments and drawer plans can exist as pending work.
+    // The accept transaction still checks whether execution may start.
+    if (canWaitIndependently(input)) continue;
     if (input.source === 'driver' && input.verifiedHaulGroupId && input.verifiedHaulAnchorId
       && (job.id === input.verifiedHaulAnchorId || job.haulGroupId === input.verifiedHaulGroupId)) continue;
     // A declared staff multi-well action is one intentional commitment family.
@@ -146,7 +152,7 @@ export function conflictingCommitment(
 
 export async function reserveDriverCommitment(
   tx: Transaction, fs: Firestore,
-  input: { companyId: string; driverId: string; dispatchId: string; splitGroupId?: string; staffBatchId?: string; verifiedHaulGroupId?: string; verifiedHaulAnchorId?: string; allowPendingStaffAssignment?: boolean; source: 'staff' | 'driver' },
+  input: CommitmentInput,
 ): Promise<string | null> {
   const guard = fs.collection(DRIVER_COMMITMENTS_COLLECTION).doc(commitmentDocumentId(input.companyId, input.driverId));
   const guardState = await tx.get(guard);
@@ -154,8 +160,8 @@ export async function reserveDriverCommitment(
   // in the decision function; the server's canonical driverId is authoritative.
   const snapshot = await tx.get(fs.collection('dispatches').where('driverId', '==', input.driverId));
   const jobs = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
-  const existing = conflictingCommitment(jobs, { ...input, allowPendingStaffAssignment: false });
-  if (existing && !(input.source === 'staff' && input.allowPendingStaffAssignment)) return existing;
+  const existing = conflictingCommitment(jobs, { ...input, allowPendingStaffAssignment: false, allowPendingDriverPlan: false });
+  if (existing && !canWaitIndependently(input)) return existing;
   // The transaction also reads the shared guard. Do not replace an active
   // dispatch or the predecessor used by queued-project promotion.
   const existingNext = guardState.data?.()?.next;

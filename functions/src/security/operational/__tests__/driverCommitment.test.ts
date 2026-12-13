@@ -120,3 +120,20 @@ test('another pending staff job preserves the active job and queued-project pred
   expect(writes[0]).not.toHaveProperty('next');
   expect(current.status).toBe('in_progress');
 });
+
+test('a verified driver drawer plan retains the active job and project predecessor', async () => {
+  const current = {...input, id:'current', status:'in_progress'};
+  const guard = {lastDispatchId:current.id, next:[{afterDispatchId:current.id}]};
+  const query = {kind:'query'};
+  const patch = jest.fn();
+  const fs = {collection:()=>({doc:()=>({}), where:()=>query})};
+  const tx = {get:async (ref:unknown)=>ref === query
+    ? {docs:[{id:current.id, data:()=>current}]} : {data:()=>guard}, set:patch};
+  const planned = {...input, dispatchId:'dplan_plan123_01'};
+  await expect(reserveDriverCommitment(tx as never, fs as never, planned)).resolves.toBe('current');
+  expect(patch).not.toHaveBeenCalled();
+  await expect(reserveDriverCommitment(tx as never, fs as never, {...planned, allowPendingDriverPlan:true})).resolves.toBeNull();
+  expect(patch).toHaveBeenCalledTimes(1);
+  expect(patch.mock.calls[0][1]).not.toHaveProperty('lastDispatchId');
+  expect(patch.mock.calls[0][1]).not.toHaveProperty('next');
+});

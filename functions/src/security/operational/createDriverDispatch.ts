@@ -99,6 +99,19 @@ export function materializeDriverCreate(input: {
   };
 }
 
+/** A drawer plan can wait independently. Project, split, haul and ordinary
+ * immediate creates keep their existing commitment rules. */
+export function isIndependentDriverPlan(dispatchId: string, fields: Record<string, unknown>): boolean {
+  const { driverPlanId, driverPlanSlot, driverPlanCount } = fields;
+  return typeof driverPlanId === 'string' && /^[a-z0-9]{1,24}$/.test(driverPlanId)
+    && typeof driverPlanSlot === 'number' && Number.isInteger(driverPlanSlot)
+    && typeof driverPlanCount === 'number' && Number.isInteger(driverPlanCount)
+    && driverPlanSlot >= 1 && driverPlanSlot <= driverPlanCount && driverPlanCount <= 20
+    && dispatchId === `dplan_${driverPlanId}_${String(driverPlanSlot).padStart(2, '0')}`
+    && !fields.projectId && !fields.splitGroupId && !fields.haulGroupId
+    && fields.splitSequence === undefined && fields.splitTotal === undefined;
+}
+
 export function evaluateDriverDispatchBirth(input: {
   dispatchId: unknown;
   caller: { driverId: string; companyId: string } | null;

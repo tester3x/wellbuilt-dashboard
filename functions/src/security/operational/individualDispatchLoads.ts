@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { autoWellNameMatches } from './chatDispatchAssignment';
+import { isIndependentDriverPlan } from './createDriverDispatch';
 
 const active = new Set(['accepted', 'in_progress', 'paused']);
 const pending = new Set(['pending', 'pending_approval']);
@@ -92,7 +93,8 @@ export function planChatBirthLoads(scope: LoadScope, requestId: string, count: n
  * Existing non-chat split and multi-haul behavior remains unchanged. */
 export function groupedLoadStartConflict(rows: LoadRow[], scope: LoadScope, target: LoadRow): string | null {
   if (!inScope(target, scope)) return null; // caller separately enforces identity
-  const governed = (row: LoadRow) => validId(row.dispatchLoadGroupId) || validId(row.chatDispatchRequestId);
+  const governed = (row: LoadRow) => validId(row.dispatchLoadGroupId) || validId(row.chatDispatchRequestId)
+    || (row.source === 'driver' && isIndependentDriverPlan(row.id, row));
   return rows.find(row => inScope(row, scope) && row.id !== target.id &&
     active.has(text(row.status)) && (governed(target) || governed(row)))?.id || null;
 }
