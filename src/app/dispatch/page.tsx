@@ -573,8 +573,6 @@ function DispatchPageInner() {
   const [assignTarget, setAssignTarget] = useState<WellResponse | null>(null);
   const [assignWellSearch, setAssignWellSearch] = useState('');
   const [assignDriverHash, setAssignDriverHash] = useState('');
-  const [suggestedPwDriverKey, setSuggestedPwDriverKey] = useState<string | null>(null);
-  useEffect(() => setSuggestedPwDriverKey(null), [assignTarget?.wellName, viewedCompanyId]);
   const [assignNotes, setAssignNotes] = useState('');
   const [assignDisposal, setAssignDisposal] = useState('');
   const [assignDisposalWell, setAssignDisposalWell] = useState<NdicWell | null>(null);
@@ -4318,22 +4316,15 @@ function DispatchPageInner() {
                   {/* Bottom: Driver, Disposal, Loads+Notes, Dispatch */}
                   <div className="flex flex-col gap-2">
                     {/* Driver */}
-                    <div className="flex flex-col">
-                      <div data-demo-builder-target="driver" className="flex flex-col min-h-0">
-                        <DispatchDriverPicker drivers={drivers} selection="single"
-                          selectedKeys={new Set(assignDriverHash ? [assignDriverHash] : [])} onSelect={setAssignDriverHash}
-                          suggestedKey={suggestedPwDriverKey}
-                          shiftDate={builderShiftDate} onShiftDateChange={setBuilderShiftDate}
-                          onShiftChange={updateDriverShiftPlan} shiftDot={driverShiftDot}
-                          readOnlyShifts={user?.role === 'demo_viewer'} />
-                      </div>
-                      {assignTarget && <DriverArrivalRecommendations
+                    <div data-demo-builder-target="driver">
+                      <DriverArrivalRecommendations
                         drivers={preDispatchEligibleDrivers} jobs={dispatches} companyId={viewedCompanyId}
                         shiftForDriver={driverShiftDot}
-                        targetName={assignTarget.ndicName || assignTarget.wellName}
+                        targetName={assignTarget?.ndicName || assignTarget?.wellName || ''}
+                        visible={workspaceTab === 'build'}
                         locations={locationCatalog} jobsComplete={dispatchesLoaded && !readErrors.dispatches}
                         selectedKeys={new Set(assignDriverHash ? [assignDriverHash] : [])}
-                        onSelect={setAssignDriverHash} onSuggestedDriverChange={setSuggestedPwDriverKey} picker="single" />}
+                        onSelect={setAssignDriverHash} picker="single" />
                     </div>
                     {/* Disposal */}
                     <div className="relative" data-demo-builder-target="disposal">

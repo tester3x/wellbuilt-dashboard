@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { collection, doc, getDocs, limit, onSnapshot, orderBy, query, Timestamp, where } from 'firebase/firestore';
 import { getFirestoreDb } from '@/lib/firebase';
 import type { DriverIdentity } from '@/lib/dispatchDriverIdentity';
@@ -18,6 +18,7 @@ export interface DriverArrivalRecommendationsProps {
   targetName: string; locations: Location[]; jobsComplete: boolean;
   selectedKeys: ReadonlySet<string>; onSelect: (key: string) => void;
   picker?: 'single' | 'multiple';
+  visible?: boolean;
   onSuggestedDriverChange?: (key: string | null) => void;
   roadTime?: (from: ArrivalPoint, to: ArrivalPoint) => Promise<ArrivalTravel | null>;
   shiftForDriver?: (driver:DriverIdentity)=>ShiftDotView;
@@ -27,7 +28,20 @@ const normalized = (s: string) => s.trim().toLowerCase();
 /** Advisory only: never creates jobs, changes a queue or restricts driver selection. */
 export function DriverArrivalRecommendations(props: DriverArrivalRecommendationsProps) {
   const { drivers, jobs, companyId, targetName, locations, jobsComplete, roadTime, onSuggestedDriverChange } = props;
-  const [expanded, setExpanded] = useState(false);
+  const single = props.picker === 'single';
+  const selectionKey = [...props.selectedKeys].sort().join('\n');
+  const [disclosure, setDisclosure] = useState<{ selectionKey: string; expanded: boolean } | null>(null);
+  const expanded = disclosure?.selectionKey === selectionKey ? disclosure.expanded : single && props.selectedKeys.size === 0;
+  const setExpanded = (next: boolean) => setDisclosure({ selectionKey, expanded: next });
+  const panelId = useId();
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const alignOnOpen = useRef(false);
+  useEffect(() => {
+    if (!expanded || !alignOnOpen.current) return;
+    alignOnOpen.current = false;
+    toggleRef.current?.scrollIntoView({ block: 'start', inline: 'nearest' });
+  }, [expanded]);
+  const canCompare = expanded && props.visible !== false && Boolean(companyId && targetName.trim());
   const [invoices, setInvoices] = useState<ArrivalInvoice[]>([]);
   const [historyScope, setHistoryScope] = useState('');
   const [historyError, setHistoryError] = useState(false);
@@ -53,10 +67,10 @@ export function DriverArrivalRecommendations(props: DriverArrivalRecommendations
   const driverIdsKey=JSON.stringify(drivers.map(d=>d.driverId).filter((id):id is string=>!!id).sort());
   useEffect(()=>{
     let alive=true;setAccountSignals({});setAccountScope('');
-    if(!expanded||!companyId)return;
+    if(!canCompare||!companyId)return;
     getDispatchDriverSignals(companyId,JSON.parse(driverIdsKey)).then(signals=>{if(alive){setAccountSignals(signals);setAccountScope(scope+driverIdsKey);}}).catch(()=>{if(alive)setAccountScope(scope+driverIdsKey);});
     return()=>{alive=false;};
-  },[expanded,companyId,scope,driverIdsKey]);
+  },[canCompare,companyId,scope,driverIdsKey]);
   const accountsReady=accountScope===scope+driverIdsKey;
   useEffect(() => () => running.current?.controller.abort(), []);
   const refresh = () => { running.current?.controller.abort(); setRows([]); setUsage(null); setRetry(v => v + 1); };
@@ -77,7 +91,7 @@ export function DriverArrivalRecommendations(props: DriverArrivalRecommendations
   useEffect(() => {
     let alive = true;
     setInvoices([]); setHistoryScope(''); setHistoryError(false); setHistoryCapped(false);
-    if (!expanded || !companyId) return;
+    if (!canCompare || !companyId) return;
     const db = getFirestoreDb();
     const load = async () => {
       try {
@@ -94,20 +108,20 @@ export function DriverArrivalRecommendations(props: DriverArrivalRecommendations
     };
     void load();
     return () => { alive = false; };
-  }, [expanded, companyId, retry, scope]);
+  }, [canCompare, companyId, retry, scope]);
   useEffect(() => {
     setOpenInvoices([]); setOpenScope(''); setOpenError(false);
-    if (!expanded || !companyId) return;
+    if (!canCompare || !companyId) return;
     return onSnapshot(query(collection(getFirestoreDb(), 'invoices'), where('companyId', '==', companyId), where('status', '==', 'open')), snapshot => {
       setOpenInvoices(snapshot.docs.filter(s => s.data().companyId === companyId).map(s => ({ ...s.data(), id: s.id } as ArrivalInvoice)));
       setOpenScope(scope); setOpenError(false);
     }, () => { setOpenError(true); setOpenScope(scope); setOpenInvoices([]); });
-  }, [expanded, companyId, retry, scope]);
+  }, [canCompare, companyId, retry, scope]);
   const linkKey = JSON.stringify(jobs.filter(j => j.companyId === companyId && j.id && j.invoiceDocId && ['accepted', 'in_progress', 'paused'].includes(j.status))
     .map(j => [j.id, j.invoiceDocId]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
   useEffect(() => {
     setLinked({}); setLinksSeen({}); setLinkedScope(scope + linkKey);
-    if (!expanded || !companyId) return;
+    if (!canCompare || !companyId) return;
     let alive = true;
     const unsubs = (JSON.parse(linkKey) as string[][]).map(([jobId, invoiceId]) => onSnapshot(doc(getFirestoreDb(), 'invoices', invoiceId), snap => {
       if (!alive) return;
@@ -120,13 +134,13 @@ export function DriverArrivalRecommendations(props: DriverArrivalRecommendations
       });
     }, () => { if (alive) { setLinksSeen(prev => ({ ...prev, [invoiceId]: true })); setLinked(prev => { const next = { ...prev }; delete next[invoiceId]; return next; }); } }));
     return () => { alive = false; unsubs.forEach(fn => fn()); };
-  }, [expanded, companyId, linkKey, scope]);
+  }, [canCompare, companyId, linkKey, scope]);
   const linksReady = linkedScope === scope + linkKey && (JSON.parse(linkKey) as string[][]).every(([, id]) => linksSeen[id]);
   const combined = useMemo(() => [...new Map([...invoices, ...openInvoices, ...Object.values(linked)].map(i => [i.id, i])).values()], [invoices, openInvoices, linked]);
   const history = useMemo(() => buildArrivalHistory(combined, companyId || '', now), [combined, companyId, now]);
   // Snapshot once per explicit open/refresh. Live feed changes never trigger paid polling.
   useEffect(() => {
-    if (!expanded || !companyId || !historyReady || !openReady || !linksReady || !accountsReady || running.current?.scope === scope) return;
+    if (!canCompare || !companyId || !historyReady || !openReady || !linksReady || !accountsReady || running.current?.scope === scope) return;
     running.current?.controller.abort();
     const controller = new AbortController();
     running.current = { scope, controller };
@@ -140,30 +154,26 @@ export function DriverArrivalRecommendations(props: DriverArrivalRecommendations
     }).then(result => {
       if (!controller.signal.aborted) { setRows(result); onSuggestedDriverChange?.(result.find(row => row.arrivalMinutes !== null)?.driverKey || null); setUsage(comparison.usage()); setCheckedScope(scope); setBusy(false); }
     }).catch(() => { if (!controller.signal.aborted) setBusy(false); });
-  }, [expanded, companyId, historyReady, openReady, linksReady, accountsReady, accountSignals, drivers, jobs, combined, target, jobsComplete, historyError, openError, locationIndex, roadTime, scope, onSuggestedDriverChange]);
+  }, [canCompare, companyId, historyReady, openReady, linksReady, accountsReady, accountSignals, drivers, jobs, combined, target, jobsComplete, historyError, openError, locationIndex, roadTime, scope, onSuggestedDriverChange]);
   const selectedNames = drivers.filter(d => props.selectedKeys.has(d.key)).map(operationalDriverName);
   const displayRows: ArrivalRecommendation[] = checkedScope === scope && rows.length ? rows : drivers.map(d => ({
     driverKey: d.key, arrivalMinutes: null, releaseMinutes: null, travelMinutes: null,
-    queueCount: 0, confidence: 'unknown' as const, reasons: [busy || !historyReady || !openReady ? 'Checking arrival evidence…' : 'Arrival evidence unavailable'],
+    queueCount: 0, confidence: 'unknown' as const, reasons: [!targetName.trim() ? 'Select a well for estimates' : busy || !historyReady || !openReady ? 'Checking arrival evidence…' : 'Arrival evidence unavailable'],
   }));
-  if (!targetName.trim()) return null;
+  if (!single && !targetName.trim()) return null;
   return <section className="rounded border border-cyan-800/60 bg-gray-950/40 text-xs" data-driver-arrival-recommendations>
-    <button type="button" className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-cyan-300" aria-expanded={expanded} onClick={() => { refresh(); setExpanded(v => !v); }}>
-      <span>{props.picker ? `Suggested driver / arrival estimates${selectedNames.length ? ` · Selected: ${selectedNames.join(', ')}` : ''}` : 'Driver arrival recommendations'}</span><span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
-    </button>
-    {expanded && <div className="space-y-2 border-t border-cyan-900/60 p-3" onKeyDown={event => {
-      if (event.key === 'Escape') { running.current?.controller.abort(); setExpanded(false); }
+    <button ref={toggleRef} type="button" className="flex w-full scroll-mt-2 items-center justify-between gap-2 px-3 py-2 text-left text-cyan-300" aria-expanded={expanded} aria-controls={panelId} onClick={() => {
+      alignOnOpen.current = single && !expanded;
+      refresh();
+      setExpanded(!expanded);
     }}>
-      <p className="break-words text-gray-300">To {targetName}. After current work; existing queued assignments are shown separately. Eligible drivers remain selectable.</p>
-      {!!companyId && <p className="text-cyan-300">No shift start required. Recommendations use recent job/location evidence; missing data shows Arrival unknown.</p>}
-      {!companyId && <p className="text-amber-300">Select a company to compare arrivals.</p>}
-      {!!companyId && !target && <p className="text-amber-300">Pickup coordinates unavailable or ambiguous.</p>}
-      {(historyError || openError) && <p className="text-amber-300">Some work history is unavailable. Drivers with missing evidence show Arrival unknown. <button type="button" className="underline" onClick={refresh}>Retry</button></p>}
-      {!!companyId && (!historyReady || !openReady || busy) ? <p role="status" className="text-gray-400">Checking current work and travel estimates…</p> : null}
-      {props.picker === 'single' && props.selectedKeys.size > 0 && <button type="button" className="text-cyan-400 underline" onClick={() => {
-        props.onSelect(''); running.current?.controller.abort(); setExpanded(false);
-      }}>Clear selection</button>}
-      <div className="max-h-80 space-y-2 overflow-y-auto">
+      <span>{single ? <><span className="font-semibold text-gray-200">Driver</span>{' '}<span className="ml-2">{selectedNames[0] || (props.selectedKeys.size ? 'Selected driver unavailable' : 'Select a driver')}</span></> : 'Driver arrival recommendations'}</span><span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
+    </button>
+    {expanded && <div id={panelId} className="space-y-2 border-t border-cyan-900/60 p-2" onKeyDown={event => {
+      if (event.key === 'Escape') { running.current?.controller.abort(); setExpanded(false); toggleRef.current?.focus({ preventScroll: true }); }
+    }}>
+      <div aria-label="Driver list" className="max-h-80 space-y-1.5 overflow-y-auto">
+        {!displayRows.length && <p className="p-2 text-gray-400">No eligible drivers</p>}
         {displayRows.map((row, index) => {
           const driver = drivers.find(d => d.key === row.driverKey);
           if (!driver) return null;
@@ -174,21 +184,30 @@ export function DriverArrivalRecommendations(props: DriverArrivalRecommendations
           const shift=props.shiftForDriver?.(driver);
           const workText=row.workState==='idle'?'No active job':row.workState==='busy'?'On a job':row.workState==='paused'?'Job paused':row.workState==='unknown'?'Work status needs review':'Checking work status…';
           return <div key={row.driverKey} className={`rounded border p-2 ${selected ? 'border-cyan-500 bg-cyan-950/20' : 'border-gray-700'}`}>
-            <button type="button" className="flex w-full flex-wrap items-center justify-between gap-2 text-left text-white" onClick={() => { props.onSelect(row.driverKey); if (props.picker === 'single') { running.current?.controller.abort(); setExpanded(false); } }} aria-pressed={selected}>
+            <button type="button" className="flex w-full flex-wrap items-center justify-between gap-2 text-left text-white" onClick={() => { props.onSelect(row.driverKey); if (single) { running.current?.controller.abort(); setExpanded(false); toggleRef.current?.focus({ preventScroll: true }); } }} aria-pressed={selected}>
               <span className="min-w-0 break-words">{row.arrivalMinutes !== null ? `${index + 1}. ` : ''}{operationalDriverName(driver)}</span>
               <span className="shrink-0 text-cyan-300">{row.arrivalMinutes === null ? 'Arrival unknown' : `~${row.arrivalMinutes}m · ${new Date(now + row.arrivalMinutes * 60000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}{selected ? ' ✓' : ''}</span>
             </button>
             <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-gray-300"><span>{accountText}</span><span title={shift?.title}>{shift?`${shift.symbol} ${shift.title}`:'Shift status unavailable'}</span><span>{workText}</span>{row.queueCount>0&&<span>{row.queueCount} queued</span>}</p>
-            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-gray-400">{row.reasons.map((reason, i) => <li key={i} className="break-words">{reason}</li>)}</ul>
+            {single
+              ? <p className="mt-1 truncate text-gray-400" title={row.reasons.join(' · ')}>{row.reasons.join(' · ')}</p>
+              : <ul className="mt-1 list-disc space-y-0.5 pl-4 text-gray-400">{row.reasons.map((reason, i) => <li key={i} className="break-words">{reason}</li>)}</ul>}
             {row.queueCount > 0 && row.arrivalMinutes === null && <p className="mt-1 text-amber-300">{row.queueCount} queued assignment{row.queueCount === 1 ? '' : 's'}</p>}
           </div>;
         })}
       </div>
+      {single && props.selectedKeys.size > 0 && <button type="button" className="text-cyan-400 underline" onClick={() => {
+        props.onSelect(''); setDisclosure(null);
+      }}>Clear selection</button>}
+      {!companyId && <p className="text-amber-300">Select a company to compare arrivals.</p>}
+      {!!companyId && !!targetName.trim() && !target && <p className="text-amber-300">Pickup coordinates unavailable or ambiguous.</p>}
+      {(historyError || openError) && <p className="text-amber-300">Some work history is unavailable. <button type="button" className="underline" onClick={refresh}>Retry</button></p>}
+      {canCompare && (!historyReady || !openReady || busy) ? <p role="status" className="text-gray-400">Checking current work and travel estimates…</p> : null}
       {historyReady && <p className="text-gray-500">{history.length} usable timing samples from the last 14 days{historyCapped ? ' (600-invoice sample limit)' : ''}. Estimates, not a guaranteed finish time. HOS/equipment not verified.</p>}
       {usage && <p className="text-gray-400">Checked {new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. {usage.lookups} Google road lookups; recorded history used first. Refresh to include newer location/job updates.</p>}
       {!!usage?.lookups && <p className="text-gray-400">Road travel times: <span translate="no" className="whitespace-nowrap font-normal text-white">Google Maps</span>{usage.failures ? ` · ${usage.failures} unavailable; affected arrivals withheld.` : ''}</p>}
       {usage && !usage.configured && <p className="text-amber-300">Google road times unavailable; using recorded history only.</p>}
-      <button type="button" className="text-cyan-400 underline" onClick={refresh}>Refresh estimates</button>
+      {canCompare && <button type="button" className="text-cyan-400 underline" onClick={refresh}>Refresh estimates</button>}
     </div>}
   </section>;
 }
