@@ -50,7 +50,7 @@ assert.match(chatAssign, /openAssignModal\(well\)[\s\S]*setBuilderChatRequest[\s
   'the request prefills the standard builder with the catalog well, driver and quantity');
 assert.doesNotMatch(chatAssign, /staffCreateDispatch|submitPWDispatch|window\.confirm/,
   'opening a request is a planning step with no dispatch or confirmation');
-const pwSubmit = dispatchPage.match(/async function submitPWDispatch[\s\S]*?if \(quick\) throw err/)?.[0] || '';
+const pwSubmit = dispatchPage.match(/async function submitPWDispatch[\s\S]*?(?=\s+const builderChatWell)/)?.[0] || '';
 assert.match(pwSubmit, /markedDown && !window\.confirm\([\s\S]*?\)\) return;[\s\S]*?fromChat\?\.request\.id\.slice\(5\)[\s\S]*?staffCreateDispatch\(/,
   'the standard form submission confirms a down well and dispatches with the original request ID');
 assert.match(pwSubmit, /quick && !quick\.reviewed && \(markedDown \|\| pausedWellKeys\?\.has\(well\.wellName\)\)[\s\S]*?throw new Error/,
@@ -61,8 +61,8 @@ const manualRequestAvailability = dispatchPage.match(/function getRequestAssignm
 assert.match(manualRequestAvailability, /maxLoads: needsReview \? 0 : 20/);
 assert.doesNotMatch(pwSubmit + manualRequestAvailability, /\b(?:availableLoads|planningLoadBbls|dispatchPlanningLoadBbls)\b/);
 assert.doesNotMatch(pwSubmit, /\bbbls:/, 'a reviewed PW pickup must not attach an estimated or actual quantity');
-assert.match(pwSubmit, /await staffCreateDispatch\([\s\S]*?if \(fromChat\) \{[\s\S]*?if \(!quick\) \{\s*setBoardMode\('overview'\);\s*setWorkspaceTab\('jobs'\);\s*setRightPanelTab\('jobs'\)/,
-  'a successful assignment from Review returns to the live jobs board');
+assert.match(pwSubmit, /await staffCreateDispatch\([\s\S]*?if \(fromChat\) \{[^}]*setChatRequestRefresh\([\s\S]*?\}\s*if \(!quick\) \{[^}]*setBoardMode\('overview'\);\s*setWorkspaceTab\('jobs'\);\s*setRightPanelTab\('jobs'\)/,
+  'confirmed form assignments return to the jobs board, including when opened from Review');
 const serviceSubmit = dispatchPage.match(/async function submitServiceWork\(\) \{[\s\S]*?await executeServiceWorkWorkflow\(/)?.[0] || '';
 assert.match(serviceSubmit, /assertCanPredispatch/);
 assert.doesNotMatch(serviceSubmit, /chatWellAvailability|chatPartialLoadBarrels|dispatchPlanningLoadBbls|availableLoads/,
