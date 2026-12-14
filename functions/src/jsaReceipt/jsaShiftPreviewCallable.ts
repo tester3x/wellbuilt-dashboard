@@ -34,8 +34,6 @@ export const jsaGetShiftPreview=https.onCall({timeoutSeconds:30,memory:'256MiB',
   artifact:store.artifact,
   job:async id=>{const snap=await db.collection('invoices').doc(id).get();return snap.exists?snap.data()!:null;},
   companyName:async()=>{const snap=await db.collection('companies').doc(owner.companyId).get();const c=snap.data();return String(c?.name||c?.companyName||c?.displayName||'');},
-  history:async()=>{const [requests,standalone]=await Promise.all([ownedQuery('jsa_governed_requests').limit(2001).get(),ownedQuery(standalonePath).limit(2001).get()]);return {requests:rows(requests),standalone:rows(standalone)};},
-  linkedStops:async id=>{const pages=await Promise.all(['jsa_job_acknowledgments','jsa_job_read_coverage'].map(c=>ownedQuery(c).where('fullReadId','==',id).limit(2001).get()));return pages.flatMap(rows);},
  },owner,request.data);
  const after=await resolveShift();
  if(after.state!==before.state||after.lastClosedShiftId!==before.lastClosedShiftId
