@@ -183,17 +183,18 @@ export function DriverArrivalRecommendations(props: DriverArrivalRecommendations
           const accountText=account?.state==='recently_active'?`Account active · verified ${accountAge}m ago`:account?.state==='signed_out'?'Account signed out · last recorded':accountsReady?'Account status unverified':'Checking account status…';
           const shift=props.shiftForDriver?.(driver);
           const workText=row.workState==='idle'?'No active job':row.workState==='busy'?'On a job':row.workState==='paused'?'Job paused':row.workState==='unknown'?'Work status needs review':'Checking work status…';
-          return <div key={row.driverKey} className={`rounded border p-2 ${selected ? 'border-cyan-500 bg-cyan-950/20' : 'border-gray-700'}`}>
-            <button type="button" className="flex w-full flex-wrap items-center justify-between gap-2 text-left text-white" onClick={() => { props.onSelect(row.driverKey); if (single) { running.current?.controller.abort(); setExpanded(false); toggleRef.current?.focus({ preventScroll: true }); } }} aria-pressed={selected}>
+          return <button key={row.driverKey} type="button" className={`block w-full rounded border p-2 text-left text-white hover:border-cyan-400 ${selected ? 'border-cyan-500 bg-cyan-950/20' : 'border-gray-700'}`}
+            onClick={() => { props.onSelect(row.driverKey); if (single) { running.current?.controller.abort(); setExpanded(false); toggleRef.current?.focus({ preventScroll: true }); } }} aria-pressed={selected}>
+            <span className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 break-words">{row.arrivalMinutes !== null ? `${index + 1}. ` : ''}{operationalDriverName(driver)}</span>
               <span className="shrink-0 text-cyan-300">{row.arrivalMinutes === null ? 'Arrival unknown' : `~${row.arrivalMinutes}m · ${new Date(now + row.arrivalMinutes * 60000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}{selected ? ' ✓' : ''}</span>
-            </button>
-            <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-gray-300"><span>{accountText}</span><span title={shift?.title}>{shift?`${shift.symbol} ${shift.title}`:'Shift status unavailable'}</span><span>{workText}</span>{row.queueCount>0&&<span>{row.queueCount} queued</span>}</p>
+            </span>
+            <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-gray-300"><span>{accountText}</span><span title={shift?.title}>{shift?`${shift.symbol} ${shift.title}`:'Shift status unavailable'}</span><span>{workText}</span>{row.queueCount>0&&<span>{row.queueCount} queued</span>}</span>
             {single
-              ? <p className="mt-1 truncate text-gray-400" title={row.reasons.join(' · ')}>{row.reasons.join(' · ')}</p>
-              : <ul className="mt-1 list-disc space-y-0.5 pl-4 text-gray-400">{row.reasons.map((reason, i) => <li key={i} className="break-words">{reason}</li>)}</ul>}
-            {row.queueCount > 0 && row.arrivalMinutes === null && <p className="mt-1 text-amber-300">{row.queueCount} queued assignment{row.queueCount === 1 ? '' : 's'}</p>}
-          </div>;
+              ? <span className="mt-1 block truncate text-gray-400" title={row.reasons.join(' · ')}>{row.reasons.join(' · ')}</span>
+              : <span className="mt-1 block space-y-0.5 pl-4 text-gray-400">{row.reasons.map((reason, i) => <span key={i} className="block break-words">{reason}</span>)}</span>}
+            {row.queueCount > 0 && row.arrivalMinutes === null && <span className="mt-1 block text-amber-300">{row.queueCount} queued assignment{row.queueCount === 1 ? '' : 's'}</span>}
+          </button>;
         })}
       </div>
       {single && props.selectedKeys.size > 0 && <button type="button" className="text-cyan-400 underline" onClick={() => {

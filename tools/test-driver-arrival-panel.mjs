@@ -41,7 +41,7 @@ slots=[];cursor=0;pending=[];dirty=true;comparisons=0;
 props={...props,picker:'single',selectedKeys:new Set(),onSelect:key=>{selected=key;props={...props,selectedKeys:new Set(key?[key]:[])};dirty=true;}};
 await flush();assert.equal(button('Select a driver').props['aria-expanded'],true);assert.equal(comparisons,1);
 assert.equal(aligned,0);assert.ok(!text(tree).includes('Change'));
-button('Unknown Driver').props.onClick();await flush();assert.equal(selected,'two');
+button('Account signed out').props.onClick();await flush();assert.equal(selected,'two');
 assert.equal(button('Unknown Driver').props['aria-expanded'],false);
 button('Unknown Driver').props.onClick();await flush();
 assert.equal(comparisons,2);assert.equal(aligned,1);

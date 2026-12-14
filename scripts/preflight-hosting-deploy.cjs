@@ -147,7 +147,7 @@ execSync('node tools/test-wbp-register-navigation.mjs', { stdio: 'inherit' });
 console.log('\n--- Running Mandatory Pre-Deploy Test Suites on Fresh Build ---');
 execSync('npx jest --runInBand src/wbp/__tests__ src/__tests__/pullDestination.test.ts', { cwd: path.resolve('functions'), stdio: 'inherit' });
 try {
-  for (const test of ['tools/test-dashboardReturnState.cjs', 'tools/test-officeAlertPreferences.cjs', 'tools/test-officeAlertVisibility.cjs', 'tools/test-driver-arrival-panel.mjs', 'tools/test-dispatch-shift-picker.cjs', 'tools/test-water-order-driver-picker.cjs', 'tools/test-water-order-workflow.cjs', 'tools/test-hosting-release-state.cjs', 'tools/test-staffChatDelivery.cjs', 'tools/test-chat-text-selection.mjs']) {
+  for (const test of ['tools/test-dashboardReturnState.cjs', 'tools/test-officeAlertPreferences.cjs', 'tools/test-officeAlertVisibility.cjs', 'tools/test-driver-arrival-panel.mjs', 'tools/test-pw-dispatch-confirmation.mjs', 'tools/test-dispatch-shift-picker.cjs', 'tools/test-water-order-driver-picker.cjs', 'tools/test-water-order-workflow.cjs', 'tools/test-hosting-release-state.cjs', 'tools/test-staffChatDelivery.cjs', 'tools/test-chat-text-selection.mjs']) {
     execSync(`node ${test}`, { stdio: 'inherit' });
   }
   execSync('npx tsx --test src/lib/__tests__/*.test.ts', { stdio: 'inherit' });

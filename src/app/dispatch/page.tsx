@@ -566,6 +566,7 @@ function DispatchPageInner() {
   const [wellQueueExpanded, setWellQueueExpanded] = useState(true);
   const [stackedLayout, setStackedLayout] = useState(isStackedDispatchLayout);
   const [message, setMessage] = useState('');
+  const [pwDispatchError, setPwDispatchError] = useState('');
   const [demoWellReadiness, setDemoWellReadiness] = useState<Record<string, boolean>>({});
 
   // Assign modal state (single-well PW)
@@ -2174,6 +2175,7 @@ function DispatchPageInner() {
   }
 
   function cancelPWDispatch() {
+    setPwDispatchError('');
     setBuilderChatRequest(null);
     setTicketSeriesOverride(''); setInvoiceSeriesOverride('');
     cancelScopedCreation('assign-modal');
@@ -2339,6 +2341,7 @@ function DispatchPageInner() {
     const fromChat = quick ? quick.chat : builderChatRequest;
     if (quick && (pwAssignmentByWell.has(target.wellName) || (target.ndicName && pwAssignmentByWell.has(target.ndicName))))
       throw new Error('This well is already assigned. Refresh the board before assigning again.');
+    if (!quick) setPwDispatchError('');
     setAssigning(true);
     try {
       const driver = drivers.find(d => d.key === driverKey);
@@ -2422,7 +2425,7 @@ function DispatchPageInner() {
         }, !quick);
         // The callable has confirmed a durable dispatch ID. Reflect that exact
         // commitment immediately; the live subscription will reconcile it.
-        if (quick || fromChat) setDispatches(previous => previous.some(row => row.id === created.dispatchId)
+        setDispatches(previous => previous.some(row => row.id === created.dispatchId)
           ? previous : [{ ...job, id: created.dispatchId } as DispatchJob, ...previous]);
       }
       // Track PW usage for R&D pipeline (non-blocking)
@@ -2434,13 +2437,16 @@ function DispatchPageInner() {
       if (fromChat) {
         setBuilderChatRequest(null);
         setChatRequestRefresh(value => value + 1);
-        if (!quick) {
-          setBoardMode('overview');
-          setWorkspaceTab('jobs');
-          setRightPanelTab('jobs');
-        }
       }
-      if (!quick) { setTicketSeriesOverride(''); setInvoiceSeriesOverride(''); }
+      if (!quick) {
+        setTicketSeriesOverride('');
+        setInvoiceSeriesOverride('');
+        setAssignWellSearch('');
+        setBoardMode('overview');
+        setWorkspaceTab('jobs');
+        setRightPanelTab('jobs');
+        setExpandedBuilder(false);
+      }
       setAssignTarget(null);
       setAssignDriverHash('');
       setAssignNotes('');
@@ -2450,11 +2456,17 @@ function DispatchPageInner() {
       setDisposalSearch('');
       setDisposalResults([]);
       finalizeAction(actionId);
-      setTimeout(() => setMessage(''), 4000);
-    } catch (err: any) {
-      setMessage(`Error: ${err.message}`);
-      setTimeout(() => setMessage(''), 5000);
-      if (quick) throw err;
+      if (quick) setTimeout(() => setMessage(''), 4000);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'Unknown error';
+      if (quick) {
+        setMessage(`Error: ${detail}`);
+        setTimeout(() => setMessage(''), 5000);
+        throw err;
+      }
+      setPwDispatchError(detail === 'driver_commitment_conflict'
+        ? 'Dispatch was blocked because this driver already has a conflicting assignment.'
+        : `Dispatch was not confirmed. ${detail}`);
     } finally {
       setAssigning(false);
     }
@@ -4378,6 +4390,11 @@ function DispatchPageInner() {
                           placeholder="Special instructions..." className="w-full px-3 py-1.5 bg-gray-900 border border-gray-700 rounded text-white text-sm placeholder-gray-500 focus:outline-none focus:border-blue-500" />
                       </div>
                     </div>
+                    {pwDispatchError && selectedWells.size === 0 && (
+                      <p role="alert" className="rounded border border-red-800 bg-red-950/60 px-3 py-2 text-sm text-red-200">
+                        {pwDispatchError}
+                      </p>
+                    )}
                     {/* Bottom Action Row: Clear + Dispatch */}
                     <div className="dispatch-builder-actions flex gap-2 mt-2 flex-shrink-0">
                       <button
