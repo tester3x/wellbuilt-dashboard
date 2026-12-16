@@ -6,7 +6,8 @@ jest.mock('../../requireDriverAuth', () => ({ requireSecureDriver: async () => (
 jest.mock('../dispatchPacketPin', () => ({ parsePacketRef: () => ({ ok: true, packetRef: {} }) }));
 jest.mock('../dispatchPinRuntime', () => ({ loadAuthorizedWellCatalog: async () => ({ok:true,names:[],ambiguous:[]}), checkWell: () => ({ ok: true }),
   loadVerifiedRevision: async () => ({ ok: true, envelope: {} }) }));
-jest.mock('../createDriverDispatch', () => ({ driverMayJoinProject: () => true, evaluateDriverDispatchBirth: jest.fn() }));
+jest.mock('../createDriverDispatch', () => ({ ...jest.requireActual('../createDriverDispatch'),
+  driverMayJoinProject: () => true, evaluateDriverDispatchBirth: jest.fn() }));
 import * as admin from 'firebase-admin';
 import { evaluateDriverDispatchBirth } from '../createDriverDispatch';
 import { createDriverDispatchIfAbsent } from '../../createDriverDispatchCallable';
