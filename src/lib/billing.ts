@@ -16,6 +16,7 @@ export interface BillingLineItem {
   invoiceNumber: string;
   date: string;
   wellName: string;
+  locationKind?: 'service_site';
   hauledTo: string;
   driver: string;
   jobType: string;
@@ -292,6 +293,22 @@ export async function fetchBillingData(
 
   const q = query(collection(db, 'invoices'), ...constraints);
   const snapshot = await getDocs(q);
+  // The invoice marker is a lookup hint. The server-created dispatch owns
+  // the site classification, since legacy invoice writers also exist.
+  const verifiedServiceSites = new Set<string>();
+  await Promise.all(snapshot.docs.map(async invoice => {
+    const row = invoice.data();
+    if (row.locationKind !== 'service_site' || !row.companyId || !row.driverId
+        || (companyId && row.companyId !== companyId)
+        || typeof row.dispatchId !== 'string' || !/^[A-Za-z0-9_-]{1,120}$/.test(row.dispatchId)) return;
+    try {
+      const job = (await getDoc(doc(db, 'dispatches', row.dispatchId))).data();
+      if (job?.locationKind === 'service_site' && job.companyId === row.companyId && job.driverId === row.driverId
+          && job.invoiceDocId === invoice.id && job.wellName === row.wellName) verifiedServiceSites.add(invoice.id);
+    } catch (error) {
+      console.warn('Could not verify billed service site', error);
+    }
+  }));
 
   // Pre-load diesel price timelines (one query per company, reused per-invoice)
   const dieselTimelines = new Map<string, DieselPriceTimeline>();
@@ -372,6 +389,7 @@ export async function fetchBillingData(
       invoiceNumber: d.invoiceNumber || (d.tickets?.length ? d.tickets[0] : ''),
       date: d.date || '',
       wellName: d.wellName || '',
+      ...(verifiedServiceSites.has(docSnap.id) ? { locationKind: 'service_site' as const } : {}),
       hauledTo: d.hauledTo || '',
       driver: d.driver || '',
       jobType,
