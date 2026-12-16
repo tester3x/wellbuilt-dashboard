@@ -102,7 +102,15 @@ beforeEach(async () => {
 
 const createData = (record: Row) => ({auth, data: {dispatchId, packetRef, record}});
 
-test('starts and closes authorized service work at Pad 372 and retains it in filtered billing export', async () => {
+test('starts and closes Pad 372 with four waiting jobs and preserves them and the billing label', async () => {
+  const waiting = [
+    ['dplan_fixture1_01', {source: 'driver', driverPlanId: 'fixture1', driverPlanSlot: 1, driverPlanCount: 1}],
+    ['dplan_fixture2_01', {source: 'driver', driverPlanId: 'fixture2', driverPlanSlot: 1, driverPlanCount: 1}],
+    ['dplan_fixture3_01', {source: 'driver', driverPlanId: 'fixture3', driverPlanSlot: 1, driverPlanCount: 1}],
+    ['load_fixture', {source: 'staff', dispatchLoadGroupId: 'lg_fixture'}],
+  ] as const;
+  for (const [id, fields] of waiting) rows.set('dispatches/' + id, {...pwWell, ...fields, companyId, driverId, status: 'pending'});
+  const queuedBefore = waiting.map(([id]) => ['dispatches/' + id, {...rows.get('dispatches/' + id)}] as const);
   const dispatchKey = 'dispatches/' + dispatchId;
   await expect(create(createData(pad))).resolves.toMatchObject({result: 'created'});
   expect(rows.get(dispatchKey)).toMatchObject({wellName: label, ndicWellName: '', locationKind: 'service_site', status: 'pending'});
@@ -135,6 +143,31 @@ test('starts and closes authorized service work at Pad 372 and retains it in fil
   const json = JSON.parse(generateInvoiceJSON(groups, ['INV-001'], config, undefined, period, {}));
   expect(json.invoices[0].well).toBe(label);
   expect(json.invoices[0].lineItems[0]).toMatchObject({wellName: label, hours: 2});
+  for (const [key, before] of queuedBefore) expect(rows.get(key)).toEqual(before);
+});
+
+test.each([
+  {status: 'accepted'}, {status: 'in_progress'}, {status: 'paused'},
+  {status: 'pending', startedAt: 'fixture-time'}, {status: 'pending_approval', invoiceDocId: 'existing-invoice'},
+])('blocks self-start when another job is underway (%j)', async lifecycle => {
+  const current = {...pwWell, source: 'staff', companyId, driverId, ...lifecycle};
+  rows.set('dispatches/current', current);
+  await expect(create(createData(pad))).rejects.toThrow('driver_commitment_conflict');
+  expect(rows.has('dispatches/' + dispatchId)).toBe(false);
+  expect(rows.get('dispatches/current')).toEqual(current);
+});
+
+test.each([false, true])('only one of two staged jobs can start (Pad 372 first: %s)', async padFirst => {
+  const otherDispatchId = 'other-job';
+  await create(createData(pad));
+  await create({auth, data: {dispatchId: otherDispatchId, packetRef, record: pwWell}});
+  const first = padFirst ? dispatchId : otherDispatchId;
+  const second = padFirst ? otherDispatchId : dispatchId;
+  if (padFirst) rows.set('dispatches/' + second, {...rows.get('dispatches/' + second), source: 'staff'});
+  const start = (id: string) => accept({auth, data: {dispatchId: id, invoiceDocId: id + '-invoice', targetStatus: 'in_progress'}});
+  await expect(start(first)).resolves.toMatchObject({status: 'in_progress'});
+  await expect(start(second)).rejects.toThrow('finish_current_load_before_starting_another');
+  expect(rows.get('dispatches/' + second)).toMatchObject({status: 'pending'});
 });
 
 test.each(['pw', 'service-work'])('recognized well for %s still uses both well identities', async jobTypeId => {

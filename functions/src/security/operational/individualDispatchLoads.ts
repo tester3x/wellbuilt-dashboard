@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { autoWellNameMatches } from './chatDispatchAssignment';
-import { isIndependentDriverPlan } from './createDriverDispatch';
+import { isIndependentDriverPlan, isIndependentImmediateDriverDispatch } from './createDriverDispatch';
+import { isWaitingDispatch } from './driverCommitment';
 
 const active = new Set(['accepted', 'in_progress', 'paused']);
 const pending = new Set(['pending', 'pending_approval']);
@@ -90,11 +91,18 @@ export function planChatBirthLoads(scope: LoadScope, requestId: string, count: n
 /** Advance assignments may exist in DDJD while another load is running.
  * A grouped individual load must not start while another independent load
  * is active, and another job cannot start while such a load is active.
- * Existing non-chat split and multi-haul behavior remains unchanged. */
+ * An ordinary driver self-start also uses this fence, including when two pending
+ * creates reach acceptance in either order. */
 export function groupedLoadStartConflict(rows: LoadRow[], scope: LoadScope, target: LoadRow): string | null {
   if (!inScope(target, scope)) return null; // caller separately enforces identity
   const governed = (row: LoadRow) => validId(row.dispatchLoadGroupId) || validId(row.chatDispatchRequestId)
     || (row.source === 'driver' && isIndependentDriverPlan(row.id, row));
-  return rows.find(row => inScope(row, scope) && row.id !== target.id &&
-    active.has(text(row.status)) && (governed(target) || governed(row)))?.id || null;
+  const selfStart = isIndependentImmediateDriverDispatch(target);
+  return rows.find(row => {
+    if (!inScope(row, scope) || row.id === target.id) return false;
+    if (selfStart || isIndependentImmediateDriverDispatch(row)) {
+      return active.has(text(row.status)) || (pending.has(text(row.status)) && !isWaitingDispatch(row));
+    }
+    return active.has(text(row.status)) && (governed(target) || governed(row));
+  })?.id || null;
 }

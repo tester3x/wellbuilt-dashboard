@@ -11,6 +11,9 @@ export interface CommitmentJob {
   companyId?: unknown;
   driverId?: unknown;
   status?: unknown;
+  acceptedAt?: unknown;
+  startedAt?: unknown;
+  invoiceDocId?: unknown;
   splitGroupId?: unknown;
   haulGroupId?: unknown;
   staffBatchId?: unknown;
@@ -123,7 +126,13 @@ export function queuedDispatchId(companyId: string, driverId: string, commitment
 
 type CommitmentInput = { companyId: string; driverId: string; dispatchId: string; splitGroupId?: string;
   staffBatchId?: string; verifiedHaulGroupId?: string; verifiedHaulAnchorId?: string;
-  allowPendingStaffAssignment?: boolean; allowPendingDriverPlan?: boolean; source: 'staff' | 'driver' };
+  allowPendingStaffAssignment?: boolean; allowPendingDriverPlan?: boolean;
+  allowDriverStartWithWaitingJobs?: boolean; source: 'staff' | 'driver' };
+
+export function isWaitingDispatch(job: CommitmentJob): boolean {
+  return (job.status === 'pending' || job.status === 'pending_approval')
+    && !job.acceptedAt && !job.startedAt && !job.invoiceDocId;
+}
 
 function canWaitIndependently(input: CommitmentInput): boolean {
   return input.source === 'staff' ? input.allowPendingStaffAssignment === true : input.allowPendingDriverPlan === true;
@@ -140,6 +149,7 @@ export function conflictingCommitment(jobs: CommitmentJob[], input: CommitmentIn
     // Verified advance assignments and drawer plans can exist as pending work.
     // The accept transaction still checks whether execution may start.
     if (canWaitIndependently(input)) continue;
+    if (input.source === 'driver' && input.allowDriverStartWithWaitingJobs && isWaitingDispatch(job)) continue;
     if (input.source === 'driver' && input.verifiedHaulGroupId && input.verifiedHaulAnchorId
       && (job.id === input.verifiedHaulAnchorId || job.haulGroupId === input.verifiedHaulGroupId)) continue;
     // A declared staff multi-well action is one intentional commitment family.
@@ -160,8 +170,12 @@ export async function reserveDriverCommitment(
   // in the decision function; the server's canonical driverId is authoritative.
   const snapshot = await tx.get(fs.collection('dispatches').where('driverId', '==', input.driverId));
   const jobs = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
-  const existing = conflictingCommitment(jobs, { ...input, allowPendingStaffAssignment: false, allowPendingDriverPlan: false });
-  if (existing && !canWaitIndependently(input)) return existing;
+  const strict = { ...input, allowPendingStaffAssignment: false, allowPendingDriverPlan: false };
+  const existing = conflictingCommitment(jobs, { ...strict, allowDriverStartWithWaitingJobs: false });
+  if (existing && !canWaitIndependently(input)) {
+    const conflict = conflictingCommitment(jobs, strict);
+    if (conflict) return conflict;
+  }
   // The transaction also reads the shared guard. Do not replace an active
   // dispatch or the predecessor used by queued-project promotion.
   const existingNext = guardState.data?.()?.next;

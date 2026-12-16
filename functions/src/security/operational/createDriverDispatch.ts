@@ -98,8 +98,14 @@ export function materializeDriverCreate(input: {
   };
 }
 
-/** A drawer plan can wait independently. Project, split, haul and ordinary
- * immediate creates keep their existing commitment rules. */
+/** An ordinary self-start is distinct from a drawer plan or multi-stop job. */
+export function isIndependentImmediateDriverDispatch(fields: Record<string, unknown>): boolean {
+  return fields.source === 'driver' && !fields.projectId && !fields.splitGroupId && !fields.haulGroupId
+    && fields.splitSequence === undefined && fields.splitTotal === undefined
+    && fields.driverPlanId === undefined && fields.driverPlanSlot === undefined && fields.driverPlanCount === undefined;
+}
+
+/** A verified drawer plan can wait independently, even while work is underway. */
 export function isIndependentDriverPlan(dispatchId: string, fields: Record<string, unknown>): boolean {
   const { driverPlanId, driverPlanSlot, driverPlanCount } = fields;
   return typeof driverPlanId === 'string' && /^[a-z0-9]{1,24}$/.test(driverPlanId)
