@@ -236,6 +236,7 @@ export function resolveCanonicalJobType(
 export type AuthorizedWellCatalog = {
   names: readonly string[];
   ambiguous: readonly string[];
+  otherCompanyNames?: readonly string[];
 };
 
 /**
@@ -260,6 +261,7 @@ export function collectAuthorizedWellNames(
   }
   const byNorm = new Map<string, string>();
   const ambiguous = new Set<string>();
+  const otherCompanyNames = new Set<string>();
   for (const key of Object.getOwnPropertyNames(catalog)) {
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
       return fail('malformed_well_catalog', key);
@@ -269,14 +271,16 @@ export function collectAuthorizedWellNames(
       return fail('malformed_well_catalog', key);
     }
     const obj = rec as Record<string, unknown>;
-    const recordCompany = typeof obj.companyId === 'string' ? obj.companyId.trim() : '';
-    if (recordCompany) {
-      const actor = typeof actingCompanyId === 'string' ? actingCompanyId.trim() : '';
-      if (!actor || recordCompany !== actor) continue;
-    }
     const label = typeof obj.wellName === 'string' ? obj.wellName.trim() : '';
     const ndic = typeof obj.ndicName === 'string' ? obj.ndicName.trim() : '';
     const aliases = [key.trim(), label, ndic].filter(Boolean);
+    const recordCompany = typeof obj.companyId === 'string' ? obj.companyId.trim() : '';
+    if (recordCompany && recordCompany !== actingCompanyId?.trim()) {
+      for (const alias of aliases) otherCompanyNames.add(alias.toLowerCase());
+      if (typeof obj.ndicWellName === 'string' && obj.ndicWellName.trim())
+        otherCompanyNames.add(obj.ndicWellName.trim().toLowerCase());
+      continue;
+    }
     if (!aliases.length) return fail('malformed_well_catalog', key);
     for (const alias of aliases) {
       const norm = alias.toLowerCase();
@@ -289,7 +293,8 @@ export function collectAuthorizedWellNames(
   for (const [norm] of byNorm) {
     if (!ambiguous.has(norm)) names.push(norm);
   }
-  return { ok: true, names, ambiguous: [...ambiguous].sort() };
+  return { ok: true, names, ambiguous: [...ambiguous].sort(),
+    ...(otherCompanyNames.size ? { otherCompanyNames: [...otherCompanyNames] } : {}) };
 }
 
 export function evaluateWellAuthorized(

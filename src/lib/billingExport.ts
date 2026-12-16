@@ -71,8 +71,7 @@ export async function loadRealWellNames(): Promise<Set<string>> {
 }
 
 /**
- * Filter line items to only include real wells (matched against NDIC/MBOGC database).
- * Test data with made-up well names gets excluded automatically.
+ * Keep catalog wells and service sites verified by the invoice close callable.
  */
 export function filterTestWells(
   summaries: OperatorBillingSummary[],
@@ -81,7 +80,7 @@ export function filterTestWells(
   return summaries.map(summary => {
     const filtered = summary.lineItems.filter(item => {
       const norm = item.wellName.toLowerCase().trim();
-      return realWellNames.has(norm);
+      return item.locationKind === 'service_site' || realWellNames.has(norm);
     });
     if (filtered.length === 0) return null;
     const subtotal = filtered.reduce((s, i) => s + i.baseAmount, 0);

@@ -2,11 +2,13 @@ import { fail, type StoreResult } from './jobPacketRevisionStore';
 import {
   canonicalWellFromRecord,
   evaluateCreateIfAbsent,
+  evaluateWellAuthorized,
   parseDispatchId,
   rejectCallerAuthorityFields,
   resolveCanonicalJobType,
   stampDispatchBinding,
   type BirthIdentity,
+  type AuthorizedWellCatalog,
   type DispatchBinding,
 } from './dispatchPacketPin';
 import type { ImmutableRevisionEnvelope } from './jobPacketRevisionStore';
@@ -116,6 +118,7 @@ export function evaluateDriverDispatchBirth(input: {
   record: Record<string, unknown>;
   envelope: ImmutableRevisionEnvelope;
   companyCustomJobTypes?: unknown[];
+  wellCatalog?: AuthorizedWellCatalog;
 }): StoreResult<{ result: 'create' | 'already_exists'; fields?: Record<string, unknown>; identity?: BirthIdentity }> {
   const id = parseDispatchId(input.dispatchId);
   if (!id.ok) return id;
@@ -144,8 +147,32 @@ export function evaluateDriverDispatchBirth(input: {
         subtype === publishedLabel || subtype === customLabel);
     if (!allowed) return fail('invalid_service_type');
   }
-  const binding = stampDispatchBinding(input.envelope);
   const well = canonicalWellFromRecord(picked.fields);
+  const catalog = input.wellCatalog;
+  const catalogMatch = catalog && evaluateWellAuthorized(well.wellName, well.ndicWellName, catalog.names, catalog.ambiguous);
+  const aliasKey = (name: string) => name.toLowerCase().replace(/\s+/g, ' ').trim();
+  const outsideScope = catalog?.otherCompanyNames?.some(name => aliasKey(name) === aliasKey(well.wellName));
+  // Older clients repeat free text in ndicWellName. Only the server may
+  // classify it as a billing site. Physical pickup/split identities stay on
+  // the catalog path, including hourly production water.
+  const serviceSite = jobType.baseJobTypeId === 'service-work'
+    && picked.fields.serviceType !== 'Production Water'
+    && picked.fields.splitGroupId === undefined
+    && picked.fields.splitSequence === undefined
+    && picked.fields.splitTotal === undefined
+    && well.wellName.length > 0 && typeof picked.fields.wellName === 'string'
+    && picked.fields.wellName.length <= 160 && !/[\u0000-\u001f\u007f]/.test(picked.fields.wellName)
+    && (picked.fields.ndicWellName === undefined || typeof picked.fields.ndicWellName === 'string')
+    && (!well.ndicWellName || well.ndicWellName === well.wellName)
+    && (input.existing
+      ? input.existing.locationKind === 'service_site'
+      : catalogMatch?.ok === false && catalogMatch.reason === 'well_unauthorized' && !outsideScope);
+  if (serviceSite) {
+    well.ndicWellName = '';
+    picked.fields.ndicWellName = '';
+    picked.fields.locationKind = 'service_site';
+  }
+  const binding = stampDispatchBinding(input.envelope);
   const identity: BirthIdentity = {
     companyId: input.caller.companyId,
     driverId: input.caller.driverId,

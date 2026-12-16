@@ -67,6 +67,7 @@ export const createDriverDispatchIfAbsent = httpsV2.onCall(
         record,
         envelope: revision.envelope,
         companyCustomJobTypes: customJobTypes,
+        wellCatalog: wells,
       });
       if (!decided.ok) throwFail(decided);
       if (decided.result === 'already_exists') {
@@ -88,7 +89,7 @@ export const createDriverDispatchIfAbsent = httpsV2.onCall(
           throw new httpsV2.HttpsError('failed-precondition', `${kind}_series_unavailable`);
       }
       const well = checkWell(record, wells);
-      if (!well.ok) {
+      if (!well.ok && decided.fields?.locationKind !== 'service_site') {
         // Only a catalog-missing later delivery gets the separate stop check.
         // Alias ambiguity, broken catalogs and ordinary pickups still fail closed.
         if (well.reason !== 'well_unauthorized' || !Number.isSafeInteger(record.splitSequence)

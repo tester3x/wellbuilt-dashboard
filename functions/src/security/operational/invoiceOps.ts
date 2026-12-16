@@ -59,6 +59,7 @@ export const upsertDriverInvoice = httpsV2.onCall(
     stripPrivilege(inv);
     // A phone may carry the display copy, but only the server freezes authority.
     delete inv.ticketCorrectionPolicySnapshot;
+    delete inv.locationKind;
     inv.driverId = driver.driverId;
     if (driver.companyId) {
       inv.companyId = driver.companyId;
@@ -125,10 +126,22 @@ export const upsertDriverInvoice = httpsV2.onCall(
       } else if (prev.ticketCorrectionPolicySnapshot) {
         inv.ticketCorrectionPolicySnapshot = prev.ticketCorrectionPolicySnapshot;
       }
-      if (['closed', 'complete', 'completed'].includes(String(merged.status || '').toLowerCase()) && merged.dispatchId) {
+      const isClosed = ['closed', 'complete', 'completed'].includes(nextStatus);
+      if ((isClosed || prev.locationKind === 'service_site') && merged.dispatchId) {
         const dispatch = await tx.get(admin.firestore().collection('dispatches').doc(String(merged.dispatchId)));
         const job = dispatch.data();
-        if (job?.splitGroupId) {
+        if (job?.locationKind === 'service_site') {
+          if (!driver.companyId || job.companyId !== driver.companyId || job.driverId !== driver.driverId) {
+            throw new httpsV2.HttpsError('permission-denied', 'Service site belongs to another driver or company');
+          }
+          if (job.invoiceDocId !== invoiceId || (prev.dispatchId && prev.dispatchId !== merged.dispatchId)
+              || typeof job.wellName !== 'string' || !job.wellName.trim()) {
+            throw new httpsV2.HttpsError('failed-precondition', 'Service site invoice binding could not be verified');
+          }
+          inv.wellName = job.wellName;
+          inv.locationKind = 'service_site';
+        }
+        if (isClosed && job?.splitGroupId) {
           if (job.companyId !== driver.companyId || job.driverId !== driver.driverId) {
             throw new httpsV2.HttpsError('permission-denied', 'Split belongs to another driver or company');
           }
@@ -161,6 +174,9 @@ export const upsertDriverInvoice = httpsV2.onCall(
             }
           }
         }
+      }
+      if (prev.locationKind === 'service_site' && inv.locationKind !== 'service_site') {
+        throw new httpsV2.HttpsError('failed-precondition', 'Service site invoice binding could not be verified');
       }
       if (!ex.exists) inv.createdAt = FieldValue.serverTimestamp();
       if (correctionPolicyToCreate) tx.create(policyRef, correctionPolicyToCreate);
