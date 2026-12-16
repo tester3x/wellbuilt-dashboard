@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { autoWellNameMatches } from './chatDispatchAssignment';
 import { isIndependentDriverPlan, isIndependentImmediateDriverDispatch } from './createDriverDispatch';
 import { isWaitingDispatch } from './driverCommitment';
+import { hasPickupCustodyEvidence, isReleasedPrePickupPause } from './prePickupPause';
 
 const active = new Set(['accepted', 'in_progress', 'paused']);
 const pending = new Set(['pending', 'pending_approval']);
@@ -100,6 +101,8 @@ export function groupedLoadStartConflict(rows: LoadRow[], scope: LoadScope, targ
   const selfStart = isIndependentImmediateDriverDispatch(target);
   return rows.find(row => {
     if (!inScope(row, scope) || row.id === target.id) return false;
+    if (isReleasedPrePickupPause(row)) return false;
+    if (active.has(text(row.status)) && (hasPickupCustodyEvidence(row) || isReleasedPrePickupPause(target))) return true;
     if (selfStart || isIndependentImmediateDriverDispatch(row)) {
       return active.has(text(row.status)) || (pending.has(text(row.status)) && !isWaitingDispatch(row));
     }

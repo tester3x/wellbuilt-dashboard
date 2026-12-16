@@ -12,6 +12,7 @@ import { writeSecurityAudit } from '../audit';
 import { evaluateExistingDispatchDriverUpdate } from './dispatchPacketPin';
 import { evaluateSplitLoadBudget } from './splitLoadBudget';
 import { statusAfterClosedLoad } from './dispatchRemoval';
+import { projectPrePickupPause } from './prePickupPause';
 import { decideResolve, shiftAuthorityPath, type ShiftAuthorityRecord } from './shiftAuthority';
 import { DEFAULT_TICKET_CORRECTION_POLICY, parseTicketCorrectionPolicy } from '../ticketCorrectionPolicy';
 
@@ -248,6 +249,11 @@ export const upsertDriverDispatch = httpsV2.onCall(
     if (TERMINAL_STATUSES.has(prevStatus)) {
       throw new httpsV2.HttpsError('failed-precondition', 'Cannot reopen terminal dispatch');
     }
+    if (data.dispatch.status === undefined && typeof data.dispatch.driverStage === 'string'
+      && typeof data.dispatch.stageUpdatedAt === 'number'
+      && data.dispatch.stageUpdatedAt <= Number(prev?.stageUpdatedAt || 0)) {
+      return { result: 'updated' as const };
+    }
     if (data.dispatch.status === 'pending'
       || (data.dispatch.status === 'completed' && prev?.removalState === 'after_current_load')) {
       const invoiceDocId = String(data.dispatch.invoiceDocId || '').trim();
@@ -259,7 +265,10 @@ export const upsertDriverDispatch = httpsV2.onCall(
         throw new httpsV2.HttpsError('failed-precondition', 'multi_load_cycle_requires_closed_invoice');
       }
     }
-    const patch: Record<string, unknown> = { updatedAt: FieldValue.serverTimestamp() };
+    const patch: Record<string, unknown> = {
+      updatedAt: FieldValue.serverTimestamp(),
+      ...projectPrePickupPause(prev || {}, data.dispatch),
+    };
     if (typeof data.dispatch.notes === 'string') patch.notes = data.dispatch.notes;
     if (typeof data.dispatch.loadsCompleted === 'number' && Number.isFinite(data.dispatch.loadsCompleted)) {
       patch.loadsCompleted = Math.max(0, Math.trunc(data.dispatch.loadsCompleted));

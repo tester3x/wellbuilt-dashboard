@@ -827,6 +827,20 @@ describe('merge-upsert is update-only', () => {
     });
     expect(r.ok).toBe(false);
   });
+  it('accepts only the assigned driver’s stage-only hard-pause intent', () => {
+    const existing = { ...bound, status: 'in_progress', driverStage: 'en_route_pickup' };
+    const caller = { driverId: DRIVER, companyId: COMPANY };
+    const patch = { driverStage: 'paused', stageUpdatedAt: 200, prePickupHardPause: true };
+    expect(evaluateExistingDispatchDriverUpdate({ existing, caller, patch }).ok).toBe(true);
+    for (const invalid of [
+      { ...patch, status: 'paused' },
+      { ...patch, driverStage: 'en_route_dropoff' },
+      { ...patch, stageUpdatedAt: undefined },
+      { ...patch, pickupReached: false },
+    ]) expect(evaluateExistingDispatchDriverUpdate({ existing, caller, patch: invalid }).ok).toBe(false);
+    expect(evaluateExistingDispatchDriverUpdate({ existing, caller: { ...caller, driverId: 'other' }, patch }).ok)
+      .toBe(false);
+  });
   it('accepts the assigned driver close payload without changing its dispatch binding', () => {
     const r = evaluateExistingDispatchDriverUpdate({
       existing: { ...bound, status: 'in_progress' },

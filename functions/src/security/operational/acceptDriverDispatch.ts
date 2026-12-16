@@ -1,4 +1,5 @@
 import { fail, revisionDocId, type StoreResult } from './jobPacketRevisionStore';
+import { isReleasedPrePickupPause } from './prePickupPause';
 import {
   DISPATCH_BINDING_KEYS,
   loadVerifiedRevisionFromData,
@@ -184,7 +185,13 @@ export async function runAcceptDriverDispatch(input: {
   await input.stageManagedAcceptance?.({ dispatchId: id.dispatchId, invoiceDocId: decided.invoiceDocId,
     dispatch: existing, company: companyData, jobTypeId: pins.resolvedJobType.jobTypeId,
     result: decided.result });
+  const resumePatch = decided.status === 'in_progress' && isReleasedPrePickupPause(existing) ? {
+    prePickupHardPause: false,
+    driverStage: 'en_route_pickup',
+    stageUpdatedAt: Math.max(Date.now(), Number(existing.stageUpdatedAt) || 0),
+  } : null;
   if (decided.result === 'already_accepted') {
+    if (resumePatch) input.applyUpdate(id.dispatchId, resumePatch);
     return {
       ok: true,
       result: 'already_accepted',
@@ -196,6 +203,7 @@ export async function runAcceptDriverDispatch(input: {
   const patch: Record<string, unknown> = {
     status: decided.status,
     loadsCompleted: decided.loadsCompleted,
+    ...resumePatch,
   };
   if (decided.stampAcceptedAt) patch.acceptedAt = true;
   if (decided.stampStartedAt) patch.startedAt = true;

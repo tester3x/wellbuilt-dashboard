@@ -608,6 +608,7 @@ export const DRIVER_DISPATCH_UPDATE_ALLOWLIST = Object.freeze([
   'invoiceDocId',
   'invoiceNumber',
   'driverStage',
+  'prePickupHardPause',
   'driverDest',
   'stageUpdatedAt',
   'driverLat',
@@ -654,6 +655,11 @@ export function evaluateExistingDispatchDriverUpdate(input: {
     }
   }
   const prev = typeof input.existing.status === 'string' ? input.existing.status.trim().toLowerCase() : '';
+  if (input.patch.prePickupHardPause !== undefined &&
+    (input.patch.prePickupHardPause !== true || input.patch.driverStage !== 'paused'
+      || typeof input.patch.stageUpdatedAt !== 'number' || input.patch.status !== undefined)) {
+    return fail('invalid_pre_pickup_hard_pause');
+  }
   const next = typeof input.patch.status === 'string' ? input.patch.status.trim().toLowerCase() : prev;
   const loadCount = Number(input.existing.loadCount ?? 1);
   const loadsStarted = Number(input.existing.loadsCompleted ?? 0);

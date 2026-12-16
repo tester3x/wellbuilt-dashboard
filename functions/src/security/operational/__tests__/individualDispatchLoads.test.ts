@@ -1,5 +1,6 @@
 import { groupedLoadStartConflict, planChatBirthLoads, individualLoadGroupId, planIndividualLoads, resolveExtraLoadTarget, selectRemovableLoad } from '../individualDispatchLoads';
 import { isIndependentDriverPlan } from '../createDriverDispatch';
+import { projectPrePickupPause } from '../prePickupPause';
 
 const scope = {companyId:'company-a',driverId:'driver-a'};
 const group = individualLoadGroupId(scope,'anchor');
@@ -54,6 +55,38 @@ test('advance assignments remain pending until independent active work finishes'
   expect(groupedLoadStartConflict([anchor,{...other,driverId:'foreign',status:'accepted'}],scope,anchor)).toBeNull();
   const service={...other,dispatchLoadGroupId:undefined,jobType:'service'};
   expect(groupedLoadStartConflict([anchor,service],scope,service)).toBe('anchor');
+});
+
+test('only an explicit pickup-bound hard pause frees the driver slot', () => {
+  const target = { ...pending, id: 'another-job' };
+  const before = { ...anchor, driverStage: 'en_route_pickup', stageUpdatedAt: 100 };
+  const pause = { driverStage: 'paused', stageUpdatedAt: 200, prePickupHardPause: true };
+  const paused = { ...before, ...pause, ...projectPrePickupPause(before, pause) };
+  expect(groupedLoadStartConflict([paused, target], scope, target)).toBeNull();
+  expect(groupedLoadStartConflict([paused, { ...target, status: 'in_progress' }], scope, paused)).toBe(target.id);
+  for (const previous of [
+    { ...before, driverStage: 'on_site_pickup' },
+    { ...before, driverStage: 'en_route_dropoff' },
+    { ...before, pickupReached: true },
+    { ...before, lastPullPacketId: 'submitted-pull' },
+    { ...before, splitGroupId: 'split' },
+    { ...before, sourceInvoiceDocId: 'handoff' },
+    { ...before, stageUpdatedAt: 200 },
+    { ...before, driverStage: undefined },
+  ]) {
+    const blocked = { ...previous, ...pause, ...projectPrePickupPause(previous, pause) };
+    expect(groupedLoadStartConflict([blocked, target], scope, target)).toBe(anchor.id);
+  }
+  const softPause = { driverStage: 'paused', stageUpdatedAt: 200 };
+  expect(groupedLoadStartConflict([{ ...before, ...softPause, ...projectPrePickupPause(before, softPause) }, target],
+    scope, target)).toBe(anchor.id);
+  const carrying = { ...before, dispatchLoadGroupId: undefined, pickupReached: true, ...softPause };
+  const ordinary = { ...target, dispatchLoadGroupId: undefined };
+  expect(groupedLoadStartConflict([carrying, ordinary], scope, ordinary)).toBe(anchor.id);
+  expect(projectPrePickupPause(paused, { driverStage: 'on_site_pickup' }))
+    .toEqual({ pickupReached: true, prePickupHardPause: false });
+  expect(projectPrePickupPause(paused, { status: 'pending' }))
+    .toEqual({ pickupReached: false, prePickupHardPause: false });
 });
 
 test('authenticated one-load drawer plans wait without weakening either direction of the start fence', () => {

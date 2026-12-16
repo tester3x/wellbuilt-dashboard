@@ -234,6 +234,26 @@ describe('F1 acceptDriverDispatch provenance', () => {
     expect(updates).toEqual([]);
   });
 
+  it('resumes a released pre-pickup dispatch without consuming a second load', async () => {
+    const store = new MemoryStore();
+    const rev = await publishRevision(store);
+    const existing = { ...boundJob(rev), status: 'in_progress', loadsCompleted: 1,
+      driverStage: 'paused', prePickupHardPause: true, stageUpdatedAt: 500 };
+    const updates: Record<string, unknown>[] = [];
+    const result = await runAcceptDriverDispatch({
+      dispatchId: 'd1',
+      caller: { driverId: DRIVER, companyId: COMPANY },
+      targetStatus: 'in_progress',
+      getDispatch: async () => existing,
+      getRevision: async id => ({ exists: store.revisions.has(id), data: store.revisions.get(id) }),
+      applyUpdate: (_id, patch) => { updates.push(patch); },
+    });
+    expect(result).toMatchObject({ ok: true, result: 'already_accepted' });
+    expect(updates).toEqual([{
+      prePickupHardPause: false, driverStage: 'en_route_pickup', stageUpdatedAt: expect.any(Number),
+    }]);
+  });
+
   it('partial binding rejects', async () => {
     const updates: unknown[] = [];
     const r = await runAcceptDriverDispatch({
