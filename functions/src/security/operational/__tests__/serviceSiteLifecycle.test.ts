@@ -21,7 +21,7 @@ import * as admin from 'firebase-admin';
 import { getDoc, getDocs } from 'firebase/firestore';
 import { createDriverDispatchIfAbsent } from '../../createDriverDispatchCallable';
 import { acceptDriverDispatch } from '../../acceptDriverDispatchCallable';
-import { upsertDriverInvoice } from '../invoiceOps';
+import { upsertDriverDispatch, upsertDriverInvoice } from '../invoiceOps';
 import { REVISION_COLLECTION, persistJobPacketRevision, validatePublishInput } from '../jobPacketRevisionStore';
 import { fetchBillingData } from '../../../../../src/lib/billing';
 import { filterTestWells, generateInvoiceJSON, groupInvoiceData } from '../../../../../src/lib/billingExport';
@@ -38,6 +38,7 @@ const auth = {uid: 'fixture-user', token: {kind: 'driver', companyId, driverId}}
 const create = createDriverDispatchIfAbsent as unknown as (request: {auth?: typeof auth; data: Row}) => Promise<unknown>;
 const accept = acceptDriverDispatch as unknown as typeof create;
 const saveInvoice = upsertDriverInvoice as unknown as typeof create;
+const updateDispatch = upsertDriverDispatch as unknown as typeof create;
 const pad = {wellName: label, ndicWellName: label, operator: 'Synthetic Operator', jobTypeId: 'service-work'};
 const pwWell = {wellName: 'Fixture 1', ndicWellName: 'FIXTURE 1-01H', jobTypeId: 'pw'};
 const rows = new Map<string, Row>();
@@ -155,6 +156,44 @@ test.each([
   await expect(create(createData(pad))).rejects.toThrow('driver_commitment_conflict');
   expect(rows.has('dispatches/' + dispatchId)).toBe(false);
   expect(rows.get('dispatches/current')).toEqual(current);
+});
+
+test.each([
+  { label: 'verified pre-pickup hard pause', pickup: false, explicit: true, starts: true },
+  { label: 'legacy or soft pause', pickup: false, explicit: false, starts: false },
+  { label: 'hard-pause request while carrying a load', pickup: true, explicit: true, starts: false },
+])('driver creation and acceptance respect $label', async ({pickup, explicit, starts}) => {
+  const currentId = 'fixture-first-pickup';
+  const currentKey = 'dispatches/' + currentId;
+  const currentInvoiceId = 'fixture-first-invoice';
+  const start = (id: string, linkedInvoiceId: string) =>
+    accept({auth, data: {dispatchId: id, invoiceDocId: linkedInvoiceId, targetStatus: 'in_progress'}});
+  const stage = (driverStage: string, stageUpdatedAt: number, release = false) => updateDispatch({
+    auth, data: {dispatchId: currentId, dispatch: {driverStage, stageUpdatedAt, ...(release ? {prePickupHardPause: true} : {})}},
+  });
+  await create({auth, data: {dispatchId: currentId, packetRef, record: pwWell}});
+  await start(currentId, currentInvoiceId);
+  await stage('en_route_pickup', 100);
+  if (pickup) {
+    await stage('on_site_pickup', 200);
+    await stage('en_route_dropoff', 300);
+  }
+  await stage('paused', 400, explicit);
+  const pausedBefore = {...rows.get(currentKey)};
+  expect(pausedBefore).toMatchObject({
+    status: 'in_progress', driverStage: 'paused', invoiceDocId: currentInvoiceId, prePickupHardPause: starts,
+  });
+  if (pickup) expect(pausedBefore.pickupReached).toBe(true);
+  if (starts) {
+    await expect(create(createData(pwWell))).resolves.toMatchObject({result: 'created', dispatchId});
+    await expect(create(createData(pwWell))).resolves.toMatchObject({result: 'already_exists', dispatchId});
+    await expect(start(dispatchId, invoiceId)).resolves.toMatchObject({result: 'accepted', status: 'in_progress'});
+    await expect(start(currentId, currentInvoiceId)).rejects.toThrow('finish_current_load_before_starting_another');
+  } else {
+    await expect(create(createData(pwWell))).rejects.toThrow('driver_commitment_conflict');
+    expect(rows.has('dispatches/' + dispatchId)).toBe(false);
+  }
+  expect(rows.get(currentKey)).toEqual(pausedBefore);
 });
 
 test.each([false, true])('only one of two staged jobs can start (Pad 372 first: %s)', async padFirst => {

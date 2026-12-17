@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { FieldValue, type Firestore, type Transaction } from 'firebase-admin/firestore';
+import { isReleasedPrePickupPause } from './prePickupPause';
 
 /** Staff and driver births must contend on the same document. The dispatch
  * query also checks pre-existing jobs that predate this guard. */
@@ -149,7 +150,10 @@ export function conflictingCommitment(jobs: CommitmentJob[], input: CommitmentIn
     // Verified advance assignments and drawer plans can exist as pending work.
     // The accept transaction still checks whether execution may start.
     if (canWaitIndependently(input)) continue;
-    if (input.source === 'driver' && input.allowDriverStartWithWaitingJobs && isWaitingDispatch(job)) continue;
+    // Use the same server-verified release as the accept gate. A legacy or
+    // loaded pause remains an active commitment even if its stage says paused.
+    if (input.source === 'driver' && input.allowDriverStartWithWaitingJobs
+      && (isWaitingDispatch(job) || isReleasedPrePickupPause({ ...job }))) continue;
     if (input.source === 'driver' && input.verifiedHaulGroupId && input.verifiedHaulAnchorId
       && (job.id === input.verifiedHaulAnchorId || job.haulGroupId === input.verifiedHaulGroupId)) continue;
     // A declared staff multi-well action is one intentional commitment family.
