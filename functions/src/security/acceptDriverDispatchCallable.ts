@@ -36,6 +36,7 @@ export const acceptDriverDispatch = httpsV2.onCall(
         invoiceDocId: raw.invoiceDocId,
         invoiceNumber: raw.invoiceNumber,
         targetStatus: raw.targetStatus,
+        parkedReviewStart: raw.parkedReviewStart,
         getDispatch: async (id) => {
           const snap = await tx.get(fs.collection('dispatches').doc(id));
           const row = snap.data();
@@ -65,6 +66,9 @@ export const acceptDriverDispatch = httpsV2.onCall(
           deviceId: raw.deviceId, dispatch: verified.dispatch, invoice: null,
           company: verified.company, jobTypeId: verified.jobTypeId, result: verified.result,
         }),
+        applyInvoiceStart: (id, patch) => tx.update(fs.collection('invoices').doc(id), {
+          ...patch, updatedAt: FieldValue.serverTimestamp(),
+        }),
         applyUpdate: (id, patch) => {
           const mapped: Record<string, unknown> = { ...patch };
           if (mapped.acceptedAt === true) mapped.acceptedAt = FieldValue.serverTimestamp();
@@ -85,6 +89,7 @@ export const acceptDriverDispatch = httpsV2.onCall(
         result: decided.result,
         status: decided.status,
         dispatchId: decided.dispatchId,
+        ...(decided.parkedReviewStartedAt ? { parkedReviewStartedAt: decided.parkedReviewStartedAt } : {}),
       };
     });
     return { ok: true as const, ...outcome };
