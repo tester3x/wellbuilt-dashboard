@@ -1,0 +1,392 @@
+[
+  {
+    "id": "hydro-clear-1",
+    "name": "Hydro Clear SWD 1",
+    "location": "Tallgrass Water · McKenzie County · API 33-053-90338",
+    "materials": "Listed as a saltwater disposal well. Tallgrass describes produced-water handling across its North Dakota network. Site-specific truck acceptance, flowback, sand and solids limits are unconfirmed.",
+    "solids": "Unconfirmed.",
+    "tankBottoms": "Unconfirmed.",
+    "washout": "Unconfirmed",
+    "overnight": "Unconfirmed for this truck gate.",
+    "publishedOvernight": false,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "NDIC · operator transfer and site ID",
+        "url": "https://www.dmr.nd.gov/oilgas/daily/2021/dr062421.pdf#page=2"
+      },
+      {
+        "label": "Tallgrass · ND water services",
+        "url": "https://tallgrasswater.com/water-solutions/energy/north-dakota"
+      },
+      {
+        "label": "Tallgrass Water · contact",
+        "url": "https://tallgrasswater.com/contact/"
+      }
+    ]
+  },
+  {
+    "id": "white-owl-watford",
+    "name": "White Owl Watford City · WO Watford #1",
+    "location": "White Owl Energy Services · McKenzie County · API 33-053-90172",
+    "materials": "White Owl’s report documented trucked production water and flowback at this site. Confirm current load limits, especially sand, solids and mixed loads.",
+    "solids": "Unconfirmed at the Watford Class II gate. Do not apply the separate Alexander facility’s rinsate listing here.",
+    "tankBottoms": "Not listed for this gate. Obtain a site-specific waste-profile decision.",
+    "washout": "No on-site truck or tank washout verified.",
+    "overnight": "24/7 operation published for the matching Watford City facility. Confirm current gate, capacity and eligibility before routing.",
+    "publishedOvernight": true,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "White Owl · Watford City hours and contact",
+        "url": "https://whiteowl-services.com/facilities/"
+      },
+      {
+        "label": "White Owl · Watford City disposal volumes",
+        "url": "https://whiteowl-services.com/wp-content/uploads/2025/05/2025-Q1-REPORT-TO-OUR-SHAREHOLDERS.pdf#page=5"
+      },
+      {
+        "label": "WO Watford #1 · well and legal location",
+        "url": "https://bakkensubsurface.com/wells/33-053-90172/"
+      }
+    ],
+    "phone": "701-770-1358"
+  },
+  {
+    "id": "maston-1",
+    "name": "Maston 1 SWD",
+    "location": "Henry Hill Oil Services · McKenzie County · API 33-053-90385",
+    "materials": "Saltwater SWD with historical brine handling documented. Current load menu, sand and solids limits are unconfirmed.",
+    "solids": "Unconfirmed.",
+    "tankBottoms": "Unconfirmed.",
+    "washout": "Unconfirmed",
+    "overnight": "Unconfirmed for site truck offload. Henry Hill’s 24/7 number is for its operations center.",
+    "publishedOvernight": false,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "ND DEQ · Maston site and brine record",
+        "url": "https://www.deq.nd.gov/FOIA/Spills/Summary_Reports/20180120185517_Summary_Report.pdf"
+      },
+      {
+        "label": "Henry Hill · locations",
+        "url": "https://henryhilloil.wordpress.com/locations/"
+      },
+      {
+        "label": "Henry Hill · operations center",
+        "url": "https://www.henryhilloil.com/contact"
+      }
+    ]
+  },
+  {
+    "id": "nelson-1",
+    "name": "Nelson 1 SWD",
+    "location": "Henry Hill Oil Services · Williams County · API 33-105-90404",
+    "materials": "Listed as a saltwater SWD. Exact truck intake, flowback, sand and solids limits are unconfirmed.",
+    "solids": "Unconfirmed.",
+    "tankBottoms": "Unconfirmed.",
+    "washout": "Unconfirmed",
+    "overnight": "Unconfirmed for site truck offload. Henry Hill’s 24/7 number is for its operations center.",
+    "publishedOvernight": false,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "Nelson 1 · exact well and operator",
+        "url": "https://www.drillingedge.com/north-dakota/williams-county/wells/nelson-1-swd/33-105-90404"
+      },
+      {
+        "label": "Henry Hill · locations",
+        "url": "https://henryhilloil.wordpress.com/locations/"
+      },
+      {
+        "label": "Henry Hill · operations center",
+        "url": "https://www.henryhilloil.com/contact"
+      },
+      {
+        "label": "BOH · separate Nelson 17-1 facility",
+        "url": "https://boh-midstream.com/services-swd-locations/"
+      }
+    ]
+  },
+  {
+    "id": "nygaard-1",
+    "name": "Aqua Terra – Arnegard ND (PW)",
+    "location": "LG directory alias for Nygaard SWD 1 · McKenzie County · API 33-053-90216",
+    "materials": "LG labels the site PW, and a state incident report records brine handling at Nygaard. Confirm current incoming load specifications and third-party receiving.",
+    "solids": "Unconfirmed. The historical incident report describes solids being sent elsewhere for that event. It does not establish current policy.",
+    "tankBottoms": "Unconfirmed.",
+    "washout": "Unconfirmed.",
+    "overnight": "Unconfirmed for Nygaard. Aqua Terra’s Alexander page advertises 24-hour staffing, but its map pin is about 2.6 miles west of Nygaard’s recorded pin.",
+    "publishedOvernight": false,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "North Dakota DEQ · Nygaard site record",
+        "url": "https://deq.nd.gov/FOIA/Spills/Summary_Reports/20190611145440_Summary_Report.pdf"
+      },
+      {
+        "label": "Nygaard well and coordinates · API 33-053-90216",
+        "url": "https://www.drillingedge.com/north-dakota/mckenzie-county/wells/nygaard-swd-1/33-053-90216"
+      },
+      {
+        "label": "Aqua Terra · Alexander facility listing",
+        "url": "https://usa.aqtwm.com/facilities/north-dakota/alexander-facility/"
+      }
+    ]
+  },
+  {
+    "id": "secure-watford",
+    "name": "SECURE · Watford City",
+    "location": "12579 23 Street NW, Watford City",
+    "materials": "Operator lists produced water and flowback. Confirm truck intake profiles, sand and solids limits.",
+    "solids": "Unconfirmed.",
+    "tankBottoms": "Unconfirmed.",
+    "washout": "Unconfirmed",
+    "overnight": "Operator publishes 7 a.m.–7 p.m. daily. Current operating status and exact gate remain unverified.",
+    "publishedOvernight": false,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "SECURE · Watford City",
+        "url": "https://secure.ca/facility/watford-city"
+      }
+    ]
+  },
+  {
+    "id": "secure-keene",
+    "name": "SECURE · Keene",
+    "location": "3905 109th Ave NW, Keene",
+    "materials": "Operator lists produced water and flowback. Confirm truck intake profiles, sand and solids limits.",
+    "solids": "Operator lists fluids. Solid loads are outside the published list; ask about suspended solids and limits.",
+    "tankBottoms": "Not listed for this gate. Obtain a site-specific waste-profile decision.",
+    "washout": "No on-site truck or tank washout verified.",
+    "overnight": "Operator publishes 24/7 facility hours. Confirm overnight third-party truck receiving.",
+    "publishedOvernight": true,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "SECURE · Keene",
+        "url": "https://secure.ca/facility/keene"
+      }
+    ],
+    "phone": "720-633-7439",
+    "pin": {
+      "lat": 47.980001,
+      "lon": -102.925271,
+      "kind": "Operator facility pin",
+      "verifiedEntrance": false
+    }
+  },
+  {
+    "id": "secure-13-mile-wpf",
+    "name": "SECURE · 13 Mile WPF",
+    "location": "6440 Hwy 85, Williston",
+    "materials": "Operator lists produced water and flowback. Confirm truck intake profiles, sand and solids limits.",
+    "solids": "Operator lists fluids. Solid loads are outside the published list; ask about suspended solids and limits. The 13 Mile landfill is a separate gate.",
+    "tankBottoms": "Historical processing lead. Current facility page lists fluids and does not confirm tank bottoms.",
+    "washout": "No on-site truck or tank washout verified.",
+    "overnight": "Operator publishes 24/7 facility hours. Confirm overnight third-party truck receiving.",
+    "publishedOvernight": true,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "SECURE · 13 Mile WPF",
+        "url": "https://secure.ca/facility/13-mile-wpf"
+      },
+      {
+        "label": "SECURE · historical full-service terminal capabilities",
+        "url": "https://secure.ca/hubfs/secure-energy-2015-annual-report.pdf#page=9"
+      }
+    ],
+    "phone": "701-713-0426",
+    "pin": {
+      "lat": 48.348084,
+      "lon": -103.624031,
+      "kind": "Operator facility pin",
+      "verifiedEntrance": false
+    }
+  },
+  {
+    "id": "kt-water",
+    "name": "KT Enterprises · water-only site",
+    "location": "Exact truck gate pending operator reply",
+    "materials": "Operator lists production and flowback water for this site only.",
+    "solids": "Unconfirmed.",
+    "tankBottoms": "Unconfirmed.",
+    "washout": "Unconfirmed",
+    "overnight": "Gate-specific overnight truck receiving unconfirmed.",
+    "publishedOvernight": false,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "KT Enterprises · sites and contact",
+        "url": "https://www.ktenterprisesnd.com/locations"
+      }
+    ]
+  },
+  {
+    "id": "kt-solids",
+    "name": "KT Enterprises · SWD and solids site",
+    "location": "Exact truck gate pending operator reply",
+    "materials": "Operator lists solid-waste handling. Confirm specific loads, limits and pre-approval.",
+    "solids": "Unconfirmed.",
+    "tankBottoms": "Unconfirmed.",
+    "washout": "Unconfirmed",
+    "overnight": "Gate-specific overnight truck receiving unconfirmed.",
+    "publishedOvernight": false,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "KT Enterprises · sites and contact",
+        "url": "https://www.ktenterprisesnd.com/locations"
+      }
+    ]
+  },
+  {
+    "id": "bullrock-alfred-brown",
+    "name": "Bullrock · Alfred Brown SWD",
+    "location": "McKenzie County · well record only",
+    "materials": "Site truck intake and limits unconfirmed. NDDEQ lists Bullrock as a processor, with no gate-specific intake established here.",
+    "solids": "Unconfirmed.",
+    "tankBottoms": "Unconfirmed.",
+    "washout": "Unconfirmed",
+    "overnight": "Unconfirmed.",
+    "publishedOvernight": false,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "Bakken Subsurface · NDIC well records",
+        "url": "https://bakkensubsurface.com/wells/operators/bullrock-llc/"
+      },
+      {
+        "label": "NDDEQ · processor contact",
+        "url": "https://deq.nd.gov/WM/radiation/TENORM.aspx"
+      }
+    ]
+  },
+  {
+    "id": "bullrock-hob-1",
+    "name": "Bullrock · HOB SWD #1",
+    "location": "McKenzie County · well record only",
+    "materials": "Site truck intake and limits unconfirmed. NDDEQ lists Bullrock as a processor, with no gate-specific intake established here.",
+    "solids": "Unconfirmed.",
+    "tankBottoms": "Unconfirmed.",
+    "washout": "Unconfirmed",
+    "overnight": "Unconfirmed.",
+    "publishedOvernight": false,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "Bakken Subsurface · NDIC well records",
+        "url": "https://bakkensubsurface.com/wells/operators/bullrock-llc/"
+      },
+      {
+        "label": "NDDEQ · processor contact",
+        "url": "https://deq.nd.gov/WM/radiation/TENORM.aspx"
+      }
+    ]
+  },
+  {
+    "id": "ihd-main-alexander",
+    "name": "IHD Liquids · Main Alexander",
+    "location": "14071 42nd St NW, Alexander · liquids processing facility",
+    "materials": "Operator lists tanker receiving. Confirm material profile and acceptance before routing.",
+    "solids": "Operator lists truck types; NDDEQ lists the processing site. Ask which solids profiles are accepted and at which gate.",
+    "tankBottoms": "Promising processing lead. Current tanker load profile unconfirmed.",
+    "washout": "No on-site truck or tank washout verified.",
+    "overnight": "Operator publishes 24/7 facility hours. Confirm third-party truck access and any call-ahead rules.",
+    "publishedOvernight": true,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "IHD Liquids · locations and hours",
+        "url": "https://www.ihdliquids.com/locations-1"
+      },
+      {
+        "label": "NDDEQ · licensed processors and addresses",
+        "url": "https://deq.nd.gov/WM/radiation/TENORM.aspx"
+      }
+    ],
+    "phone": "701-572-0107"
+  },
+  {
+    "id": "ihd-ecs-1",
+    "name": "IHD Liquids · ECS 1",
+    "location": "Alexander · NENE 30-152-101 · public SWD listed by operator",
+    "materials": "Operator lists saltwater, freshwater and flowback. Confirm load profile and entrance.",
+    "solids": "Operator lists saltwater, freshwater and flowback. Solid loads are outside that published list.",
+    "tankBottoms": "Not listed for this gate. Obtain a site-specific waste-profile decision.",
+    "washout": "No on-site truck or tank washout verified.",
+    "overnight": "Operator publishes 24/7 facility hours. Confirm the overnight truck gate.",
+    "publishedOvernight": true,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "IHD Liquids · locations and hours",
+        "url": "https://www.ihdliquids.com/locations-1"
+      },
+      {
+        "label": "ECS 1 wellhead coordinates · API 33-053-90233",
+        "url": "https://www.drillingedge.com/north-dakota/mckenzie-county/wells/ecs-1/33-053-90233"
+      }
+    ],
+    "phone": "701-334-4417",
+    "pin": {
+      "lat": 47.962983,
+      "lon": -103.651821,
+      "kind": "Recorded wellhead",
+      "verifiedEntrance": false
+    }
+  },
+  {
+    "id": "ihd-solids",
+    "name": "IHD Solids · Indian Hills",
+    "location": "14070 43rd St NW, Alexander · separate oilfield landfill",
+    "materials": "NDDEQ lists special oilfield waste. Exact third-party intake and profiles are unconfirmed.",
+    "solids": "NDDEQ lists oilfield special waste. Confirm specific solids profile, intake and receiving hours.",
+    "tankBottoms": "Ask about dewatered solids separately from liquid or pumpable tank bottoms.",
+    "washout": "No on-site truck or tank washout verified.",
+    "overnight": "Unconfirmed.",
+    "publishedOvernight": false,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "NDDEQ · industrial waste facilities",
+        "url": "https://deq.nd.gov/FOIA/SolidWaste/ActiveLandfillsAcceptIndustrial.aspx"
+      }
+    ],
+    "pin": {
+      "lat": 48.038796,
+      "lon": -103.660244,
+      "kind": "State facility pin",
+      "verifiedEntrance": false
+    }
+  },
+  {
+    "id": "secure-13-mile-landfill",
+    "name": "SECURE · 13 Mile Landfill",
+    "location": "13809 66th St NW, Williston · separate landfill gate",
+    "materials": "Unconfirmed.",
+    "solids": "Industrial landfill with profile approval. Obtain acceptance for the actual load.",
+    "tankBottoms": "County records describe solid residuals from tank bottoms. Current criteria and any liquid or pumpable load require direct confirmation.",
+    "washout": "No on-site truck or tank washout verified.",
+    "overnight": "Published 7 a.m.–7 p.m. daily.",
+    "publishedOvernight": false,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "SECURE · separate landfill hours and address",
+        "url": "https://secure.ca/facility/13-mile-lf"
+      },
+      {
+        "label": "SECURE · landfill waste-profile application",
+        "url": "https://secure.ca/customers"
+      },
+      {
+        "label": "Williams County · historical 13 Mile solid-waste proposal",
+        "url": "https://williamsnd.civicweb.net/document/15229/Board%20of%20County%20Commissioners%20-%20Jun%2029%202021.pdf?handle=2B60CF0C311F4977BBEEEF4A06709AD4#page=147"
+      }
+    ],
+    "phone": "701-609-5617"
+  }
+]

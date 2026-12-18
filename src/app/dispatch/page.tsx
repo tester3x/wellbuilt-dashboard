@@ -3,6 +3,7 @@ import { canChooseHotWater, freshWaterFields } from '@/lib/freshWater';
 import { FreshWaterRate } from '@/components/FreshWaterRate';
 import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
 import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
+import { DispatchDisposalLookup } from '@/components/DispatchDisposalLookup';
 import { fillEmptyDraftField, parseJobRequest } from '@/lib/dispatchJobRequestParser';
 import { activeDispatchDropoff, actualCompletedInvoiceBarrels, dispatchMatchesBoardFocus, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, resolveBoardChatWell, type BoardCrewMember, type BoardJob, type ProductionCancellation } from '@/lib/dispatchMakeover';
 import { availableWellFacts, chatWellReadingIssue } from '@/lib/dispatchAvailableWell';
@@ -3791,6 +3792,11 @@ function DispatchPageInner() {
         </div>}
 
         {boardMode === 'overview' && <DispatchMakeoverBoard
+          disposalLookup={<DispatchDisposalLookup key={`${user.uid}:${viewedCompanyId}`}
+            companyId={viewedCompanyId || ''}
+            canSend={!!viewedCompanyId && user.companyId === viewedCompanyId && user.role !== 'demo_viewer'
+              && hasCapability(user, 'viewDispatch', userCompany) && hasCapability(user, 'viewChat', userCompany)
+              && hasCapability(user, 'sendChat', userCompany)} />}
           drivers={drivers.map(driver => {
             const jobs = dispatches.filter(job => isActiveDispatchCard(job) && resolveDispatchDriver(job, drivers)?.key === driver.key);
             // Pending work is already committed to this driver. Do not show the
