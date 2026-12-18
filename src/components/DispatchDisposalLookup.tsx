@@ -7,10 +7,13 @@ import {
   scopedDisposalChatDrivers, searchDisposalCandidates,
 } from '@/lib/dispatchDisposalLookup';
 import { sendStaffChat, staffChatCall } from '@/lib/staffChatClient';
+import DispatchDisposalApprovals from './DispatchDisposalApprovals';
 
 const sites: DisposalCandidate[] = candidates.map(site => ({ ...site, status: 'candidate' }));
 
-export function DispatchDisposalLookup({ companyId, canSend }: { companyId: string; canSend: boolean }) {
+export function DispatchDisposalLookup({ companyId, canSend, canManage = false }: {
+  companyId: string; canSend: boolean; canManage?: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const sending = useRef(false);
@@ -18,6 +21,7 @@ export function DispatchDisposalLookup({ companyId, canSend }: { companyId: stri
   const [query, setQuery] = useState('');
   const [overnight, setOvernight] = useState(false);
   const [siteId, setSiteId] = useState('');
+  const [approvalSite, setApprovalSite] = useState('');
   const [driverId, setDriverId] = useState('');
   const [load, setLoad] = useState('');
   const [drivers, setDrivers] = useState<ReturnType<typeof scopedDisposalChatDrivers>>([]);
@@ -111,7 +115,7 @@ export function DispatchDisposalLookup({ companyId, canSend }: { companyId: stri
           </label>
           <div className="max-h-64 space-y-2 overflow-y-auto" aria-label="Matching disposals">
             {visible.map(row => <button key={row.id} type="button" aria-pressed={site?.id === row.id} disabled={busy}
-              onClick={() => { setSiteId(row.id); changeDraft(); }}
+              onClick={() => { setSiteId(row.id); setApprovalSite(''); changeDraft(); }}
               className="block w-full rounded-lg border border-slate-600 px-3 py-2 text-left text-sm aria-pressed:border-cyan-300 aria-pressed:bg-cyan-950">
               <strong className="block">{row.name}</strong><span className="text-slate-300">{row.location}</span>
             </button>)}
@@ -125,7 +129,11 @@ export function DispatchDisposalLookup({ companyId, canSend }: { companyId: stri
         </section>
         <section aria-label="Driver chat draft" className="space-y-3">
           {site ? <>
-            <h3 className="font-semibold">{site.name} <span className="ml-1 text-sm text-amber-200">Candidate · hold</span></h3>
+            <h3 className="font-semibold">{site.name} <span className="ml-1 text-sm text-amber-200">{canManage ? 'Research entry' : 'Candidate · hold'}</span></h3>
+            {canManage && companyId && <details key={site.id} className="space-y-2">
+              <summary onClick={() => setApprovalSite(site.id)}>Gate and approvals</summary>
+              {approvalSite === site.id && <DispatchDisposalApprovals companyId={companyId} gateId={site.id} />}
+            </details>}
             <label className="block space-y-1 text-sm"><span>Load to check (optional)</span>
               <input value={load} maxLength={140} disabled={busy} className={inputClass}
                 onChange={event => { setLoad(event.target.value); changeDraft(); }} />

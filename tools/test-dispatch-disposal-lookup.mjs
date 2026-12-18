@@ -52,22 +52,37 @@ try {
     window.calls=[];
     window.wrongCompany=params.has('wrongCompany');
     createRoot(document.getElementById('root')).render(
-      <DispatchDisposalLookup companyId="test-company" canSend={!params.has('readOnly')} />
+      <DispatchDisposalLookup companyId="test-company" canSend={!params.has('readOnly')} canManage={params.has('manage')} />
     );
+  `);
+  fs.writeFileSync(path.join(scratch, 'approvals.cjs'), `
+    let gate = null, rule = null, approval = false;
+    exports.staffDisposalLocator = async data => {
+      window.calls.push(data);
+      if(data.action === 'load') return { gate, jobs: [{id:'job-one', label:'Synthetic job'}], catalog: [{id:'gate-one', name:'Synthetic gate'}] };
+      if(data.action === 'verify') { gate = {...data, truckEntranceVerified:true, confirmedUntil:data.receivingUntil}; return {ok:true}; }
+      if(data.action === 'rule') { rule = data; return {ok:true}; }
+      if(data.action === 'grant') { approval = true; return {ok:true}; }
+      if(data.action === 'revoke') { approval = false; return {ok:true}; }
+      if(data.action === 'job') return { operator:'Synthetic operator', rules:rule ? [rule] : [],
+        approvals:approval ? [{material:'tank_bottoms',validUntil:Date.now()+3600000}] : [] };
+      throw Error('Unexpected action');
+    };
   `);
   await new Promise((resolve, reject) => webpack({
     mode: 'development', context: repo, entry: path.join(scratch, 'entry.tsx'),
     output: { path: scratch, filename: 'bundle.js', hashFunction: 'sha256' },
     resolve: {
       extensions: ['.tsx', '.ts', '.js'], modules: [path.join(repo, 'node_modules')],
-      alias: { '@/lib/staffChatClient': path.join(scratch, 'chat.cjs'), '@': path.join(repo, 'src') },
+      alias: { '@/lib/staffChatClient': path.join(scratch, 'chat.cjs'),
+        '@/lib/staffDisposalLocatorClient': path.join(scratch, 'approvals.cjs'), '@': path.join(repo, 'src') },
     },
     module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: [path.join(scratch, 'loader.cjs')] }] },
   }, (error, stats) => error || stats.hasErrors()
     ? reject(error || new Error(stats.toString({ all: false, errors: true }))) : resolve()));
   server = http.createServer((req, res) => {
     const js = req.url === '/bundle.js';
-    res.setHeader('Content-Type', js ? 'application/javascript' : 'text/html');
+    res.setHeader('Content-Type', js ? 'application/javascript; charset=utf-8' : 'text/html; charset=utf-8');
     res.end(js ? fs.readFileSync(path.join(scratch, 'bundle.js'))
       : '<!doctype html><html><body><div id="root"></div><script src="/bundle.js"></script></body></html>');
   });
@@ -82,7 +97,7 @@ try {
   await page.getByRole('checkbox', { name: 'Published overnight hours' }).check();
   assert.equal(await page.getByRole('button', { name: /13 Mile Landfill/ }).count(), 0);
   await page.getByRole('button', { name: /13 Mile WPF/ }).click();
-  assert.equal(await page.getByText('Candidate · hold', { exact: true }).isVisible(), true);
+  await page.getByText('Candidate · hold', { exact: true }).waitFor();
   const send = page.getByRole('button', { name: 'Send to driver chat' });
   assert.equal(await send.isEnabled(), false);
   await page.getByLabel('Driver · Dispatch team chat').selectOption('test-driver');
@@ -114,6 +129,45 @@ try {
   await page.getByRole('button', { name: /Maston 1/ }).click();
   assert.equal(await send.count(), 0);
   assert.deepEqual(await page.evaluate(() => window.calls), []);
+  assert.equal(await page.getByText('Gate and approvals', { exact: true }).count(), 0);
+
+  await page.goto(url + '/?manage&readOnly');
+  await page.getByRole('button', { name: 'Disposal lookup' }).click();
+  await page.getByRole('searchbox').fill('Prairie');
+  await page.getByRole('button', { name: /Prairie Disposal/ }).click();
+  await page.getByText('Gate and approvals', { exact: true }).click();
+  await page.getByLabel('Company drop-off entry').selectOption('gate-one');
+  await page.getByText('Candidate · hold', { exact: true }).waitFor();
+  await page.getByLabel('Truck entrance latitude').fill('48.2');
+  await page.getByLabel('Truck entrance longitude').fill('-103.5');
+  await page.getByLabel('Confirmation source').fill('Synthetic operator confirmation');
+  await page.getByRole('checkbox', { name: 'Pumpable tank bottoms' }).check();
+  const future = await page.evaluate(() => {
+    const at = new Date();
+    const local = at.getTime() - at.getTimezoneOffset() * 60000;
+    return [(local-3600000),(local+3600000),(local+86400000)].map(ms => new Date(ms).toISOString().slice(0,16));
+  });
+  await page.getByLabel('Receiving from (local time)').fill(future[0]);
+  await page.getByLabel('Receiving until (local time)').fill(future[1]);
+  await page.getByLabel('Tank washout in this receiving window').selectOption('yes');
+  await page.getByRole('checkbox', { name: 'I verified this is the truck entrance' }).check();
+  await page.getByRole('checkbox', { name: 'Operator confirmed third-party tanker access' }).check();
+  await page.getByRole('button', { name: 'Save gate verification' }).click();
+  await page.getByText('Truck gate verification saved.').waitFor();
+  await page.getByLabel('Open job').selectOption('job-one');
+  await page.getByLabel('Material for approval').selectOption('tank_bottoms');
+  await page.getByLabel('Standing rule', { exact: true }).selectOption('dispatch_permission');
+  await page.getByLabel('Rule expires (local time)').fill(future[2]);
+  await page.getByRole('button', { name: 'Save material rule' }).click();
+  await page.getByText('Standing material rule saved.').waitFor();
+  await page.getByRole('button', { name: 'Approve this job only' }).click();
+  await page.getByText('Approved for this job only.').waitFor();
+  const grant = await page.evaluate(() => window.calls.find(call => call.action === 'grant'));
+  assert.match(grant.gateId, /prairie/);
+  assert.equal(grant.jobId, 'job-one');
+  assert.equal(grant.material, 'tank_bottoms');
+  await page.getByRole('button', { name: 'Revoke one-job permission' }).click();
+  await page.getByText('One-job permission revoked.').waitFor();
   console.log('PASS disposal lookup: overnight filter, candidate and GPS wording, explicit driver send, company and read-only guards, and job-specific approval rules. Chat was mocked.');
 } finally {
   if (browser) await browser.close();

@@ -3828,6 +3828,7 @@ export { createEmployeeInvitation, getEmployeeInvitation, requestEmployeeJoin, g
 
 export {jsaGetShiftPreview} from './jsaReceipt/jsaShiftPreviewCallable';
 export { driverArrivalLocations, reviewArrivalLocations } from './security/arrivalLocations';
+export { staffDisposalLocator } from './security/staffDisposalLocator';
 export { driverJobExceptions, reviewJobExceptions } from './security/jobExceptions';
 export { jsaOffShiftPeriod } from './jsaReceipt/jsaOffShiftPeriod';
 export { jsaOfflineShift } from './jsaReceipt/jsaOfflineCallable';
