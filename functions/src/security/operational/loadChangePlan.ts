@@ -1,22 +1,27 @@
 import { createHash } from 'node:crypto';
-import { individualLoadGroupId, planIndividualLoads, selectRemovableLoad, type LoadRow } from './individualDispatchLoads';
+import { individualLoadGroupId, isUntouchedLoad, planIndividualLoads, selectRemovableLoad, type LoadRow } from './individualDispatchLoads';
 
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
 const live = new Set(['pending','pending_approval','accepted','in_progress','paused']);
 const complex = (row: LoadRow) => !!(row.splitGroupId || row.haulGroupId || row.projectId ||
   row.serviceGroupId || row.staffBatchId || row.type === 'transfer' ||
-  row.sourceInvoiceDocId || row.removalState);
+  row.sourceInvoiceDocId || row.removalState || row.lockedForTransfer || row.activeTransferRequestId ||
+  row.transferSourceDocId || row.transferFromDriver || row.transferFromDriverHash || row.queued);
 
-export type LoadChange = { anchorId:string; operationId:string; action:'add'|'remove'; count:number };
+export type LoadChange = { anchorId:string; operationId:string; action:'add'|'remove'; count:number; expectedPendingIds?:string[] };
 export type LoadChangeActor = { companyId:string; uid:string; kind:'staff'|'driver'; driverId?:string };
 export function parseLoadChange(raw: unknown): LoadChange | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const v=raw as Record<string,unknown>;
-  if (Object.keys(v).some(k=>!['anchorId','operationId','action','count'].includes(k)) ||
+  if (Object.keys(v).some(k=>!['anchorId','operationId','action','count','expectedPendingIds'].includes(k)) ||
       !id(v.anchorId) || !id(v.operationId) || (v.action!=='add' && v.action!=='remove') ||
       typeof v.count!=='number' || !Number.isInteger(v.count) || v.count<1 || v.count>20 ||
-      (v.action==='remove' && v.count!==1)) return null;
-  return {anchorId:v.anchorId,operationId:v.operationId,action:v.action,count:v.count};
+      (v.action==='remove' && v.count!==1 && v.expectedPendingIds===undefined)) return null;
+  const ids=v.expectedPendingIds;
+  if (ids!==undefined && (!Array.isArray(ids) || ids.length<1 || ids.length>100 ||
+      !ids.every(id) || new Set(ids).size!==ids.length || !ids.includes(v.anchorId))) return null;
+  return {anchorId:v.anchorId,operationId:v.operationId,action:v.action,count:v.count,
+    ...(Array.isArray(ids) ? {expectedPendingIds:[...ids].sort()} : {})};
 }
 export function loadChangeReceiptId(actor:LoadChangeActor, operationId:string):string {
   return createHash('sha256').update(JSON.stringify([actor.companyId,actor.kind,actor.uid,operationId])).digest('hex');
@@ -24,12 +29,13 @@ export function loadChangeReceiptId(actor:LoadChangeActor, operationId:string):s
 export function loadChangeReceiptMatches(row:Record<string,unknown>, actor:LoadChangeActor, change:LoadChange):boolean {
   return row.companyId===actor.companyId && row.actorUid===actor.uid && row.actorKind===actor.kind &&
     row.operationId===change.operationId && row.anchorId===change.anchorId &&
-    row.action===change.action && row.count===change.count;
+    row.action===change.action && row.count===change.count &&
+    JSON.stringify(row.expectedPendingIds ?? null)===JSON.stringify(change.expectedPendingIds ?? null);
 }
 
 const fields=['wellName','ndicWellName','operator','route','jobType','jobTypeId','serviceType','waterTemperature',
   'disposal','disposalName','disposalLat','disposalLng','disposalApiNo','disposalLegalDesc','disposalCounty',
-  'notes','priority','bbls','isHeavyWater','onsiteBy','hauledTo'] as const;
+  'notes','priority','bbls','requestedBbls','splitBbls','commodityType','destinationType','isHeavyWater','onsiteBy','hauledTo'] as const;
 /** Clone only work definition, never a ticket, invoice, GPS stage or completion. */
 export function copyLoadDefinition(row:LoadRow):Record<string,unknown> {
   return Object.fromEntries(fields.filter(key=>row[key]!==undefined).map(key=>[key,row[key]]));
@@ -39,18 +45,46 @@ function owner(row:LoadRow, actor:LoadChangeActor):boolean {
   const builder=row.builderOwnership as {kind?:unknown;actorId?:unknown}|undefined;
   return row.driverId===actor.driverId && builder?.kind==='driver' && builder.actorId===actor.driverId;
 }
-export function planLoadChange(rows:LoadRow[], actor:LoadChangeActor, change:LoadChange):
-  {ok:true;anchor:LoadRow;groupId:string;children:NonNullable<ReturnType<typeof planIndividualLoads>>;removeId?:string} |
+// Match drawerGroupingCore's independent pending load definition. Builder
+// provenance and timestamps describe who/when, not compatibility.
+function independentLoadKey(row:LoadRow):string {
+  const lower=(value:unknown)=>typeof value==='string' ? value.trim().toLowerCase() : '';
+  const destination=[row.disposalName,row.disposal,row.hauledTo].map(lower).find(Boolean) ?? '';
+  return JSON.stringify([
+    row.companyId,row.driverId,lower(row.ndicWellName || row.wellName),lower(row.operator),
+    destination,row.disposalApiNo ?? null,row.destinationType ?? null,
+    row.jobType,row.jobTypeId,row.serviceType ?? null,row.packageId,row.packetRevision,
+    row.ticketSeriesId ?? null,row.invoiceSeriesId ?? null,row.contentHash ?? null,row.policyHash ?? null,
+    row.commodityType ?? null,row.waterTemperature ?? null,row.isHeavyWater ?? null,
+    row.bbls ?? null,row.requestedBbls ?? null,row.splitBbls ?? null,
+    typeof row.notes==='string' ? row.notes.trim() : '',row.onsiteBy ?? null,
+    row.disposalLat ?? null,row.disposalLng ?? null,
+  ]);
+}
+
+function loadTime(row:LoadRow):number {
+  const value=row.createdAt ?? row.assignedAt;
+  const stamp=value as {seconds?:number;nanoseconds?:number}|undefined;
+  const ms=typeof value==='number' ? value : typeof value==='string' ? Date.parse(value)
+    : stamp?.seconds!==undefined ? stamp.seconds*1000+(stamp.nanoseconds ?? 0)/1e6 : NaN;
+  return Number.isFinite(ms) && ms>0 ? ms : Number.MAX_SAFE_INTEGER;
+}
+
+export function planLoadChange(rows:LoadRow[], actor:LoadChangeActor, change:LoadChange, hybrid=false):
+  {ok:true;anchor:LoadRow;groupId:string;children:NonNullable<ReturnType<typeof planIndividualLoads>>;
+    removeId?:string; extraRemoveIds?:string[]; bindIds?:string[]} |
   {ok:false;reason:string} {
   const anchor=rows.find(row=>row.id===change.anchorId);
   if (!anchor || anchor.companyId!==actor.companyId || !id(anchor.driverId) ||
       (actor.kind==='driver' && anchor.driverId!==actor.driverId)) return {ok:false,reason:'load_scope_mismatch'};
+  const scopedPending=actor.kind==='driver' && hybrid && !!change.expectedPendingIds;
+  if (change.expectedPendingIds && !scopedPending) return {ok:false,reason:'dispatch_authority_required'};
   const production = anchor.jobType === 'pw' && anchor.jobTypeId === 'pw';
   const assignedProduction = production && (anchor.builderOwnership as {kind?:unknown}|undefined)?.kind === 'staff';
-  if (!owner(anchor,actor) && !assignedProduction) return {ok:false,reason:'dispatch_authority_required'};
+  if (!scopedPending && !owner(anchor,actor) && !assignedProduction) return {ok:false,reason:'dispatch_authority_required'};
   const canUsePlan = (row:LoadRow) => !row.driverPlanId || (production && id(row.driverPlanId) &&
-    (row.builderOwnership as {kind?:unknown;actorId?:unknown}|undefined)?.kind === 'driver' &&
-    (row.builderOwnership as {actorId?:unknown}).actorId === row.driverId &&
+    (scopedPending || ((row.builderOwnership as {kind?:unknown;actorId?:unknown}|undefined)?.kind === 'driver' &&
+    (row.builderOwnership as {actorId?:unknown}).actorId === row.driverId)) &&
     !rows.some(other => other.id !== row.id && other.companyId === row.companyId &&
       other.driverId === row.driverId && other.driverPlanId === row.driverPlanId));
   if (!live.has(String(anchor.status)) || complex(anchor) || !canUsePlan(anchor) || anchor.loadCount!==1 ||
@@ -65,13 +99,44 @@ export function planLoadChange(rows:LoadRow[], actor:LoadChangeActor, change:Loa
   }
   const scope={companyId:actor.companyId,driverId:anchor.driverId};
   const groupId=id(anchor.dispatchLoadGroupId)?anchor.dispatchLoadGroupId:individualLoadGroupId(scope,anchor.id);
-  const members=rows.filter(row=>row.id===anchor.id || row.dispatchLoadGroupId===groupId);
+  const independent=scopedPending && !anchor.dispatchLoadGroupId;
+  if (independent && rows.some(row=>row.dispatchLoadGroupId===groupId)) {
+    return {ok:false,reason:'load_stack_changed'};
+  }
+  const compatibility=independentLoadKey(anchor);
+  const members=independent
+    ? rows.filter(row=>row.dispatchLoadGroupId===undefined && !complex(row) &&
+      row.loadCount===1 && isUntouchedLoad(row) && independentLoadKey(row)===compatibility)
+    : rows.filter(row=>row.id===anchor.id || row.dispatchLoadGroupId===groupId);
+  if (scopedPending) {
+    const pendingIds=members.filter(row=>row.status==='pending').map(row=>row.id).sort();
+    if (!isUntouchedLoad(anchor) || JSON.stringify(pendingIds)!==JSON.stringify(change.expectedPendingIds)) {
+      return {ok:false,reason:'load_stack_changed'};
+    }
+  }
   if (members.some(row=>row.companyId!==scope.companyId || row.driverId!==scope.driverId || complex(row) || !canUsePlan(row) ||
-      row.loadCount!==1 || row.wellName!==anchor.wellName || row.ndicWellName!==anchor.ndicWellName ||
+      row.loadCount!==1 || (scopedPending
+        ? String(row.ndicWellName || row.wellName).trim().toLowerCase() !== String(anchor.ndicWellName || anchor.wellName).trim().toLowerCase()
+        : row.wellName!==anchor.wellName || row.ndicWellName!==anchor.ndicWellName) ||
       row.jobTypeId!==anchor.jobTypeId || row.packageId!==anchor.packageId ||
       row.packetRevision!==anchor.packetRevision || row.contentHash!==anchor.contentHash ||
       row.policyHash!==anchor.policyHash || row.ticketSeriesId!==anchor.ticketSeriesId ||
       row.invoiceSeriesId!==anchor.invoiceSeriesId)) return {ok:false,reason:'load_group_mismatch'};
+  if (scopedPending && !independent && members.some(row=>row.status==='pending' && independentLoadKey(row)!==compatibility)) {
+    return {ok:false,reason:'load_group_mismatch'};
+  }
+  const bindIds=independent ? members.map(row=>row.id) : undefined;
+  if (scopedPending && change.action==='add' && change.expectedPendingIds!.length+change.count>100) {
+    return {ok:false,reason:'invalid_load_count'};
+  }
+  if (scopedPending && change.action==='remove') {
+    const targets=members.filter(row=>row.id!==anchor.id && isUntouchedLoad(row))
+      .sort((a,b)=>loadTime(b)-loadTime(a) || (a.id<b.id ? 1 : a.id>b.id ? -1 : 0))
+      .slice(0,change.count);
+    if (targets.length!==change.count) return {ok:false,reason:'no_unstarted_load'};
+    const [removeId,...extraRemoveIds]=targets.map(row=>row.id);
+    return {ok:true,anchor,groupId,children:[],removeId,extraRemoveIds,bindIds};
+  }
   if (change.action==='remove') {
     if (actor.kind === 'driver' && members.filter(row => live.has(String(row.status))).length < 2) {
       return {ok:false,reason:'no_unstarted_load'};
@@ -82,5 +147,5 @@ export function planLoadChange(rows:LoadRow[], actor:LoadChangeActor, change:Loa
     return removeId?{ok:true,anchor,groupId,children:[],removeId}:{ok:false,reason:'no_unstarted_load'};
   }
   const children=planIndividualLoads({...scope,operationId:loadChangeReceiptId(actor,change.operationId),groupId,count:change.count});
-  return children?{ok:true,anchor,groupId,children}:{ok:false,reason:'invalid_load_count'};
+  return children?{ok:true,anchor,groupId,children,bindIds}:{ok:false,reason:'invalid_load_count'};
 }

@@ -71,3 +71,46 @@ test('supports the explicitly repeatable tank refill without treating every serv
   expect(planLoadChange([refill],driver,add).ok).toBe(true);
   expect(planLoadChange([{...refill,jobTypeId:'service-work',serviceType:'Hot Shot'}],driver,add).ok).toBe(false);
 });
+
+const first={...pending,id:'anchor',dispatchLoadGroupId:undefined,assignedAt:1,driverPlanId:'plan-a'};
+const last={...first,id:'newest',driverPlanId:'plan-c',assignedAt:3,builderOwnership:{kind:'staff',actorId:'staff-a'}};
+const middle={...first,id:'middle',driverPlanId:'plan-b',assignedAt:2,builderOwnership:undefined};
+const addition={...add,expectedPendingIds:['anchor','middle','newest']};
+const subtraction:LoadChange={...addition,action:'remove',count:2};
+
+test('Hybrid binds independent loads, ignores creator for add and removes newest first',()=>{
+  const rows=[middle,last,first];
+  expect(planLoadChange(rows,driver,addition,true)).toMatchObject({ok:true,bindIds:['middle','newest','anchor']});
+  expect(planLoadChange(rows,driver,subtraction,true)).toMatchObject({ok:true,removeId:'newest',extraRemoveIds:['middle']});
+  expect(planLoadChange(rows.map(row=>({...row,builderOwnership:first.builderOwnership})),driver,addition,true).ok).toBe(true);
+  expect(planLoadChange(rows,driver,{...subtraction,count:3},true)).toEqual({ok:false,reason:'no_unstarted_load'});
+  expect(planLoadChange([middle],driver,{...addition,anchorId:'middle',expectedPendingIds:['middle']},true).ok).toBe(true);
+});
+test('Hybrid refuses stale lists, cross-driver targets, protected loads and incompatible definitions',()=>{
+  const rows=[first,middle,last];
+  expect(planLoadChange(rows,driver,addition,false)).toEqual({ok:false,reason:'dispatch_authority_required'});
+  expect(planLoadChange(rows,{...driver,driverId:'other'},addition,true)).toEqual({ok:false,reason:'load_scope_mismatch'});
+  for (const replacement of [
+    {id:'replaced'}, {jobTypeId:'service-work'}, {disposal:'other site'}, {driverId:'other'},
+    {splitGroupId:'split'}, {invoiceDocId:'invoice'}, {ticketNumber:'ticket'}, {status:'completed'},
+    {lockedForTransfer:true}, {startedAt:2}, {contentHash:'different'},
+  ]) {
+    expect(planLoadChange([first,middle,{...last,...replacement}],driver,subtraction,true).ok).toBe(false);
+  }
+  expect(planLoadChange([...rows,{...last,id:'another'}],driver,addition,true).ok).toBe(false);
+});
+test('Hybrid works on a canonical group and protects an accepted member',()=>{
+  const rows=[first,middle,last].map(row=>({...row,dispatchLoadGroupId:group}));
+  expect(planLoadChange(rows,driver,subtraction,true)).toMatchObject({ok:true,removeId:'newest',extraRemoveIds:['middle']});
+  rows[1]={...rows[1],status:'accepted'};
+  expect(planLoadChange(rows,driver,{...subtraction,expectedPendingIds:['anchor','newest']},true)).toEqual({ok:false,reason:'no_unstarted_load'});
+  expect(planLoadChange(rows,driver,{...subtraction,count:1,expectedPendingIds:['anchor','newest']},true)).toMatchObject({ok:true,removeId:'newest'});
+});
+test('Hybrid receipt binds canonical expected ID set and multi-remove limits',()=>{
+  expect(parseLoadChange({...subtraction,expectedPendingIds:['middle','newest','anchor']})).toEqual(subtraction);
+  expect(parseLoadChange({...subtraction,expectedPendingIds:['anchor','middle','middle']})).toBeNull();
+  expect(parseLoadChange({...subtraction,count:21})).toBeNull();
+  const receipt={...subtraction,companyId:driver.companyId,actorKind:driver.kind,actorUid:driver.uid};
+  expect(loadChangeReceiptMatches(receipt,driver,subtraction)).toBe(true);
+  expect(loadChangeReceiptMatches(receipt,driver,{...subtraction,expectedPendingIds:['anchor','newest']})).toBe(false);
+});

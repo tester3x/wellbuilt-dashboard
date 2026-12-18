@@ -43,10 +43,12 @@ export async function executeIndividualLoadChange(db:Firestore, actor:LoadChange
       tx.get(guard),tx.get(db.collection('dispatches').where('driverId','==',driverId)),
       tx.get(db.collection('companies').doc(actor.companyId)),
     ]);
-    const plan=planLoadChange(driverRows.docs.map(doc=>({...doc.data(),id:doc.id})),actor,change);
-    if (!plan.ok) return refuse(plan.reason);
     const company=companySnap.data();
     if (!company) return refuse('company_unavailable');
+    if (actor.kind==='driver' && company.liveDispatchSync===false) return refuse('dispatch_authority_required');
+    const plan=planLoadChange(driverRows.docs.map(doc=>({...doc.data(),id:doc.id})),actor,change,
+      company.liveDispatchSync===true);
+    if (!plan.ok) return refuse(plan.reason);
     const selector=packetRefFromDispatch(plan.anchor);
     if (!selector.ok) return refuse(selector.reason);
     const revRef=db.collection(REVISION_COLLECTION).doc(revisionDocId(actor.companyId,selector.packetRef.packageId,selector.packetRef.revision));
@@ -69,7 +71,9 @@ export async function executeIndividualLoadChange(db:Firestore, actor:LoadChange
       const childSnaps=await tx.getAll(...children);
       if (childSnaps.some(doc=>doc.exists)) return refuse('load_child_exists_without_receipt');
       const profileFields=Object.fromEntries(['driverId','driverHash','driverName','driverFirstName'].filter(key=>plan.anchor[key]!==undefined).map(key=>[key,plan.anchor[key]]));
-      if (!plan.anchor.dispatchLoadGroupId) tx.update(anchorRef,{dispatchLoadGroupId:plan.groupId});
+      for (const id of plan.bindIds ?? (plan.anchor.dispatchLoadGroupId ? [] : [plan.anchor.id])) {
+        tx.update(db.collection('dispatches').doc(id),{dispatchLoadGroupId:plan.groupId});
+      }
       for (const load of plan.children) {
         const {id,...fields}=load;
         tx.create(db.collection('dispatches').doc(id),{...copyLoadDefinition(plan.anchor),...profileFields,
@@ -86,17 +90,22 @@ export async function executeIndividualLoadChange(db:Firestore, actor:LoadChange
           driverId,status:'pending',assignedLoadCount:plan.children.length,createdAt:FieldValue.serverTimestamp()});
       }
     } else {
-      const removeId=plan.removeId!;
-      const targetRef=db.collection('dispatches').doc(removeId);
-      const invoiceRows=await tx.get(db.collection('invoices').where('dispatchId','==',removeId).limit(1));
-      if (!invoiceRows.empty) return refuse('load_has_invoice_history');
-      // Only the pending, untouched single record identified by the plan.
-      // Preserve its original builder and retain the cancelled record.
-      tx.update(targetRef,{status:'cancelled',cancelledAt:FieldValue.serverTimestamp(),cancelledBy:actor.uid,
-        cancelReason:'Removed unstarted load',loadChangeOperationId:change.operationId});
+      const removeIds=[plan.removeId!,...(plan.extraRemoveIds ?? [])];
+      const invoiceRows=await Promise.all(removeIds.map(id=>tx.get(db.collection('invoices').where('dispatchId','==',id).limit(1))));
+      if (invoiceRows.some(rows=>!rows.empty)) return refuse('load_has_invoice_history');
+      const removed=new Set(removeIds);
+      for (const id of plan.bindIds ?? []) {
+        if (!removed.has(id)) tx.update(db.collection('dispatches').doc(id),{dispatchLoadGroupId:plan.groupId});
+      }
+      for (const id of removeIds) {
+        // Preserve creator and job identity on the cancelled record.
+        tx.update(db.collection('dispatches').doc(id),{status:'cancelled',cancelledAt:FieldValue.serverTimestamp(),
+          cancelledBy:actor.uid,cancelReason:'Removed unstarted load',loadChangeOperationId:change.operationId});
+      }
     }
     tx.set(guard,{companyId:actor.companyId,driverId,updatedAt:FieldValue.serverTimestamp()},{merge:true});
-    const result={groupId:plan.groupId,addedIds:plan.children.map(row=>row.id),removedId:plan.removeId||null};
+    const result={groupId:plan.groupId,addedIds:plan.children.map(row=>row.id),removedId:plan.removeId||null,
+      ...(change.expectedPendingIds ? {removedIds:plan.removeId ? [plan.removeId,...(plan.extraRemoveIds ?? [])] : []} : {})};
     tx.create(receipt,{companyId:actor.companyId,driverId,actorUid:actor.uid,actorKind:actor.kind,
       ...change,result,createdAt:FieldValue.serverTimestamp()});
     return {ok:true,...result};

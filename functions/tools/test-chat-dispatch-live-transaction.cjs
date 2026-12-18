@@ -181,6 +181,42 @@ const request=async (m,well,extra={})=>{const id=key(m);await db.doc('chat_dispa
     assert.equal(removed.removedId,extraRef.id);
     assert.notEqual((await db.doc('dispatches/'+anchorId).get()).get('status'),'cancelled');
   }
+  const refs=['hybrid-first','hybrid-middle','hybrid-last'].map(id=>db.doc('dispatches/'+id));
+  const expectedPendingIds=refs.map(ref=>ref.id).sort();
+  const ownership=[{kind:'driver',actorId:driverId},{kind:'staff',actorId:staffId},null];
+  for (const [index,ref] of refs.entries()) {
+    // Separate pending plans, as on the Fold. No fixture records use production data.
+    const {builderOwnership:_builder,...definition}=singlePlan;
+    await ref.set({...definition,wellName:'Isolated Hybrid SWD',ndicWellName:'Isolated Hybrid SWD',
+      driverPlanId:'isolated-plan-'+index,assignedAt:ts(now+index),status:'pending',
+      ...(ownership[index] ? {builderOwnership:ownership[index]} : {})});
+  }
+  const companyRef=db.doc('companies/'+companyId);
+  const hybridAdd={anchorId:refs[0].id,operationId:'hybrid-stack-add',action:'add',count:1,expectedPendingIds};
+  await companyRef.update({liveDispatchSync:false});
+  await assert.rejects(executeIndividualLoadChange(db,driverActor,hybridAdd),/dispatch_authority_required/);
+  await companyRef.update({liveDispatchSync:true});
+  await assert.rejects(executeIndividualLoadChange(db,{...driverActor,driverId:'different'},hybridAdd),/load_scope_mismatch/);
+  const linkedInvoice=db.doc('invoices/hybrid-invoice');
+  await linkedInvoice.set({dispatchId:refs[1].id});
+  const hybridRemove={...hybridAdd,operationId:'hybrid-stack-remove',action:'remove',count:2};
+  await assert.rejects(executeIndividualLoadChange(db,driverActor,hybridRemove),/load_has_invoice_history/);
+  assert.equal((await refs[2].get()).get('status'),'pending','multi-removal is atomic');
+  await linkedInvoice.delete();
+  const addedToHybrid=await executeIndividualLoadChange(db,driverActor,hybridAdd);
+  assert.equal(addedToHybrid.addedIds.length,1);
+  assert.deepEqual(await executeIndividualLoadChange(db,driverActor,hybridAdd),addedToHybrid);
+  assert.equal((await refs[0].get()).get('dispatchLoadGroupId'),addedToHybrid.groupId);
+  await assert.rejects(executeIndividualLoadChange(db,driverActor,hybridRemove),/load_stack_changed/);
+  const currentRemove={...hybridRemove,expectedPendingIds:[...expectedPendingIds,...addedToHybrid.addedIds]};
+  const removedFromHybrid=await executeIndividualLoadChange(db,driverActor,currentRemove);
+  assert.deepEqual(removedFromHybrid.removedIds,[addedToHybrid.addedIds[0],refs[2].id]);
+  assert.deepEqual(await executeIndividualLoadChange(db,driverActor,currentRemove),removedFromHybrid);
+  assert.equal((await refs[0].get()).get('status'),'pending');
+  assert.deepEqual((await refs[1].get()).get('builderOwnership'),ownership[1]);
+  assert.equal((await refs[2].get()).get('builderOwnership'),undefined);
+  console.log('PASS Hybrid independent stack: add, atomic minus, legacy and mixed creator, retries, stale members, invoice protection and Dispatch Only/cross-driver denials.');
+
   console.log('PASS both a staff-assigned PW family and a single driver plan accept + and − without touching the original job.');
   console.log('PASS requests missing a type and 60 BBL Hot Oiler stay in Review under Auto; staff assignment preserves 60 BBL and retries do not duplicate.');
   console.log('PASS partial capacity held in Auto and assigned exactly once by dispatch without setting volume or a reason.');

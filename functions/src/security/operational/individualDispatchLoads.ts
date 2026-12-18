@@ -68,12 +68,15 @@ export function planIndividualLoads(input: LoadScope & {
 export function selectRemovableLoad(rows: LoadRow[], scope: LoadScope, groupId: string): string | null {
   const members = rows.filter(row => inScope(row,scope) &&
     row.dispatchLoadGroupId === groupId && !terminal.has(text(row.status)));
-  const eligible = members.filter(row => row.status === 'pending' &&
+  return members.filter(isUntouchedLoad).sort((a,b) => b.id.localeCompare(a.id))[0]?.id || null;
+}
+
+export function isUntouchedLoad(row:LoadRow):boolean {
+  return row.status === 'pending' &&
     (row.loadCount === undefined || row.loadCount === 1) &&
     (row.loadsCompleted === undefined || row.loadsCompleted === 0) &&
     !row.invoiceDocId && !row.invoiceNumber && !row.ticketNumber && !row.acceptedAt && !row.startedAt && !row.driverStage && !row.lastPullPacketId &&
-    !row.splitGroupId && !row.haulGroupId && !row.projectId);
-  return eligible.slice().sort((a,b) => b.id.localeCompare(a.id))[0]?.id || null;
+    !row.splitGroupId && !row.haulGroupId && !row.projectId;
 }
 
 /** First load keeps the original request ID for existing callable clients.
