@@ -388,5 +388,38 @@
       }
     ],
     "phone": "701-609-5617"
+  },
+  {
+    "id": "roughrider-prairie-disposal",
+    "name": "Roughrider · Prairie Disposal",
+    "location": "Tioga area, Williams County",
+    "materials": "Oilfield waste treatment and special-waste landfill. Roughrider requires generator certification and waste approval before delivery.",
+    "solids": "Special-waste disposal lead. Verify the exact waste profile and tanker receiving gate with Prairie Disposal.",
+    "tankBottoms": "ND DEQ documented treatment of waste crude oil from tank bottoms. Confirm current acceptance for the actual load, including whether it is pumpable or contains settled solids.",
+    "washout": "Roughrider advertises washouts company-wide. Confirm availability and hours at the Prairie gate.",
+    "overnight": "Prairie publishes 24/7 facility hours. Confirm 2:30 a.m. receiving for the approved load and truck type.",
+    "publishedOvernight": true,
+    "status": "candidate",
+    "sources": [
+      {
+        "label": "Roughrider · Prairie hours, site coordinates and approval process",
+        "url": "https://roughriderdisposal.com/getting-started/"
+      },
+      {
+        "label": "Roughrider · company services",
+        "url": "https://roughriderdisposal.com/about-us/"
+      },
+      {
+        "label": "ND DEQ · Prairie Disposal permit background",
+        "url": "https://deq.nd.gov/PublicComment/UIC-PrairieDisposal-20230717.pdf#page=4"
+      }
+    ],
+    "phone": "701-638-8053 (option 3)",
+    "pin": {
+      "lat": 48.168725,
+      "lon": -102.893889,
+      "kind": "Operator-published facility coordinates",
+      "verifiedEntrance": false
+    }
   }
 ]
