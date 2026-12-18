@@ -29,13 +29,13 @@
     "id": "white-owl-watford",
     "name": "White Owl Watford City · WO Watford #1",
     "location": "White Owl Energy Services · McKenzie County · API 33-053-90172",
-    "materials": "White Owl confirmed production water and flowback by truck without facility pre-approval. Company and job approval rules still apply.",
+    "materials": "White Owl confirmed produced water and flowback by truck without facility pre-approval.",
     "solids": "White Owl confirmed this is a water disposal. Small amounts of solids or sand in water loads are tolerated. Higher-solids loads are at the on-site operator’s discretion.",
     "tankBottoms": "Tank-bottoms acceptance was not confirmed. This location is not a dedicated solids disposal.",
     "washout": "White Owl confirmed it does not offer tank washouts.",
-    "overnight": "White Owl confirmed 24/7 operation for its water service. The exact truck entrance still needs verification.",
+    "overnight": "White Owl confirmed 24/7 water receiving.",
     "publishedOvernight": true,
-    "status": "candidate",
+    "status": "verified",
     "sources": [
       {
         "label": "White Owl · Watford City hours and contact",
@@ -48,9 +48,19 @@
       {
         "label": "WO Watford #1 · well and legal location",
         "url": "https://bakkensubsurface.com/wells/33-053-90172/"
+      },
+      {
+        "label": "Mike-confirmed truck entrance on 26th F St NW",
+        "url": "https://maps.app.goo.gl/v4m4jiK3iViM88tm9"
       }
     ],
-    "phone": "701-770-1358"
+    "phone": "701-770-1358",
+    "pin": {
+      "lat": 47.793842,
+      "lon": -103.213508,
+      "kind": "Mike-confirmed truck entrance",
+      "verifiedEntrance": true
+    }
   },
   {
     "id": "maston-1",

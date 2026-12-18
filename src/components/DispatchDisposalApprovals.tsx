@@ -5,6 +5,8 @@ import { staffDisposalLocator } from '@/lib/staffDisposalLocatorClient';
 import { disposalPermissionLabels } from '@/lib/dispatchDisposalLookup';
 
 const materials = {
+  produced_water: 'Produced water',
+  flowback_water: 'Flowback water',
   tank_bottoms: 'Pumpable tank bottoms',
   settled_tank_bottoms: 'Settled tank-bottom solids',
   drilling_mud: 'Drilling mud',
@@ -147,7 +149,7 @@ export default function DispatchDisposalApprovals({ gateId, companyId }: { gateI
             </select>
           </label>
           {material && <>
-            <p>{job.operator} · {standing?.permission ? disposalPermissionLabels[standing.permission] : 'No standing rule'}</p>
+            <p>{job.operator}{standing?.permission ? ` · ${disposalPermissionLabels[standing.permission]}` : ''}</p>
             <form className="flex flex-wrap items-end gap-2" key={jobId + material + standing?.validUntil} onSubmit={event => {
               event.preventDefault();
               const values = new FormData(event.currentTarget);

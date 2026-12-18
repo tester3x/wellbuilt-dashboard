@@ -97,7 +97,7 @@ try {
   await page.getByRole('checkbox', { name: 'Published overnight hours' }).check();
   assert.equal(await page.getByRole('button', { name: /13 Mile Landfill/ }).count(), 0);
   await page.getByRole('button', { name: /13 Mile WPF/ }).click();
-  await page.getByText('Candidate · hold', { exact: true }).waitFor();
+  await page.getByText('Research candidate', { exact: true }).waitFor();
   const send = page.getByRole('button', { name: 'Send to driver chat' });
   assert.equal(await send.isEnabled(), false);
   await page.getByLabel('Driver · Dispatch team chat').selectOption('test-driver');
@@ -130,6 +130,11 @@ try {
   assert.equal(await send.count(), 0);
   assert.deepEqual(await page.evaluate(() => window.calls), []);
   assert.equal(await page.getByText('Gate and approvals', { exact: true }).count(), 0);
+  await page.getByRole('searchbox').fill('WO Watford');
+  await page.getByRole('button', { name: /WO Watford #1/ }).click();
+  await page.getByText('Facility verified', { exact: true }).waitFor();
+  assert.equal(await page.getByLabel('Driver chat message').inputValue().then(value => value.includes('Truck entrance: 47.793842, -103.213508')), true);
+  assert.match(await page.getByLabel('Driver chat message').inputValue(), /Customer approval:\s*$/);
 
   await page.goto(url + '/?manage&readOnly');
   await page.getByRole('button', { name: 'Disposal lookup' }).click();

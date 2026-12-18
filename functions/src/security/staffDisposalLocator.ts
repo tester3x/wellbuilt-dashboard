@@ -3,7 +3,7 @@ import * as admin from 'firebase-admin';
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https';
 import { requireTrustedCompanyCapability } from './trustedStaffAuthority';
 
-const materials = new Set(['tank_bottoms', 'settled_tank_bottoms', 'drilling_mud', 'dry_solids', 'produced_water_with_sand']);
+const materials = new Set(['produced_water', 'flowback_water', 'tank_bottoms', 'settled_tank_bottoms', 'drilling_mud', 'dry_solids', 'produced_water_with_sand']);
 const permissions = new Set(['preapproved', 'dispatch_permission', 'not_allowed']);
 const hour = 3600000;
 

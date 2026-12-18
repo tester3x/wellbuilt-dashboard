@@ -10,7 +10,7 @@ export type DisposalCandidate = {
   washout: string;
   overnight: string;
   publishedOvernight: boolean;
-  status: 'candidate';
+  status: 'candidate' | 'verified';
   sources: { label: string; url: string }[];
   phone?: string;
   pin?: DisposalPin;
@@ -64,7 +64,7 @@ export function disposalCandidateMessage(site: DisposalCandidate, load: string) 
   const coordinates = pin && Number.isFinite(pin.lat) && Math.abs(pin.lat) <= 90
     && Number.isFinite(pin.lon) && Math.abs(pin.lon) <= 180 ? `${pin.lat}, ${pin.lon}` : '';
   return [
-    `Disposal candidate · HOLD — ${site.name}`,
+    `${site.status === 'verified' ? 'Verified facility information' : 'Disposal candidate · HOLD'} — ${site.name}`,
     `Location: ${site.location}`,
     load.trim() && `Load to check: ${load.trim()}`,
     site.phone && `Facility phone: ${site.phone}`,
@@ -74,9 +74,9 @@ export function disposalCandidateMessage(site: DisposalCandidate, load: string) 
     `Tank bottoms: ${site.tankBottoms}`,
     `Washout: ${site.washout}`,
     coordinates && pin
-      ? `GPS reference: ${coordinates} (${pin.kind}; truck entrance unverified)\nhttps://www.google.com/maps/search/?api=1&query=${encodeURIComponent(coordinates)}`
+      ? `${pin.verifiedEntrance ? 'Truck entrance' : 'GPS reference'}: ${coordinates} (${pin.kind}${pin.verifiedEntrance ? '' : '; truck entrance unverified'})\nhttps://www.google.com/maps/search/?api=1&query=${encodeURIComponent(coordinates)}`
       : 'Truck entrance GPS: unverified.',
-    'Do not route this load here. Wait for dispatch to confirm the gate and approval.',
+    site.status === 'verified' ? 'Customer approval:' : 'Do not route this load here. Wait for dispatch to confirm the gate and approval.',
   ].filter(Boolean).join('\n');
 }
 

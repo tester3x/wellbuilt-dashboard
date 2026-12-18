@@ -9,7 +9,7 @@ import {
 import { sendStaffChat, staffChatCall } from '@/lib/staffChatClient';
 import DispatchDisposalApprovals from './DispatchDisposalApprovals';
 
-const sites: DisposalCandidate[] = candidates.map(site => ({ ...site, status: 'candidate' }));
+const sites: DisposalCandidate[] = candidates.map(site => ({ ...site, status: site.status === 'verified' ? 'verified' : 'candidate' }));
 
 export function DispatchDisposalLookup({ companyId, canSend, canManage = false }: {
   companyId: string; canSend: boolean; canManage?: boolean;
@@ -100,7 +100,6 @@ export function DispatchDisposalLookup({ companyId, canSend, canManage = false }
         <button type="button" disabled={busy} onClick={() => dialog.current?.close()}
           className="rounded-md border border-slate-600 px-3 py-2 text-sm disabled:opacity-50">Close</button>
       </div>
-      <p className="mb-4 text-sm text-amber-200">Research candidates only. Confirm the truck gate, receiving and load approval before routing.</p>
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <section aria-label="Find a disposal site" className="space-y-3">
           <label className="block space-y-1 text-sm">
@@ -129,7 +128,8 @@ export function DispatchDisposalLookup({ companyId, canSend, canManage = false }
         </section>
         <section aria-label="Driver chat draft" className="space-y-3">
           {site ? <>
-            <h3 className="font-semibold">{site.name} <span className="ml-1 text-sm text-amber-200">{canManage ? 'Research entry' : 'Candidate · hold'}</span></h3>
+            <h3 className="font-semibold">{site.name} <span className="ml-1 text-sm text-amber-200">{site.status === 'verified' ? 'Facility verified' : 'Research candidate'}</span></h3>
+            <dl className="grid grid-cols-2 gap-2 text-sm"><dt>Customer approval</dt><dd /></dl>
             {canManage && companyId && <details key={site.id} className="space-y-2">
               <summary onClick={() => setApprovalSite(site.id)}>Gate and approvals</summary>
               {approvalSite === site.id && <DispatchDisposalApprovals companyId={companyId} gateId={site.id} />}
