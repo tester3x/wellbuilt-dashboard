@@ -2680,7 +2680,7 @@ export const onDispatchCreate = functionsV1.firestore
       }
     }
 
-    // Well thread — create/update when 2+ drivers have active jobs at same well
+    // Include queued assignments so the drivers can coordinate before arrival.
     if (wellName) {
       const sameWellJobs = await firestoreDb.collection('dispatches')
         .where('wellName', '==', job.wellName)
@@ -2719,7 +2719,7 @@ export const onDispatchCreate = functionsV1.firestore
             companyId,
             wellName,
             title: wellName,
-            subtitle: `${driverHashes.size} drivers`,
+            subtitle: `${driverHashes.size} assigned drivers`,
             participants: allParticipants,
             participantNames: allNames,
             status: 'active',
@@ -2727,7 +2727,7 @@ export const onDispatchCreate = functionsV1.firestore
             updatedAt: now,
             lastRead: {},
           });
-          await postSystemMessage(threadRef.id, `${driverHashes.size} drivers at ${wellName}`, 'driver_joined', { wellName });
+          await postSystemMessage(threadRef.id, `${driverHashes.size} drivers have jobs for ${wellName}`, 'driver_joined', { wellName });
           console.log(`[WBChat] Well thread created: ${threadRef.id} for ${wellName}`);
         } else {
           // Update participants
@@ -2735,7 +2735,7 @@ export const onDispatchCreate = functionsV1.firestore
           await threadDoc.ref.update({
             participants: allParticipants,
             participantNames: allNames,
-            subtitle: `${driverHashes.size} drivers`,
+            subtitle: `${driverHashes.size} assigned drivers`,
             updatedAt: admin.firestore.Timestamp.now(),
           });
         }
