@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import * as admin from 'firebase-admin';
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https';
 import { requireTrustedCompanyCapability } from './trustedStaffAuthority';
+import { authorizeAdminCall } from '../admin/authority';
 
 const materials = new Set(['produced_water', 'flowback_water', 'tank_bottoms', 'settled_tank_bottoms', 'drilling_mud', 'dry_solids', 'produced_water_with_sand']);
 const permissions = new Set(['preapproved', 'dispatch_permission', 'not_allowed']);
@@ -41,9 +42,68 @@ function usableDirectoryRow(row: FirebaseFirestore.DocumentData | undefined) {
   return typeof row?.displayName === 'string' && !!row.displayName.trim() && row.isBlacklisted !== true;
 }
 
+export function parseDisposalCandidate(data: Record<string, unknown>) {
+  const field = (key: string, max: number, required = false) => {
+    const raw = data[key];
+    const value = typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ') : '';
+    if ((raw != null && typeof raw !== 'string') || (required && !value) || value.length > max) {
+      throw new HttpsError('invalid-argument', `Check ${key} and try again.`);
+    }
+    return value;
+  };
+  const name = field('name', 120, true);
+  const location = field('location', 160, true);
+  const { latitude, longitude } = data;
+  const hasPin = latitude != null || longitude != null;
+  if (hasPin && (typeof latitude !== 'number' || !Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+      typeof longitude !== 'number' || !Number.isFinite(longitude) || Math.abs(longitude) > 180 ||
+      (latitude === 0 && longitude === 0))) {
+    throw new HttpsError('invalid-argument', 'Enter both valid GPS coordinates or leave both blank.');
+  }
+  const key = createHash('sha256').update(JSON.stringify([name.toLowerCase(), location.toLowerCase()])).digest('hex');
+  return { id: 'submitted-' + key, name, location, phone: field('phone', 40), materials: field('materials', 240),
+    solids: field('solids', 240), tankBottoms: field('tankBottoms', 240), washout: field('washout', 160), overnight: field('overnight', 160),
+    ...(hasPin ? { pin: { lat: latitude, lon: longitude, kind: 'Submitted reference', verifiedEntrance: false } } : {}),
+    status: 'candidate' as const, publishedOvernight: false, sources: [] };
+}
+
+async function candidateIntake(request: CallableRequest<Record<string, unknown>>) {
+  const auth = request.auth;
+  if (!auth) throw new HttpsError('unauthenticated', 'Sign in to view disposal submissions.');
+  const data = request.data;
+  const db = admin.firestore();
+  const companyId = data.companyId ? id(data.companyId) : '';
+  const adminRecord = await db.collection('platform_admins').doc(auth.uid).get();
+  const platform = authorizeAdminCall(auth, adminRecord.data() ?? null).ok;
+  const shared = db.collection('wellbuiltDisposalCandidates');
+  const company = companyId ? db.collection('companies').doc(companyId) : null;
+  if (!platform) {
+    const staff = await requireTrustedCompanyCapability(auth.uid, 'createDispatch');
+    if (companyId !== staff.companyId || data.scope === 'shared') throw new HttpsError('permission-denied', 'Company scope mismatch.');
+  }
+  if (company && !(await company.get()).exists) throw new HttpsError('not-found', 'Company not found.');
+  const own = company?.collection('disposalCandidates');
+  if (data.action === 'loadCandidates') {
+    const lists = await Promise.all([shared.limit(500).get(), ...(own ? [own.limit(500).get()] : [])]);
+    return { candidates: lists.flatMap((list, index) => list.docs.map(row => {
+      const { addedBy: _actor, addedAt: _time, ...candidate } = row.data();
+      return { ...candidate, id: `${index === 0 ? 'shared' : 'company'}-${row.id}`, scope: index === 0 ? 'shared' : 'company' };
+    })) };
+  }
+  const target = data.scope === 'shared' && platform ? shared : data.scope === 'company' ? own : null;
+  if (!target) throw new HttpsError('permission-denied', 'Choose an allowed disposal directory.');
+  const candidate = parseDisposalCandidate(data);
+  const ref = target.doc(candidate.id);
+  return db.runTransaction(async tx => {
+    if (!(await tx.get(ref)).exists) tx.create(ref, { ...candidate, addedBy: auth.uid, addedAt: Date.now() });
+    return { ok: true, id: `${data.scope}-${candidate.id}` };
+  });
+}
+
 export async function staffDisposalLocatorHandler(request: CallableRequest<Record<string, unknown>>) {
-  const staff = await requireTrustedCompanyCapability(request.auth?.uid, 'createDispatch');
   const data = request.data || {};
+  if (data.action === 'loadCandidates' || data.action === 'addCandidate') return candidateIntake(request);
+  const staff = await requireTrustedCompanyCapability(request.auth?.uid, 'createDispatch');
   if (data.companyId !== staff.companyId) throw new HttpsError('permission-denied', 'Company scope mismatch.');
   const db = admin.firestore();
   const company = db.collection('companies').doc(staff.companyId);

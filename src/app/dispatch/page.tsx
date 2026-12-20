@@ -3794,6 +3794,7 @@ function DispatchPageInner() {
         {boardMode === 'overview' && <DispatchMakeoverBoard
           disposalLookup={<DispatchDisposalLookup key={`${user.uid}:${viewedCompanyId}`}
             companyId={viewedCompanyId || ''}
+            canManageShared={isPlatformAdmin(user)}
             canManage={!!viewedCompanyId && user.companyId === viewedCompanyId && user.role !== 'demo_viewer'
               && hasCapability(user, 'createDispatch', userCompany)}
             canSend={!!viewedCompanyId && user.companyId === viewedCompanyId && user.role !== 'demo_viewer'

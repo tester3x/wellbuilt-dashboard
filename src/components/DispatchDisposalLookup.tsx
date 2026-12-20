@@ -8,11 +8,12 @@ import {
 } from '@/lib/dispatchDisposalLookup';
 import { sendStaffChat, staffChatCall } from '@/lib/staffChatClient';
 import DispatchDisposalApprovals from './DispatchDisposalApprovals';
+import { staffDisposalLocator } from '@/lib/staffDisposalLocatorClient';
 
 const sites: DisposalCandidate[] = candidates.map(site => ({ ...site, status: site.status === 'verified' ? 'verified' : 'candidate' }));
 
-export function DispatchDisposalLookup({ companyId, canSend, canManage = false }: {
-  companyId: string; canSend: boolean; canManage?: boolean;
+export function DispatchDisposalLookup({ companyId, canSend, canManage = false, canManageShared = false }: {
+  companyId: string; canSend: boolean; canManage?: boolean; canManageShared?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -29,13 +30,18 @@ export function DispatchDisposalLookup({ companyId, canSend, canManage = false }
   const [busy, setBusy] = useState(false);
   const [queued, setQueued] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [submitted, setSubmitted] = useState<DisposalCandidate[]>([]);
+  const [candidateFeedback, setCandidateFeedback] = useState('');
+  const savingCandidate = useRef(false);
+  const [candidateBusy, setCandidateBusy] = useState(false);
+  const canAdd = canManageShared || (canManage && !!companyId);
 
   useEffect(() => {
     current.current = true;
     return () => { current.current = false; };
   }, []);
 
-  const visible = searchDisposalCandidates(sites, query, overnight);
+  const visible = searchDisposalCandidates([...sites, ...submitted], query, overnight);
   const site = visible.find(row => row.id === siteId);
   const driver = drivers.find(row => row.hash === driverId);
   const message = site ? disposalCandidateMessage(site, load) : '';
@@ -57,6 +63,37 @@ export function DispatchDisposalLookup({ companyId, canSend, canManage = false }
   function open() {
     dialog.current?.showModal();
     if (canSend && companyId && directoryState !== 'loading') void loadDrivers();
+    if (canAdd) void loadCandidates().catch(() => setCandidateFeedback('Could not load staff-added disposals.'));
+  }
+
+  async function loadCandidates() {
+    const result = await staffDisposalLocator({ action: 'loadCandidates', companyId }) as { candidates?: DisposalCandidate[] };
+    if (!Array.isArray(result.candidates)) throw new Error('Disposal directory response missing.');
+    if (current.current) setSubmitted(result.candidates);
+  }
+
+  async function addCandidate(form: HTMLFormElement) {
+    if (!canAdd || savingCandidate.current) return;
+    savingCandidate.current = true;
+    setCandidateBusy(true);
+    setCandidateFeedback('');
+    const fields = Object.fromEntries(new FormData(form));
+    const coordinate = (key: string) => fields[key] ? Number(fields[key]) : null;
+    try {
+      const result = await staffDisposalLocator({ ...fields, action: 'addCandidate', companyId,
+        latitude: coordinate('latitude'), longitude: coordinate('longitude') }) as { ok?: boolean; id?: string };
+      if (!result.ok || !result.id) throw new Error('The disposal was not saved.');
+      await loadCandidates();
+      if (!current.current) return;
+      form.reset();
+      setQuery(''); setOvernight(false); setSiteId(result.id); setApprovalSite(''); changeDraft();
+      setCandidateFeedback('Candidate saved for review.');
+    } catch (error) {
+      if (current.current) setCandidateFeedback(error instanceof Error ? error.message : 'Could not save the disposal.');
+    } finally {
+      savingCandidate.current = false;
+      if (current.current) setCandidateBusy(false);
+    }
   }
 
   function changeDraft() {
@@ -92,14 +129,35 @@ export function DispatchDisposalLookup({ companyId, canSend, canManage = false }
   return <>
     <button ref={trigger} type="button" onClick={open}>Disposal lookup</button>
     <dialog ref={dialog} aria-labelledby="dispatch-disposal-title"
-      onCancel={event => { if (sending.current) event.preventDefault(); }}
+      onCancel={event => { if (sending.current || savingCandidate.current) event.preventDefault(); }}
       onClose={() => trigger.current?.focus()}
       className="fixed inset-0 m-auto max-h-[90vh] w-[min(94vw,58rem)] overflow-y-auto rounded-xl border border-slate-600 bg-slate-900 p-5 text-white shadow-2xl backdrop:bg-black/75">
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 id="dispatch-disposal-title" className="text-xl font-semibold">Disposal lookup</h2>
-        <button type="button" disabled={busy} onClick={() => dialog.current?.close()}
+        <button type="button" disabled={busy || candidateBusy} onClick={() => dialog.current?.close()}
           className="rounded-md border border-slate-600 px-3 py-2 text-sm disabled:opacity-50">Close</button>
       </div>
+      {canAdd && <details className="mb-4 rounded-md border border-slate-700 p-3">
+        <summary className="cursor-pointer font-semibold">Add disposal</summary>
+        <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); void addCandidate(event.currentTarget); }}>
+          <label className="text-sm">Directory<select name="scope" className={inputClass}>
+            {companyId && <option value="company">This company</option>}
+            {canManageShared && <option value="shared">WellBuilt shared directory</option>}
+          </select></label>
+          {([
+            ['name', 'Facility name', 120], ['location', 'Town or street address', 160], ['phone', 'Facility phone', 40],
+            ['materials', 'Accepted materials', 240], ['solids', 'Solids restrictions', 240],
+            ['tankBottoms', 'Tank bottoms restrictions', 240], ['washout', 'Washout availability', 160],
+            ['overnight', 'Receiving hours or call-ahead instructions', 160],
+          ] as const).map(([name, label, max]) => <label className="text-sm" key={name}>{label}
+            <input name={name} className={inputClass} maxLength={max} required={name === 'name' || name === 'location'} />
+          </label>)}
+          <label className="text-sm">Latitude (optional)<input type="number" name="latitude" step="any" min={-90} max={90} className={inputClass} /></label>
+          <label className="text-sm">Longitude (optional)<input type="number" name="longitude" step="any" min={-180} max={180} className={inputClass} /></label>
+          <button type="submit" disabled={candidateBusy} className="rounded border border-cyan-300 px-3 py-2 text-sm disabled:opacity-50">Save candidate</button>
+        </form>
+        {candidateFeedback && <p role="status" className="mt-2 text-sm">{candidateFeedback}</p>}
+      </details>}
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <section aria-label="Find a disposal site" className="space-y-3">
           <label className="block space-y-1 text-sm">
@@ -130,7 +188,7 @@ export function DispatchDisposalLookup({ companyId, canSend, canManage = false }
           {site ? <>
             <h3 className="font-semibold">{site.name} <span className="ml-1 text-sm text-amber-200">{site.status === 'verified' ? 'Facility verified' : 'Research candidate'}</span></h3>
             <dl className="grid grid-cols-2 gap-2 text-sm"><dt>Customer approval</dt><dd /></dl>
-            {canManage && companyId && <details key={site.id} className="space-y-2">
+            {canManage && companyId && sites.some(catalogSite => catalogSite.id === site.id) && <details key={site.id} className="space-y-2">
               <summary onClick={() => setApprovalSite(site.id)}>Gate and approvals</summary>
               {approvalSite === site.id && <DispatchDisposalApprovals companyId={companyId} gateId={site.id} />}
             </details>}

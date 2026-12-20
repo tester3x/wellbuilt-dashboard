@@ -3,12 +3,16 @@ class MockRef {
   constructor(public path: string) {}
   collection(name: string) { return new MockRef(this.path + '/' + name); }
   doc(name: string) { return new MockRef(this.path + '/' + name); }
+  limit() { return { get: async () => ({ docs: [...mockRows].flatMap(([key, value]) => {
+    const id = key.startsWith(this.path + '/') ? key.slice(this.path.length + 1) : '';
+    return id && !id.includes('/') ? [{ id, data: () => value }] : [];
+  }) }) }; }
   async set(value: Record<string, unknown>, options?: { merge: boolean }) {
     mockRows.set(this.path, options?.merge ? { ...mockRows.get(this.path), ...value } : value);
   }
   async get() {
     const row = mockRows.get(this.path);
-    return { data: () => row, get: (field: string) => row?.[field] };
+    return { exists: !!row, data: () => row, get: (field: string) => row?.[field] };
   }
 }
 jest.mock('firebase-admin', () => ({ firestore: () => ({
@@ -16,6 +20,7 @@ jest.mock('firebase-admin', () => ({ firestore: () => ({
   runTransaction: async (run: (tx: unknown) => Promise<unknown>) => run({
     get: (ref: MockRef) => ref.get(),
     set: (ref: MockRef, value: Record<string, unknown>) => ref.set(value),
+    create: (ref: MockRef, value: Record<string, unknown>) => ref.set(value),
   }),
 }) }));
 jest.mock('../trustedStaffAuthority', () => ({
@@ -25,6 +30,7 @@ jest.mock('../trustedStaffAuthority', () => ({
   },
 }));
 import { disposalOperatorKey, staffDisposalLocatorHandler } from '../staffDisposalLocator';
+import { ADMIN_POLICY_VERSION, WELLBUILT_ADMIN_CLAIM } from '../../admin/authority';
 
 const request = (data: Record<string, unknown>, uid = 'dispatcher') =>
   staffDisposalLocatorHandler({ data: { companyId: 'carrier', gateId: 'prairie', ...data }, auth: { uid } } as any);
@@ -57,6 +63,37 @@ test('requires trusted dispatch, a same-company catalog entry and operator-confi
   await request({ action: 'hold' });
   expect(mockRows.get(gate)).toMatchObject({ truckEntranceVerified: false });
   expect(mockRows.get(job)?.status).toBe('open');
+});
+
+test('company dispatch can save a candidate once without access to other tenants or the shared list writer', async () => {
+  mockRows.set('companies/carrier', {});
+  const input = { action: 'addCandidate', scope: 'company', name: '  New Solids  ', location: 'Watford City',
+    latitude: 48.1, longitude: -103.2, materials: 'Tank bottoms, call for acceptance', status: 'verified' };
+  await expect(request({ ...input, companyId: 'foreign' })).rejects.toMatchObject({ code: 'permission-denied' });
+  await expect(request({ ...input, scope: 'shared' })).rejects.toMatchObject({ code: 'permission-denied' });
+  await expect(request({ ...input, latitude: 100 })).rejects.toMatchObject({ code: 'invalid-argument' });
+  const a = await request(input), b = await request({ ...input, name: 'new solids' });
+  expect(a).toEqual(b);
+  await expect(request({ action: 'loadCandidates' })).resolves.toMatchObject({ candidates: [
+    { name: 'New Solids', scope: 'company', status: 'candidate', publishedOvernight: false,
+      pin: { lat: 48.1, lon: -103.2, verifiedEntrance: false } },
+  ] });
+  expect([...mockRows.keys()].filter(key => key.includes('/disposalCandidates/'))).toHaveLength(1);
+  expect(mockRows.has(gate)).toBe(false);
+});
+
+test('the shared list requires the verified platform claim and a currently enabled admin record', async () => {
+  const input = { action: 'addCandidate', scope: 'shared', name: 'Shared test site', location: 'North Dakota' };
+  const adminRequest = () => staffDisposalLocatorHandler({ data: input,
+    auth: { uid: 'platform', token: { [WELLBUILT_ADMIN_CLAIM]: true } } } as any);
+  await expect(adminRequest()).rejects.toThrow('permission-denied');
+  mockRows.set('platform_admins/platform', { enabled: true, policyVersion: ADMIN_POLICY_VERSION });
+  await expect(adminRequest()).resolves.toMatchObject({ ok: true });
+  mockRows.set('companies/carrier', {});
+  const response = await request({ action: 'loadCandidates' });
+  if (!('candidates' in response)) throw new Error('Expected a candidate list');
+  expect(response.candidates).toEqual([expect.objectContaining({ scope: 'shared', status: 'candidate' })]);
+  expect(response.candidates?.[0]).not.toHaveProperty('addedBy');
 });
 
 test('stands by the exact material rule, grants only one owned job and supports revocation', async () => {
