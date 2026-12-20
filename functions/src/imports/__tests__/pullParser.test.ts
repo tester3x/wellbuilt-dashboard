@@ -1,6 +1,28 @@
 import { parsePullChat, parseFeet, chatTimestamp } from '../pullParser';
 const msg = (body: string, time = '3:41:19 PM') => `[9/20/26, ${time}] Driver: ${body}`;
 
+test.each([
+  ['Kahuna', 'Kahuna 5', '5,7', '4.8', 5 + 7 / 12, 4 + 8 / 12],
+  ['Kahuna', 'Kahuna 5', '5.1', '4', 5 + 1 / 12, 4],
+  ['Gunslinger Federal', 'Gunslinger Federal 3', '3.8', '2,7', 3 + 8 / 12, 2 + 7 / 12],
+  ['Cyclone', 'Cyclone 4', '4', '3.2', 4, 3 + 2 / 12],
+])('keeps the first gauge separate from a %s heading', (heading, well, top, bottom, topFeet, bottomFeet) => {
+  const rows = parsePullChat(msg(`${heading} \n${top}\n${bottom}\n165`), {
+    levelNotation: 'feet_inches', wellNames: [well],
+  });
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ wellName: well, tankLevelFeet: topFeet, bottomLevelFeet: bottomFeet, bblsTaken: 165, issues: [] });
+});
+
+test('holds an ambiguous Kahuna heading even when the first gauge starts with 5', () => {
+  const [row] = parsePullChat(msg('Kahuna\n5.1\n4\n165'), {
+    levelNotation: 'feet_inches', wellNames: ['Kahuna 1', 'Kahuna 5'],
+  });
+  expect(row.wellName).toBe('');
+  expect(row.tankLevelFeet).toBeCloseTo(5 + 1 / 12);
+  expect(row.issues).toContain('Choose the well for this shorthand message');
+});
+
 test.each(['Iceman','ICEMAN FED CTB','Kahuna 5'])('foreign heading %s after gauges cannot use a single-well default',name=>{
  const [row]=parsePullChat(msg(`15.5\n13.5\n${name}\n150 bbls`),{levelNotation:'feet_inches',defaultWell:'MAVERICK FED CTB',wellNames:['MAVERICK FED CTB']});
  expect(row.wellName).not.toBe('MAVERICK FED CTB');

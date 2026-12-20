@@ -104,7 +104,8 @@ export function parseFeet(text: string): number | null {
   const decimal = /^(\d{1,2}(?:\.\d+)?)\s*(?:feet|ft)?$/i.exec(value);
   return decimal ? Number(decimal[1]) : null;
 }
-const wellPattern = /\b(Gunslinger(?:\s+Federal)?\s*[35](?:-\d+(?:-\d+)*[Hh])?|Cyclone\s*[2-5](?:-\d+(?:-\d+)*[Hh])?|Kahuna\s*5(?:-\d+(?:-\d+)*[Hh])?)/ig;
+// A well name stays on one line. The next line may start with its well number as a gauge reading.
+const wellPattern = /\b(Gunslinger(?:[ \t]+Federal)?[ \t]*[35](?:-\d+(?:-\d+)*[Hh])?|Cyclone[ \t]*[2-5](?:-\d+(?:-\d+)*[Hh])?|Kahuna[ \t]*5(?:-\d+(?:-\d+)*[Hh])?)/ig;
 export function normalizeWell(text: string): string { return text.toLowerCase().replace(/[^a-z0-9]/g, ''); }
 export function parsePullChat(text: string, options: PullImportOptions = {}): PullImportRow[] {
   const rows: PullImportRow[] = [];
