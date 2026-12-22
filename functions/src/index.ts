@@ -3693,6 +3693,7 @@ export {
   staffHydrateCanonicalIdentity,
   staffRetireLegacyDriverLogin,
   getOwnDriverHydration,
+  syncDriverRouteBook,
   // Operational path hardening
   ingestDriverPacket,
   reconcileDriverPacket,
