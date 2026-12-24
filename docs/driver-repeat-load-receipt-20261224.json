@@ -1,0 +1,14 @@
+{
+  "sourceCommit": "778de1e739ab817fd0db3ab7e48047cd71ecadbb",
+  "entrySha256": "A00B2D25B635A3B1691DBA921808B0013997AD24DBD6B7AAECB5DA43898101DE",
+  "checks": "Build, 18 targeted tests, before/after read-only planning replay, ACTIVE revision and deployed source archive byte comparison of compiled entry and planner passed.",
+  "scope": "Identical completed driver PW siblings are historical for hybrid count changes. Pending IDs and ownership checked. No ticket, dispatch or invoice test writes. No hosting or rules deployment.",
+  "revision": "changeindividualdispatchloads-00004-foc",
+  "region": "us-central1",
+  "plannerSha256": "9BCE45093247791330318961A72F816A04A2D4D618CE9FA80DDF62271EA0C575",
+  "project": "wellbuilt-sync",
+  "resource": "functions:dashboard:changeIndividualDispatchLoads",
+  "updated": "2026-12-24T09:39:05.618598395Z",
+  "verified": "2026-12-24T09:40:59.8279291Z",
+  "branch": "codex/dispatch-disposal-lookup-20261218"
+}
