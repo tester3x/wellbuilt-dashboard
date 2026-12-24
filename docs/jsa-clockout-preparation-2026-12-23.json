@@ -1,0 +1,23 @@
+{
+  "project": "wellbuilt-sync",
+  "function": "dashboard:jsaOfflineShift",
+  "sourceCommit": "643ea6fe3a4a75d9b86ee3096f60454630a47b40",
+  "branch": "codex/dispatch-disposal-lookup-20261218",
+  "priorRevision": "jsaofflineshift-00008-vah",
+  "revision": "jsaofflineshift-00009-has",
+  "updatedAtUtc": "2026-12-24T05:12:22.577609056Z",
+  "region": "us-central1",
+  "state": "ACTIVE",
+  "verifiedCompiledModules": 34,
+  "unsignedPrepare": 403,
+  "checks": "TypeScript, 342 tests across 23 suites, and simulated two preparation calls against December viewer and Tickets close eligibility. Signed work remained available. Separate offline scope activated only with verified work.",
+  "android": {
+    "tickets": 548,
+    "jsa": 125,
+    "jsaSource": "1e45cc5436aeb7d62ab452426e48558e358f41d5",
+    "jsaApkSha256": "d92b143aea684b2c6a0d9e3bf2ad8060258af9fbfedeeab823b97ca3f68cc98e",
+    "signer": "fc833ec7502cead7c5f7b0e5e394a2f7958ded629e92edb5ec7ff9522722d459",
+    "result": "Existing signed build checked on S24, Fold updated from 124 in place, hash matched both. Verified off-shift home and open list. Earlier offline pending indicator present. No live signed close test."
+  },
+  "scope": "Only offline preparation function deployed. No history repair, rules or shift changes. Previously auto-finalized report left in history."
+}
