@@ -114,3 +114,22 @@ test('Hybrid receipt binds canonical expected ID set and multi-remove limits',()
   expect(loadChangeReceiptMatches(receipt,driver,subtraction)).toBe(true);
   expect(loadChangeReceiptMatches(receipt,driver,{...subtraction,expectedPendingIds:['anchor','newest']})).toBe(false);
 });
+
+test('last pending driver PW load can grow without binding a completed plan sibling',()=>{
+  const last={...first,source:'driver',driverPlanSlot:2,driverPlanCount:2};
+  const done={...last,id:'done',status:'completed',driverPlanSlot:1,loadsCompleted:1,invoiceDocId:'signed'};
+  const change={...addition,expectedPendingIds:[last.id],count:1};
+  const result=planLoadChange([done,last],driver,change,true);
+  expect(result).toMatchObject({ok:true,bindIds:[last.id]});
+  if(!result.ok) throw Error(result.reason);
+  expect(result.children).toHaveLength(1);
+  const bound={...last,dispatchLoadGroupId:result.groupId};
+  const added={...bound,id:'extra',driverPlanId:undefined,loadChangeOperationId:'add-1'};
+  expect(planLoadChange([done,bound,added],driver,{...change,action:'remove',expectedPendingIds:['anchor','extra']},true))
+    .toMatchObject({ok:true,removeId:'extra'});
+  for(const patch of [{status:'accepted'},{status:'pending'},{disposal:'different'},{wellName:'other',ndicWellName:'other'},
+    {splitGroupId:'split'},{builderOwnership:{kind:'staff',actorId:'staff'}}]){
+    expect(planLoadChange([{...done,...patch},last],driver,change,true).ok).toBe(false);
+  }
+  expect(planLoadChange([done,last],driver,add,false).ok).toBe(false);
+});

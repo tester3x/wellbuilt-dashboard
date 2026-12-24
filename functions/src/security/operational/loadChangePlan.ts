@@ -82,11 +82,18 @@ export function planLoadChange(rows:LoadRow[], actor:LoadChangeActor, change:Loa
   const production = anchor.jobType === 'pw' && anchor.jobTypeId === 'pw';
   const assignedProduction = production && (anchor.builderOwnership as {kind?:unknown}|undefined)?.kind === 'staff';
   if (!scopedPending && !owner(anchor,actor) && !assignedProduction) return {ok:false,reason:'dispatch_authority_required'};
+  // The driver listener omits completed tickets. A finished sibling from
+  // the same repeated PW pickup is history, never a member to bind or edit.
+  const completedRepeat = (row:LoadRow, other:LoadRow) =>
+    scopedPending && owner(row,actor) && owner(other,actor) &&
+    row.source === 'driver' && other.source === 'driver' &&
+    other.status === 'completed' && other.loadCount === 1 && !complex(other) &&
+    !other.dispatchLoadGroupId && independentLoadKey(other) === independentLoadKey(row);
   const canUsePlan = (row:LoadRow) => !row.driverPlanId || (production && id(row.driverPlanId) &&
     (scopedPending || ((row.builderOwnership as {kind?:unknown;actorId?:unknown}|undefined)?.kind === 'driver' &&
     (row.builderOwnership as {actorId?:unknown}).actorId === row.driverId)) &&
     !rows.some(other => other.id !== row.id && other.companyId === row.companyId &&
-      other.driverId === row.driverId && other.driverPlanId === row.driverPlanId));
+      other.driverId === row.driverId && other.driverPlanId === row.driverPlanId && !completedRepeat(row,other)));
   if (!live.has(String(anchor.status)) || complex(anchor) || !canUsePlan(anchor) || anchor.loadCount!==1 ||
       (anchor.dispatchLoadGroupId!==undefined && !id(anchor.dispatchLoadGroupId))) {
     return {ok:false,reason:'load_family_needs_review'};
