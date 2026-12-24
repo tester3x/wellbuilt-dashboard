@@ -34,3 +34,27 @@ test.each(['shift_started','off_shift_window_expired'])('closed report projects 
  const projected=withJsaPeriodFinalization(record,{...old,state:'finalized',finalizedAtMs:Date.now(),finalizationReason:reason});
  expect(projected.finalizationReason).toBe(reason);expect(projected.snapshot).toBe(record.snapshot);expect(record.state).toBe('open');
 });
+test('warming after clock-out preserves the exact signed period across both preparation lookups',async()=>{
+ const shiftId='2026-11-19_100000';
+ const retained={...old,shiftId};
+ docs.set(active,retained);
+ docs.set('jsa_work_periods/'+old.id,retained);
+ docs.get('driver_shift_authority/'+owner.driverId).lastClosedPeriodId=shiftId;
+ const warm=()=>resolveJsaWorkPeriod(owner.companyId,owner.driverId,'2026-11-20',{prepareOnly:true});
+ const stage=await warm();
+ expect(stage.shiftId).toBeNull();
+ expect(stage.preparedAfter).toBe(old.id);
+ expect(stage.id).not.toBe(old.id);
+ expect(await warm()).toEqual(stage);
+ expect(writes).toEqual(['jsa_offline_staging/'+key]);
+ expect(docs.get(active)).toEqual(retained);
+ expect(docs.get('jsa_work_periods/'+old.id)).toEqual(retained);
+ docs.set(active,{...retained,state:'finalized',finalizationReason:'driver_ended_off_shift'});
+ expect(await warm()).toEqual(stage);
+ expect(docs.get(active).state).toBe('finalized');
+});
+test('unknown authority cannot prepare or mutate a work period',async()=>{
+ docs.delete('driver_shift_authority/'+owner.driverId);
+ await expect(resolveJsaWorkPeriod(owner.companyId,owner.driverId,'2026-11-20',{prepareOnly:true})).rejects.toThrow();
+ expect(writes).toEqual([]);
+});

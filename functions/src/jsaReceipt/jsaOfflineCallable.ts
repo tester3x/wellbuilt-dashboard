@@ -28,13 +28,13 @@ export const jsaOfflineShift=https.onCall({timeoutSeconds:60,memory:'256MiB',enf
   if(Object.keys(b).some(k=>!['version','operation'].includes(k)))throw new https.HttpsError('invalid-argument','invalid_prepare');
   const cfg=(await db.doc('companies/'+p.companyId).get()).data()||{};
   const day=companyJsaDay(Date.now(),String(cfg.timeZone||cfg.timezone||'America/Chicago'));
-  const context=await resolveJsaWorkPeriod(p.companyId,p.driverId,day);
+  const context=await resolveJsaWorkPeriod(p.companyId,p.driverId,day,{prepareOnly:true});
   if(context.state!=='open')throw new https.HttpsError('failed-precondition','work_period_unavailable');
   if(context.shiftId===null){
    const authority=(await db.doc(shiftAuthorityPath(p.driverId)).get()).data() as ShiftAuthorityRecord;
    if(decideResolve(authority||null,p).state!=='none')throw new https.HttpsError('failed-precondition','shift_state_unverified');
   }
-  const scope=cfg.jsaMode==='off'||cfg.jsaMode===undefined?null:await resolveJobDayPolicy(jobDayDeps(),p);
+  const scope=cfg.jsaMode==='off'||cfg.jsaMode===undefined?null:await resolveJobDayPolicy(jobDayDeps({prepareOnly:true}),p);
   if(scope&&scope.binding.jsaPeriodId!==context.id)throw new https.HttpsError('failed-precondition','shift_changed');
   const profile=(await admin.database().ref('drivers/profiles/'+p.driverId).once('value')).val()||{};
   const customers=Array.isArray(profile.assignedCustomers)?profile.assignedCustomers:[];
@@ -70,7 +70,8 @@ export const jsaOfflineShift=https.onCall({timeoutSeconds:60,memory:'256MiB',enf
    requirementKey:scope?.requirementKey||'jsa:'+context.id,policyDay:context.originDate,mode:(scope?.mode||'off') as OfflineGrant['mode'],
    allowAcknowledge:scope?.style==='acknowledge'&&cfg.jsaAllowAcknowledge!==false,jobSettings,photoRequirements,executionProfiles,operators,assessments,fullReadId:first?.requestId||null};
   if(JSON.stringify(grant).length>430000)throw new https.HttpsError('failed-precondition','assessment_bundle_too_large');
-  await db.doc('jsa_offline_grants/'+id).create(grant);
+  // Bind the stage only in server storage. The phone cannot select a predecessor.
+  await db.doc('jsa_offline_grants/'+id).create(context.preparedAfter?{...grant,preparedAfter:context.preparedAfter}:grant);
   return {version:1,grant};
  }
  if(Object.keys(b).some(k=>!['version','operation','event','offShiftPeriod'].includes(k))||!b.event||typeof b.event.grantId!=='string'||!/^[a-f0-9]{64}$/.test(b.event.grantId)||!/^[A-Za-z0-9_-]{43}$/.test(b.event.id))throw new https.HttpsError('invalid-argument','invalid_commit');
@@ -84,8 +85,10 @@ export const jsaOfflineShift=https.onCall({timeoutSeconds:60,memory:'256MiB',enf
  }
  try{return await db.runTransaction(async tx=>{
   const grantRef=db.doc('jsa_offline_grants/'+e.grantId);
-  let grant=(await tx.get(grantRef)).data() as OfflineGrant|undefined;
+  const grantSnapshot=await tx.get(grantRef);
+  let grant=grantSnapshot.data() as OfflineGrant|undefined;
   let derived=false;
+  let preparedAfter=grantSnapshot.data()?.preparedAfter;
   if(!grant&&b.offShiftPeriod){
    const rootId=b.offShiftPeriod.rootGrantId;
    if(typeof rootId!=='string'||!/^[a-f0-9]{64}$/.test(rootId))throw Error('off_shift_preparation');
@@ -95,6 +98,7 @@ export const jsaOfflineShift=https.onCall({timeoutSeconds:60,memory:'256MiB',enf
     const rootPeriod=(await tx.get(db.doc('jsa_work_periods/'+root.binding.jsaPeriodId))).data();
     if(rootPeriod?.state!=='finalized'||!Number.isFinite(rootPeriod.finalizedAtMs)||rootPeriod.finalizedAtMs>b.offShiftPeriod.startedAtMs)throw Error('off_shift_period_conflict');
    }
+   preparedAfter=(root as OfflineGrant & {preparedAfter?:string}).preparedAfter;
    grant=deriveOffShiftGrant(root,b.offShiftPeriod);derived=true;
    if(grant.id!==e.grantId)throw Error('grant_identity');
   }
@@ -108,17 +112,25 @@ export const jsaOfflineShift=https.onCall({timeoutSeconds:60,memory:'256MiB',enf
   ]);
   let period=periodSnap.data();
   let priorPeriod:any=null,activeRef:admin.firestore.DocumentReference|null=null,activate=false;
-  if(derived&&!period){
+  const staged=!derived && !!preparedAfter && !period;
+  let replacingRetained=false;
+  if((derived||staged)&&!period){
    activeRef=db.doc('jsa_active_work_periods/'+createHash('sha256').update(JSON.stringify([p.companyId,p.driverId])).digest('hex'));
    priorPeriod=(await tx.get(activeRef)).data();
    const currentAuthority=(await tx.get(db.doc(shiftAuthorityPath(p.driverId)))).data() as ShiftAuthorityRecord;
    const shift=decideResolve(currentAuthority||null,p);
    if(shift.state==='unverifiable'||(shift.state==='open'&&!(priorPeriod?.shiftId===shift.periodId&&e.occurredAtMs<priorPeriod.createdAtMs)))throw Error('off_shift_period_conflict');
-   const start=grant.issuedAtMs;
-   if(priorPeriod?.state==='open'&&priorPeriod.createdAtMs<=start){
+   if(priorPeriod && (priorPeriod.companyId!==p.companyId || priorPeriod.driverId!==p.driverId))throw Error('period_owner');
+   replacingRetained=!!preparedAfter && priorPeriod?.id===preparedAfter && !!priorPeriod.shiftId &&
+    shift.state==='none' && priorPeriod.shiftId===currentAuthority?.lastClosedPeriodId &&
+    (priorPeriod.state==='open'||priorPeriod.state==='finalized');
+   if(staged && (!replacingRetained || grant.shiftId!==null))throw Error('off_shift_period_conflict');
+   const start=staged?grant.offShiftPeriodEndsAtMs!-14*3600000:grant.issuedAtMs;
+   if(!Number.isSafeInteger(start) || (replacingRetained && start<priorPeriod.createdAtMs))throw Error('off_shift_period_conflict');
+   if(!replacingRetained&&priorPeriod?.state==='open'&&priorPeriod.createdAtMs<=start){
     if(priorPeriod.shiftId!==null||start-priorPeriod.createdAtMs<14*3600000)throw Error('off_shift_period_conflict');
    }
-   if(priorPeriod?.state==='finalized'&&Number.isFinite(priorPeriod.finalizedAtMs)&&start<priorPeriod.finalizedAtMs)throw Error('off_shift_period_conflict');
+   if(!staged&&priorPeriod?.state==='finalized'&&Number.isFinite(priorPeriod.finalizedAtMs)&&start<priorPeriod.finalizedAtMs)throw Error('off_shift_period_conflict');
    activate=!priorPeriod||priorPeriod.createdAtMs<=start;
    period={id:grant.binding.jsaPeriodId,companyId:p.companyId,driverId:p.driverId,shiftId:null,
     originDate:grant.policyDay,createdAtMs:start,state:activate?'open':'finalized',
@@ -150,12 +162,12 @@ export const jsaOfflineShift=https.onCall({timeoutSeconds:60,memory:'256MiB',enf
     requirementKey:grant.requirementKey,policyDay:grant.policyDay,periodId:grant.shiftId,jsaPeriodId:grant.binding.jsaPeriodId,recordedAtMs:e.occurredAtMs,offlineGrantId:grant.id,
     jsaNumber:signedReadJsaNumber(readSnap!.data()!)});
   }
-  if(derived){
-   tx.create(grantRef,grant);
+  if(derived||staged){
+   if(derived)tx.create(grantRef,grant);
    if(!periodSnap.exists){
     tx.create(db.doc('jsa_work_periods/'+grant.binding.jsaPeriodId),period!);
     if(activate&&activeRef){
-     if(priorPeriod?.state==='open')tx.set(db.doc('jsa_work_periods/'+priorPeriod.id),{...priorPeriod,state:'finalized',finalizedAtMs:grant.issuedAtMs,finalizationReason:'off_shift_window_expired'});
+     if(priorPeriod?.state==='open')tx.set(db.doc('jsa_work_periods/'+priorPeriod.id),{...priorPeriod,state:'finalized',finalizedAtMs:replacingRetained?Math.max(priorPeriod.createdAtMs,e.occurredAtMs):grant.issuedAtMs,finalizationReason:replacingRetained?'shift_ended':'off_shift_window_expired'});
      tx.set(activeRef,period!);
     }
    }
