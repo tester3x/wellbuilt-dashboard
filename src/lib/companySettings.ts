@@ -417,6 +417,7 @@ export interface CompanyConfig {
   liveDispatchSync?: boolean;
   /** Company-wide dispatch planning size; independent of WB-M's device slider. */
   dispatchPlanningLoadBbls?: number;
+  etcEndMode?: 'independent' | 'prompt' | 'linked';
   ticketCorrectionPolicy?: { mode: 'off' | 'hours' | 'end_of_shift'; hours: number };
   // Active job packages — references to job_packages/{packageId} docs
   activePackages?: string[];

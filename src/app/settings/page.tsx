@@ -31,6 +31,7 @@ import { CustomJobTypesCard } from '@/components/settings/CustomJobTypesCard';
 import { PhotosCard } from '@/components/settings/PhotosCard';
 import { JsaCard } from '@/components/settings/JsaCard';
 import { SpillNotificationCard } from '@/components/settings/SpillNotificationCard';
+import { EtcEndCard } from '@/components/settings/EtcEndCard';
 import { WorkPeriodCard } from '@/components/settings/WorkPeriodCard';
 import { LevelReportsCard } from '@/components/settings/LevelReportsCard';
 import { JobTypeRnDCard } from '@/components/settings/JobTypeRnDCard';
@@ -222,6 +223,8 @@ function StandardSettingsPage() {
                 actorUid={user.uid}
               />
             )}
+              <EtcEndCard key={company.id} company={company} onSave={handleRefresh}
+                canEdit={hasCapability(user, 'manageCompany', userCompany)} />
               <WorkPeriodCard company={company} onSave={handleRefresh} />
             </SettingsSection>
             <SettingsSection id="billing" active={activeSection === 'billing'} title="Billing & rates">
