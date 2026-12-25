@@ -1,0 +1,15 @@
+{
+  "sourceCommit": "5daaa57105053e4ca27c9a528141beb746d91583",
+  "branch": "codex/dispatch-disposal-lookup-20261218",
+  "resource": "functions:dashboard:staffSetEtcEndMode",
+  "project": "wellbuilt-sync",
+  "region": "us-central1",
+  "revision": "staffsetetcendmode-00001-bec",
+  "state": "ACTIVE",
+  "updateTime": "2026-12-25T16:26:01.384890494Z",
+  "generation": "1798215902069388",
+  "entrySha256": "f17530e8cf0360089e4de0d8d4d8614bbbaa0e7138160d49a9887be8317691bd",
+  "verified": "2026-12-25T16:26:28.052Z",
+  "scope": "Company manager or verified platform admin can set etcEndMode only.",
+  "checks": "Functions build, 4 authorization tests and deployed byte verification."
+}
