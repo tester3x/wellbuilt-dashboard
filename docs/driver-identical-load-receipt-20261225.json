@@ -1,0 +1,16 @@
+{
+  "sourceCommit": "c1acc40275269b4d5dcc37e546c55da6b79a964f",
+  "branch": "codex/dispatch-disposal-lookup-20261218",
+  "resource": "functions:dashboard:changeIndividualDispatchLoads",
+  "project": "wellbuilt-sync",
+  "region": "us-central1",
+  "revision": "changeindividualdispatchloads-00005-qit",
+  "state": "ACTIVE",
+  "updateTime": "2026-12-25T06:06:44.786206408Z",
+  "generation": "1798178753477575",
+  "plannerSha256": "45ed42fe6b3b0c13e65fe1748bd21a5cee0985d09ba097ff51872d730e058847",
+  "entrySha256": "a00b2d25b635a3b1691dba921808b0013997ad24dbd6b7aaecb5da43898101de",
+  "verified": "2026-12-25T06:06:58.705Z",
+  "scope": "Hybrid matching unstarted driver PW repeats only. Exact pending ID and owner checks. No live job mutations during validation.",
+  "checks": "Functions build, 19 tests, read-only app and planner replay in both directions, deployed source archive byte match."
+}
