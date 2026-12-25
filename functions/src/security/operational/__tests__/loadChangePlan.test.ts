@@ -133,3 +133,32 @@ test('last pending driver PW load can grow without binding a completed plan sibl
   }
   expect(planLoadChange([done,last],driver,add,false).ok).toBe(false);
 });
+
+test('identical unstarted driver PW plan supports + and - and remains editable after removal',()=>{
+  const a={...first,source:'driver',driverPlanSlot:1};
+  const b={...a,id:'second',driverPlanSlot:2};
+  const change={...addition,count:1,expectedPendingIds:[a.id,b.id]};
+  const remove:LoadChange={...change,action:'remove'};
+  const result=planLoadChange([a,b],driver,change,true);
+  expect(result).toMatchObject({ok:true,bindIds:[a.id,b.id]});
+  if(!result.ok) throw Error(result.reason);
+  expect(result.children).toHaveLength(1);
+  expect(planLoadChange([a,b],driver,remove,true)).toMatchObject({ok:true,removeId:b.id});
+  const bound={...a,dispatchLoadGroupId:result.groupId};
+  const boundB={...b,dispatchLoadGroupId:result.groupId};
+  expect(planLoadChange([a,b,last],driver,{...change,expectedPendingIds:[a.id,b.id,last.id]},true).ok).toBe(false);
+  const removed={...b,status:'cancelled',loadChangeOperationId:'minus',cancelReason:'Removed unstarted load'};
+  for(const history of [removed,{...removed,dispatchLoadGroupId:result.groupId},{...boundB,status:'completed',invoiceDocId:'closed'}]){
+    expect(planLoadChange([bound,history],driver,{...change,expectedPendingIds:[a.id]},true).ok).toBe(true);
+  }
+  expect(planLoadChange([bound,boundB],driver,remove,true)).toMatchObject({ok:true,removeId:b.id});
+  expect(planLoadChange([a,b],driver,{...change,expectedPendingIds:[a.id]},true).ok).toBe(false);
+  expect(planLoadChange([a,b],driver,add,false).ok).toBe(false);
+  for(const patch of [{source:'staff'},{builderOwnership:{kind:'staff',actorId:'staff'}},{status:'accepted'},
+    {status:'cancelled'},{status:'paused'},{ticketNumber:'used'},{invoiceDocId:'open'},{startedAt:1},
+    {priority:'urgent'},{route:'other'},{disposal:'another'},{splitGroupId:'leg'},{dispatchLoadGroupId:'another'}]){
+    for(const request of [change,remove]){
+      expect(planLoadChange([a,{...b,...patch}],driver,request,true).ok).toBe(false);
+    }
+  }
+});

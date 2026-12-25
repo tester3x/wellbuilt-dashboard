@@ -82,18 +82,36 @@ export function planLoadChange(rows:LoadRow[], actor:LoadChangeActor, change:Loa
   const production = anchor.jobType === 'pw' && anchor.jobTypeId === 'pw';
   const assignedProduction = production && (anchor.builderOwnership as {kind?:unknown}|undefined)?.kind === 'staff';
   if (!scopedPending && !owner(anchor,actor) && !assignedProduction) return {ok:false,reason:'dispatch_authority_required'};
-  // The driver listener omits completed tickets. A finished sibling from
-  // the same repeated PW pickup is history, never a member to bind or edit.
-  const completedRepeat = (row:LoadRow, other:LoadRow) =>
-    scopedPending && owner(row,actor) && owner(other,actor) &&
-    row.source === 'driver' && other.source === 'driver' &&
-    other.status === 'completed' && other.loadCount === 1 && !complex(other) &&
-    !other.dispatchLoadGroupId && independentLoadKey(other) === independentLoadKey(row);
+  // A shared plan can join the existing hybrid transaction only when its
+  // pending repeats are inside the exact stack the driver saw. Historical
+  // siblings never become new binding or removal targets.
+  const expected = new Set(change.expectedPendingIds);
+  const matchingPendingSet = scopedPending && production && rows.filter(r=>expected.has(r.id)).every(r=>
+    owner(r,actor) && r.source==='driver' && r.priority===anchor.priority && r.route===anchor.route &&
+    isUntouchedLoad(r) && independentLoadKey(r)===independentLoadKey(anchor));
+  const compatibleSibling = (row:LoadRow, other:LoadRow) => {
+    if (!scopedPending || !owner(row,actor) || !owner(other,actor) ||
+        row.source !== 'driver' || other.source !== 'driver' ||
+        other.loadCount !== 1 || complex(other) ||
+        independentLoadKey(other) !== independentLoadKey(row)) return false;
+    if (other.status === 'completed') {
+      return !other.dispatchLoadGroupId || other.dispatchLoadGroupId === row.dispatchLoadGroupId;
+    }
+    // A minus operation may leave an unbound cancelled sibling or a
+    // previously bound tombstone. Never treat a different cancellation as ours.
+    const removed = (r:LoadRow) => r.status === 'cancelled' && !!r.loadChangeOperationId &&
+      r.cancelReason === 'Removed unstarted load' && isUntouchedLoad({...r,status:'pending'});
+    if (removed(other)) return !other.dispatchLoadGroupId || other.dispatchLoadGroupId === row.dispatchLoadGroupId;
+    return matchingPendingSet && (removed(row) || row.status === 'completed' || (isUntouchedLoad(row) && expected.has(row.id))) &&
+      row.dispatchLoadGroupId === other.dispatchLoadGroupId &&
+      isUntouchedLoad(other) && expected.has(other.id) &&
+      row.priority === other.priority && row.route === other.route;
+  };
   const canUsePlan = (row:LoadRow) => !row.driverPlanId || (production && id(row.driverPlanId) &&
     (scopedPending || ((row.builderOwnership as {kind?:unknown;actorId?:unknown}|undefined)?.kind === 'driver' &&
     (row.builderOwnership as {actorId?:unknown}).actorId === row.driverId)) &&
     !rows.some(other => other.id !== row.id && other.companyId === row.companyId &&
-      other.driverId === row.driverId && other.driverPlanId === row.driverPlanId && !completedRepeat(row,other)));
+      other.driverId === row.driverId && other.driverPlanId === row.driverPlanId && !compatibleSibling(row,other)));
   if (!live.has(String(anchor.status)) || complex(anchor) || !canUsePlan(anchor) || anchor.loadCount!==1 ||
       (anchor.dispatchLoadGroupId!==undefined && !id(anchor.dispatchLoadGroupId))) {
     return {ok:false,reason:'load_family_needs_review'};
