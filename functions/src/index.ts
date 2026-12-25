@@ -3827,6 +3827,7 @@ export { staffWritePrimaryRouteAssignment, staffGetPrimaryRouteAssignments } fro
 
 export { createEmployeeInvitation, getEmployeeInvitation, requestEmployeeJoin, getEmployeeJoinStatus, listEmployeeJoinRequests, resolveEmployeeJoin } from "./security/employeeOnboarding";
 
+export { staffSetEtcEndMode } from './security/staffSetEtcEndMode';
 export {jsaGetShiftPreview} from './jsaReceipt/jsaShiftPreviewCallable';
 export { driverArrivalLocations, reviewArrivalLocations } from './security/arrivalLocations';
 export { staffDisposalLocator } from './security/staffDisposalLocator';
