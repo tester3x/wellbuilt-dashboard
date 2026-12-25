@@ -56,6 +56,9 @@ export default function PhotoReviewPage() {
   const [driverMap, setDriverMap] = useState<Map<string, string>>(new Map());
 
   // Results & query state (initial load fetches zero photos)
+  const [filtersOpen,setFiltersOpen] = useState(false);
+  const [applied,setApplied] = useState<string[]>([]);
+  const layout = useRef<HTMLDivElement>(null);
   const [mode,setMode] = useState<Mode>('Needs Review');
   const [category,setCategory] = useState<Category>('All results');
   const [driverKey,setDriverKey] = useState<string|null>(null);
@@ -128,6 +131,38 @@ export default function PhotoReviewPage() {
   const missing = scoped.filter(p=>p.readFailed).length;
   const withoutId = scoped.filter(p=>!p.driverId).length;
 
+  // The global header wraps with role, window width and browser zoom.
+  useEffect(()=>{
+    const header=document.querySelector('.dashboard-global-header');
+    const root=layout.current;
+    if(!header || !root)return;
+    const align=()=>{
+      const top=header.getBoundingClientRect().bottom+12;
+      root.style.setProperty('--review-top',top+'px');
+      root.style.setProperty('--filters-height',Math.max(260,window.innerHeight-Math.max(top,root.getBoundingClientRect().top)-12)+'px');
+    };
+    const resize=new ResizeObserver(align);
+    align();
+    resize.observe(header);
+    if(root.previousElementSibling)resize.observe(root.previousElementSibling);
+    window.addEventListener('resize',align);
+    window.addEventListener('scroll',align,{passive:true});
+    return ()=>{
+      resize.disconnect();
+      window.removeEventListener('resize',align);
+      window.removeEventListener('scroll',align);
+    };
+  },[effectiveCompanyId,canView,authLoading]);
+
+  const quickDates=(days:number)=>{
+    const today=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',month:'2-digit',day:'2-digit',year:'numeric'}).format(new Date());
+    const from=new Date(toIsoDate(today)+'T12:00:00Z');
+    from.setUTCDate(from.getUTCDate()+1-days);
+    setFilters(prev=>({...prev,dateFrom:toMdyDate(from.toISOString().slice(0,10)),dateTo:today}));
+    setDateError(null);
+    setSearchNotice(null);
+  };
+
   // Load canonical driver roster scoped to effectiveCompanyId
   useEffect(() => {
     if (!user || !effectiveCompanyId) {
@@ -153,6 +188,8 @@ export default function PhotoReviewPage() {
   // When company context changes, reset results and state — DO NOT auto-fetch
   const handleCompanyChange = (newCid: string | null) => {
     ++request.current;
+    setApplied([]);
+    setFiltersOpen(false);
     setMode('Needs Review');
     setDriverKey(null);
     setCategory('All results');
@@ -194,6 +231,7 @@ export default function PhotoReviewPage() {
       // Validate date entry using America/Chicago boundaries
       const dateValidation = validateDateRange(filters.dateFrom, filters.dateTo);
       if (!dateValidation.valid) {
+        setFiltersOpen(true);
         setDateError(dateValidation.error || 'Invalid date range.');
         return;
       }
@@ -249,6 +287,16 @@ export default function PhotoReviewPage() {
           });
         }
 
+        setApplied(queryType==='search' ? [
+          filters.dateFrom && 'From '+filters.dateFrom, filters.dateTo && 'Through '+filters.dateTo,
+          filters.driver.trim(),filters.ticketOrJob.trim() && 'Ticket '+filters.ticketOrJob.trim(),
+          filters.pickup.trim() && 'Pickup · '+filters.pickup.trim(),filters.dropoff.trim() && 'Drop-off · '+filters.dropoff.trim(),
+          filters.photoType==='dropoff'?'Drop-off':filters.photoType==='pickup'?'Pickup':'',status==='all'?'':status
+        ].filter(Boolean) : []);
+        setFiltersOpen(false);
+        if (filtersOpen && window.matchMedia('(max-width: 767px)').matches) {
+          requestAnimationFrame(()=>layout.current?.scrollIntoView({block:'start'}));
+        }
         setItems(fetched);
         // The callable limits invoices before extracting and filtering photos.
         // Even an empty photo page may have older matching invoices.
@@ -267,7 +315,7 @@ export default function PhotoReviewPage() {
         }
       }
     },
-    [user, canView, effectiveCompanyId, filters, driverMap],
+    [user, canView, effectiveCompanyId, filters, driverMap, filtersOpen],
   );
 
   // Search button click handler
@@ -277,6 +325,7 @@ export default function PhotoReviewPage() {
       return;
     }
     if (!hasFilterCriteria()) {
+      setFiltersOpen(true);
       setSearchNotice(
         'Please enter at least one filter criterion to search, or click "All Photos" to view recent records.',
       );
@@ -289,6 +338,8 @@ export default function PhotoReviewPage() {
     void executeQuery('search', PAGE_SIZE);
   };
 
+  const optionStyle=(active:boolean)=>'flex items-center gap-1.5 rounded-md px-1.5 py-2 text-[13px] capitalize cursor-pointer accent-sky-400 hover:bg-gray-700 '+
+    (active?'bg-sky-950 text-sky-200':'text-gray-200');
   const modeStyle = (view:Mode) => 'px-4 py-2 rounded-lg text-sm font-semibold border disabled:opacity-50 ' +
     (view===mode?'border-sky-400 bg-sky-950 text-sky-200':'border-gray-600 hover:bg-gray-700 text-gray-200');
   const chooseMode = (next: Mode) => {
@@ -316,6 +367,8 @@ export default function PhotoReviewPage() {
   // Clear button click handler
   const handleClear = () => {
     ++request.current;
+    setApplied([]);
+    setFiltersOpen(false);
     setMode('Needs Review');
     setDriverKey(null);
     setCategory('All results');
@@ -456,13 +509,13 @@ export default function PhotoReviewPage() {
     <div className="min-h-screen bg-gray-900 text-white flex flex-col">
       <AppHeader />
 
-      <main className="max-w-7xl mx-auto w-full px-4 sm:px-6 py-6 flex-1 flex flex-col gap-6">
+      <main className="max-w-[1680px] mx-auto w-full px-3 sm:px-6 py-4 flex-1 flex flex-col gap-4">
         {/* Page Header Toolbar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-800 pb-5">
           <div>
             <h1 className="text-2xl font-bold text-white tracking-tight">Photo Review</h1>
             <p className="text-sm text-gray-400 mt-1">
-              Review, approve, or reject field inspection photos submitted on completed invoices.
+              Review field photos and track driver overrides.
             </p>
           </div>
 
@@ -470,7 +523,7 @@ export default function PhotoReviewPage() {
             {/* Authenticated Platform Admin Company Picker (Explicit Selection Required) */}
             {/* Natural Keyboard Tab Order step 1: Company selector */}
             {!user?.companyId && (
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 max-w-full items-center gap-2">
                 <label
                   htmlFor="company-context-selector"
                   className="text-sm font-medium text-gray-300 whitespace-nowrap"
@@ -481,7 +534,7 @@ export default function PhotoReviewPage() {
                   id="company-context-selector"
                   value={selectedCompanyId || ''}
                   onChange={(e) => handleCompanyChange(e.target.value || null)}
-                  className="px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shrink-0 min-w-[14rem]"
+                  className="px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 min-w-0 max-w-full"
                 >
                   <option value="">Select a company to review photos...</option>
                   {companies.map((c) => (
@@ -515,16 +568,32 @@ export default function PhotoReviewPage() {
           </div>
         )}
 
-        {/* Governed Filter Card - only rendered when company context is active */}
-        {/* Natural DOM Order: Start Date → End Date → Driver → Ticket/Invoice → Pickup → Drop-off → Photo Type → Review Status → Search → All Photos → Clear */}
+        <div ref={layout} className="grid scroll-mt-[var(--review-top)] min-w-0 items-start gap-4 md:grid-cols-[19.5rem_minmax(0,1fr)]">
         {effectiveCompanyId && (
-          <div className="bg-gray-800 border border-gray-700 rounded-xl p-4 shadow-sm">
-            <div className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">
-              Filter Records
+          <aside aria-label="Photo filters" className="min-w-0 rounded-xl border border-gray-700 bg-gray-800 md:sticky md:top-[var(--review-top)] md:flex md:max-h-[var(--filters-height)] md:flex-col">
+            <div className="flex items-center justify-between px-4 py-3">
+              <h2 className="flex items-center gap-2 text-sm font-semibold">
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="text-sky-300">
+                  <path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11"/>
+                  <circle cx="10" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>
+                </svg>
+                Filters
+              </h2>
+              <button type="button" aria-expanded={filtersOpen} aria-controls="photo-criteria"
+                className="rounded-lg bg-gray-700 px-3 py-1.5 text-sm font-medium md:hidden"
+                onClick={()=>setFiltersOpen(v=>!v)}>{filtersOpen?'Hide filters':'Show filters'}</button>
             </div>
-
-            {/* Filter Inputs Grid in strict natural Tab order */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+            <div id="photo-criteria" className={(filtersOpen?'flex':'hidden')+' min-h-0 flex-col md:flex'}>
+            <div className="min-h-0 divide-y divide-gray-700 border-t border-gray-700 px-4 md:overflow-y-auto [scrollbar-width:thin] [scrollbar-color:#64748b_transparent]">
+              <section className="py-3">
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Date range · Central</h3>
+                <div className="mb-3 grid grid-cols-3 gap-1">
+                  {[1,7,30].map(days=><button key={days} type="button" onClick={()=>quickDates(days)}
+                    className="rounded-md bg-sky-950 py-2 text-xs font-medium text-sky-200 hover:bg-sky-900 focus-visible:ring-2">
+                    {days===1?'Today':'Last '+days+' days'}
+                  </button>)}
+                </div>
+                <div className="grid grid-cols-2 gap-2 [&_input]:min-w-0">
               {/* 1. Start Date (Typed MM/DD/YYYY or calendar picker) */}
               <div>
                 <label htmlFor="filter-date-from" className="block text-xs font-medium text-gray-300 mb-1">
@@ -543,7 +612,7 @@ export default function PhotoReviewPage() {
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') handleSearch();
                     }}
-                    className={`w-full bg-gray-900 text-white text-sm rounded-lg pl-3 pr-9 py-2 border ${
+                    className={`w-full bg-gray-900 text-white text-[13px] rounded-lg pl-1.5 pr-7 py-2 border ${
                       dateError && dateError.includes('Start Date')
                         ? 'border-red-500 focus:border-red-500 focus:ring-1 focus:ring-red-500'
                         : 'border-gray-700 focus:border-blue-500 focus:ring-1 focus:ring-blue-500'
@@ -560,10 +629,10 @@ export default function PhotoReviewPage() {
                         setDateError(null);
                       }
                     }}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 opacity-0 cursor-pointer pointer-events-auto"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 opacity-0 cursor-pointer pointer-events-auto"
                     title="Select start date"
                   />
-                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
+                  <div className="absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path
                         strokeLinecap="round"
@@ -594,7 +663,7 @@ export default function PhotoReviewPage() {
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') handleSearch();
                     }}
-                    className={`w-full bg-gray-900 text-white text-sm rounded-lg pl-3 pr-9 py-2 border ${
+                    className={`w-full bg-gray-900 text-white text-[13px] rounded-lg pl-1.5 pr-7 py-2 border ${
                       dateError && dateError.includes('End Date')
                         ? 'border-red-500 focus:border-red-500 focus:ring-1 focus:ring-red-500'
                         : 'border-gray-700 focus:border-blue-500 focus:ring-1 focus:ring-blue-500'
@@ -611,10 +680,10 @@ export default function PhotoReviewPage() {
                         setDateError(null);
                       }
                     }}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 opacity-0 cursor-pointer pointer-events-auto"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 opacity-0 cursor-pointer pointer-events-auto"
                     title="Select end date"
                   />
-                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
+                  <div className="absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path
                         strokeLinecap="round"
@@ -627,6 +696,10 @@ export default function PhotoReviewPage() {
                 </div>
               </div>
 
+                </div>
+              </section>
+              <section className="space-y-2 py-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-400">Driver &amp; job</h3>
               {/* 3. Driver Name (Canonical legalName search) */}
               <div>
                 <label htmlFor="filter-driver" className="block text-xs font-medium text-gray-300 mb-1">
@@ -663,6 +736,9 @@ export default function PhotoReviewPage() {
                 />
               </div>
 
+              </section>
+              <section className="space-y-2 py-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-400">Route</h3>
               {/* 5. Pickup Location */}
               <div>
                 <label htmlFor="filter-pickup" className="block text-xs font-medium text-gray-300 mb-1">
@@ -699,59 +775,52 @@ export default function PhotoReviewPage() {
                 />
               </div>
 
-              {/* 7. Photo Type */}
-              <div>
-                <label htmlFor="filter-photo-type" className="block text-xs font-medium text-gray-300 mb-1">
-                  Photo Type
-                </label>
-                <select
-                  id="filter-photo-type"
-                  value={filters.photoType}
-                  onChange={(e) => setFilters({ ...filters, photoType: e.target.value })}
-                  className="w-full bg-gray-900 text-white text-sm rounded-lg px-3 py-2 border border-gray-700 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                >
-                  <option value="">All photo types</option>
-                  <option value="pickup">Pickup</option>
-                  <option value="dropoff">Drop-off</option>
-                </select>
-              </div>
-
-              {/* 8. Review Status */}
-              <div>
-                <label htmlFor="filter-status" className="block text-xs font-medium text-gray-300 mb-1">
-                  Review Status
-                </label>
-                <select
-                  id="filter-status"
-                  value={filters.reviewStatus}
-                  onChange={(e) => setFilters({ ...filters, reviewStatus: e.target.value as StatusFilter })}
-                  className="w-full bg-gray-900 text-white text-sm rounded-lg px-3 py-2 border border-gray-700 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                >
-                  <option value="all">All statuses</option>
-                  <option value="unreviewed">Unreviewed</option>
-                  <option value="approved">Approved</option>
-                  <option value="rejected">Rejected</option>
-                  <option value="addressed">Addressed</option>
-                </select>
-              </div>
+              </section>
+              <section className="space-y-4 py-3">
+                <fieldset>
+                  <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Photo type</legend>
+                  <div className="flex flex-wrap gap-2 text-sm">
+                    <label htmlFor="filter-photo-type" className={optionStyle(!filters.photoType)}>
+                      <input type="radio" id="filter-photo-type" name="photoType" value="" checked={!filters.photoType}
+                        onChange={()=>setFilters({...filters,photoType:''})}/> All
+                    </label>
+                    {['pickup','dropoff'].map(value=><label key={value} className={optionStyle(filters.photoType===value)}>
+                      <input type="radio" name="photoType" value={value} checked={filters.photoType===value}
+                        onChange={()=>setFilters({...filters,photoType:value})}/> {value==='pickup'?'Pickup':'Drop-off'}
+                    </label>)}
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Review status</legend>
+                  <div className="grid grid-cols-2 gap-1 text-sm">
+                    <label htmlFor="filter-status" className={optionStyle(filters.reviewStatus==='all')}>
+                      <input type="radio" id="filter-status" name="reviewStatus" value="all" checked={filters.reviewStatus==='all'}
+                        onChange={()=>setFilters({...filters,reviewStatus:'all'})}/> All
+                    </label>
+                    {(['unreviewed','approved','rejected','addressed'] as const).map(value=><label key={value} className={optionStyle(filters.reviewStatus===value)}>
+                      <input type="radio" name="reviewStatus" value={value} checked={filters.reviewStatus===value}
+                        onChange={()=>setFilters({...filters,reviewStatus:value})}/> {value}
+                    </label>)}
+                  </div>
+                </fieldset>
+              </section>
             </div>
-
+            <div className="shrink-0 border-t border-gray-700 px-4 py-3">
             {/* Inline Date Validation Error or Notices */}
             {(dateError || searchNotice) && (
-              <div className="mt-3 text-xs font-medium text-amber-400 flex items-center gap-1.5">
+              <div role="status" className="mb-2 text-xs font-medium text-amber-400 flex items-center gap-1.5">
                 <span>⚠️</span>
                 <span>{dateError || searchNotice}</span>
               </div>
             )}
 
-            {/* Action Buttons in natural DOM tab order: Search → All Photos → Clear */}
-            <div className="flex flex-wrap items-center justify-end gap-2 mt-4 pt-3 border-t border-gray-700/60">
+
               <button
                 type="button"
                 id="action-search"
                 onClick={handleSearch}
                 disabled={loadState === 'loading'}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 flex items-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full justify-center px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 flex items-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 {loadState === 'loading' && lastQueryType === 'search' ? (
                   <span className="animate-spin">↻</span>
@@ -759,6 +828,13 @@ export default function PhotoReviewPage() {
                 Search
               </button>
 
+            </div>
+            </div>
+          </aside>
+        )}
+        <div className="min-w-0 space-y-4">
+          {effectiveCompanyId && (
+            <div className="flex flex-wrap items-center gap-2">
               <button type="button" className={modeStyle('Needs Review')} disabled={loadState==='loading'}
                 aria-pressed={mode==='Needs Review'} onClick={()=>chooseMode('Needs Review')}>Needs Review</button>
               <button type="button" id="action-all-photos" className={modeStyle('All Photos')} disabled={loadState==='loading'}
@@ -772,11 +848,13 @@ export default function PhotoReviewPage() {
                 onClick={handleClear}
                 className="px-3 py-2 text-xs text-gray-400 hover:text-gray-200 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 rounded"
               >
-                Clear
+                Clear filters
               </button>
             </div>
-          </div>
-        )}
+          )}
+          {!!applied.length && effectiveCompanyId && <div aria-label="Applied filters" className="flex flex-wrap gap-2">
+            {applied.map((v,i)=><span className="max-w-full break-words rounded-md border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-200" key={i}>{v}</span>)}
+          </div>}
 
         {/* Friendly Error Banner */}
         {error && (
@@ -819,7 +897,7 @@ export default function PhotoReviewPage() {
 
         {/* Loading Skeleton State */}
         {loadState === 'loading' && effectiveCompanyId && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,235px),1fr))] gap-4">
             {Array.from({ length: 10 }).map((_, i) => (
               <div
                 key={i}
@@ -904,7 +982,7 @@ export default function PhotoReviewPage() {
         {/* Ready Photo Grid */}
         {loadState==='ready' && visible.length > 0 && mode!=='Driver Statistics' && effectiveCompanyId && (
           <div className="space-y-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,235px),1fr))] gap-4">
               {visible.map((item) => {
                 const itemKey = `${item.invoiceId}_${item.photoId}`;
                 const isItemBusy = !!cardBusy[itemKey];
@@ -1057,6 +1135,8 @@ export default function PhotoReviewPage() {
                 </button>
               </div>
         )}
+        </div>
+        </div>
       </main>
 
       {/* Photo Inspector Modal (Opens full-resolution view on thumbnail click) */}
