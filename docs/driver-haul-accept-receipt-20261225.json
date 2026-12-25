@@ -1,0 +1,18 @@
+{
+  "sourceCommit": "b1b62aec2255e64f88389fcee631af33edf830cd",
+  "branch": "codex/dispatch-disposal-lookup-20261218",
+  "resource": "functions:dashboard:acceptDriverDispatch",
+  "project": "wellbuilt-sync",
+  "region": "us-central1",
+  "revision": "acceptdriverdispatch-00015-joy",
+  "state": "ACTIVE",
+  "updateTime": "2026-12-25T13:06:11.901292159Z",
+  "generation": "1798203921028485",
+  "plannerSha256": "10dd2dce975066c8160483f06bf82d0fba4e5486680ca83d15a6d76677e92d0c",
+  "joinSha256": "7022c75fe6f4a27d8baf68074c6b0cc08afdb7a9ae25bf221067f5e6b4d7b651",
+  "loadsSha256": "0ace1342bb940047c5c4a60aa62188cda6728423c6fa7244b77db66c267c293f",
+  "entrySha256": "37cb0188fd25512e825ce3f9ef4d7bd799137cb1e5e4c8f303bc3db40357b56d",
+  "verified": "2026-12-25T13:06:47.217Z",
+  "scope": "Verified linked multi-haul acceptance only. No manual data writes.",
+  "checks": "Functions build, 66 tests, read-only conflict replay, deployed source archive byte match."
+}
