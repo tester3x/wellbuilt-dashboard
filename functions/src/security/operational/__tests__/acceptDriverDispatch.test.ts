@@ -95,6 +95,38 @@ function boundJob(rev: { packageId: string; revision: number; contentHash: strin
 }
 
 describe('F1 acceptDriverDispatch provenance', () => {
+  it('starts a parked review and its linked dispatch together, with an idempotent replay', async () => {
+    const store = new MemoryStore();
+    const rev = await publishRevision(store);
+    const caller = { driverId: DRIVER, companyId: COMPANY };
+    const pausedAt = '2026-12-01T10:00:00.000Z';
+    const startedAt = '2026-12-01T10:01:00.000Z';
+    let invoice = { ...caller, dispatchId: 'd1', wellName: 'Test pickup', status: 'open',
+      driverState: 'paused', timeline: [{ type: 'pause', timestamp: pausedAt }] };
+    let dispatch = boundJob(rev, { invoiceDocId: 'invoice-a', loadCount: 1, loadsCompleted: 0 });
+    const writes: string[] = [];
+    const accept = (pause = pausedAt) => runAcceptDriverDispatch({
+      dispatchId: 'd1', caller, targetStatus: 'in_progress', invoiceDocId: 'invoice-a',
+      parkedReviewStart: { pausedAt: pause, startedAt },
+      getDispatch: async () => dispatch, getInvoice: async () => invoice,
+      getRevision: async id => ({ exists: store.revisions.has(id), data: store.revisions.get(id) }),
+      applyInvoiceStart: (id, patch) => { writes.push(id); invoice = { ...invoice, ...patch }; },
+      applyUpdate: (id, patch) => { writes.push(id); dispatch = { ...dispatch, ...patch }; },
+    });
+    await expect(accept('2026-12-01T09:59:00.000Z')).resolves.toMatchObject({ ok: false });
+    expect(writes).toEqual([]);
+    await expect(accept()).resolves.toMatchObject({ ok: true, status: 'in_progress' });
+    expect(writes).toEqual(['invoice-a', 'd1']);
+    expect(invoice).toMatchObject({ driverState: 'en_route', invoiceStartedAt: startedAt, previewNotStarted: false,
+      timeline: [{ type: 'depart', timestamp: startedAt }] });
+    expect(dispatch).toMatchObject({ status: 'in_progress', driverStage: 'en_route_pickup', loadsCompleted: 1 });
+    await expect(accept()).resolves.toMatchObject({ ok: true, result: 'already_accepted' });
+    expect(writes).toEqual(['invoice-a', 'd1']);
+    invoice = { ...invoice, driverState: 'paused', timeline: [{ type: 'pause', timestamp: '2026-12-01T10:05:00.000Z' }] };
+    await expect(accept()).resolves.toMatchObject({ ok: false });
+    expect(writes).toEqual(['invoice-a', 'd1']);
+  });
+
   it('serializes removal with accept: no new load, only same paused invoice resumes', async () => {
     const store = new MemoryStore();
     const rev = await publishRevision(store);
@@ -232,6 +264,26 @@ describe('F1 acceptDriverDispatch provenance', () => {
     if (r.ok) return;
     expect(r.reason).toBe('revision_not_found');
     expect(updates).toEqual([]);
+  });
+
+  it('resumes a released pre-pickup dispatch without consuming a second load', async () => {
+    const store = new MemoryStore();
+    const rev = await publishRevision(store);
+    const existing = { ...boundJob(rev), status: 'in_progress', loadsCompleted: 1,
+      driverStage: 'paused', prePickupHardPause: true, stageUpdatedAt: 500 };
+    const updates: Record<string, unknown>[] = [];
+    const result = await runAcceptDriverDispatch({
+      dispatchId: 'd1',
+      caller: { driverId: DRIVER, companyId: COMPANY },
+      targetStatus: 'in_progress',
+      getDispatch: async () => existing,
+      getRevision: async id => ({ exists: store.revisions.has(id), data: store.revisions.get(id) }),
+      applyUpdate: (_id, patch) => { updates.push(patch); },
+    });
+    expect(result).toMatchObject({ ok: true, result: 'already_accepted' });
+    expect(updates).toEqual([{
+      prePickupHardPause: false, driverStage: 'en_route_pickup', stageUpdatedAt: expect.any(Number),
+    }]);
   });
 
   it('partial binding rejects', async () => {

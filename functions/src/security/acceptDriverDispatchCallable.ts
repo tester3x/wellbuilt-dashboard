@@ -6,6 +6,7 @@ import { ACCEPT_REQUEST_KEYS, runAcceptDriverDispatch } from './operational/acce
 import { DISPATCH_BINDING_KEYS } from './operational/dispatchPacketPin';
 import { REVISION_COLLECTION } from './operational/jobPacketRevisionStore';
 import { stageManagedAcceptanceProof } from './operational/managedAcceptanceProof';
+import { verifiedHaulExclusions } from './operational/multiHaulJoin';
 import { groupedLoadStartConflict } from './operational/individualDispatchLoads';
 
 function throwFail(decided: { ok: false; reason: string; field?: string }): never {
@@ -36,16 +37,34 @@ export const acceptDriverDispatch = httpsV2.onCall(
         invoiceDocId: raw.invoiceDocId,
         invoiceNumber: raw.invoiceNumber,
         targetStatus: raw.targetStatus,
-        getDispatch: async (id) => {
-          const snap = await tx.get(fs.collection('dispatches').doc(id));
-          const row = snap.data();
-          if (row && row.driverId === driver.driverId && row.companyId === driver.companyId) {
-            const jobs = await tx.get(fs.collection('dispatches').where('driverId', '==', driver.driverId));
-            const conflict = groupedLoadStartConflict(jobs.docs.map(doc=>({...doc.data(), id: doc.id})),
-              {companyId: driver.companyId as string, driverId: driver.driverId}, {...row,id});
-            if (conflict) throw new httpsV2.HttpsError('failed-precondition', 'finish_current_load_before_starting_another');
+        parkedReviewStart: raw.parkedReviewStart,
+        getDispatch: async id => (await tx.get(fs.collection('dispatches').doc(id))).data() ?? null,
+        verifyStart: async verified => {
+          const scope = {companyId: driver.companyId as string, driverId: driver.driverId};
+          const jobs = (await tx.get(fs.collection('dispatches').where('driverId','==',driver.driverId)))
+            .docs.map(doc => ({...doc.data(), id:doc.id}));
+          const target = {...verified.dispatch,id:verified.dispatchId};
+          let exclusions: string[] = [];
+          if (raw.haulGroupId !== undefined || raw.recoverHaul !== undefined) {
+            const groupId = raw.haulGroupId;
+            const invoiceId = verified.invoiceDocId;
+            if (typeof groupId !== 'string' || !/^[A-Za-z0-9_-]{1,120}$/.test(groupId) ||
+                !invoiceId || !/^[A-Za-z0-9_-]{1,128}$/.test(invoiceId) || raw.targetStatus !== 'in_progress' ||
+                raw.parkedReviewStart || (raw.recoverHaul !== undefined && raw.recoverHaul !== true)) {
+              throw new httpsV2.HttpsError('invalid-argument','invalid_haul_group');
+            }
+            const anchorInvoice = (await tx.get(fs.collection('invoices').doc(groupId))).data() ?? null;
+            const anchor = jobs.find(job => job.id === anchorInvoice?.dispatchId);
+            const anchorBirth = anchor ? (await tx.get(fs.collection('driver_dispatch_births').doc(anchor.id))).data() : null;
+            const invoice = (await tx.get(fs.collection('invoices').doc(invoiceId))).data() ?? null;
+            exclusions = verifiedHaulExclusions({...verified,groupId,invoiceId,invoice,record:verified.dispatch,
+              caller:scope,anchorInvoice,anchorDispatch:anchor ?? null,anchorBirth:anchorBirth ?? null,
+              recovery:raw.recoverHaul === true,jobs});
+            if (!exclusions.length) throw new httpsV2.HttpsError('failed-precondition','haul_anchor_unconfirmed');
           }
-          return snap.exists ? (snap.data() as Record<string, unknown>) : null;
+          if (groupedLoadStartConflict(jobs.filter(job=>!exclusions.includes(job.id)),scope,target)) {
+            throw new httpsV2.HttpsError('failed-precondition','finish_current_load_before_starting_another');
+          }
         },
         getInvoice: async (id) => {
           const snap = await tx.get(fs.collection('invoices').doc(id));
@@ -65,8 +84,12 @@ export const acceptDriverDispatch = httpsV2.onCall(
           deviceId: raw.deviceId, dispatch: verified.dispatch, invoice: null,
           company: verified.company, jobTypeId: verified.jobTypeId, result: verified.result,
         }),
+        applyInvoiceStart: (id, patch) => tx.update(fs.collection('invoices').doc(id), {
+          ...patch, updatedAt: FieldValue.serverTimestamp(),
+        }),
         applyUpdate: (id, patch) => {
           const mapped: Record<string, unknown> = { ...patch };
+          if (raw.haulGroupId) mapped.haulGroupId = raw.haulGroupId;
           if (mapped.acceptedAt === true) mapped.acceptedAt = FieldValue.serverTimestamp();
           if (mapped.startedAt === true) mapped.startedAt = FieldValue.serverTimestamp();
           for (const key of DISPATCH_BINDING_KEYS) {
@@ -85,6 +108,7 @@ export const acceptDriverDispatch = httpsV2.onCall(
         result: decided.result,
         status: decided.status,
         dispatchId: decided.dispatchId,
+        ...(decided.parkedReviewStartedAt ? { parkedReviewStartedAt: decided.parkedReviewStartedAt } : {}),
       };
     });
     return { ok: true as const, ...outcome };

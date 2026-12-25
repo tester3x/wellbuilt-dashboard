@@ -190,3 +190,22 @@ export function evaluateDriverDispatchBirth(input: {
     }),
   };
 }
+
+/** An ordinary self-start is distinct from a drawer plan or multi-stop job. */
+export function isIndependentImmediateDriverDispatch(fields: Record<string, unknown>): boolean {
+  return fields.source === 'driver' && !fields.projectId && !fields.splitGroupId && !fields.haulGroupId
+    && fields.splitSequence === undefined && fields.splitTotal === undefined
+    && fields.driverPlanId === undefined && fields.driverPlanSlot === undefined && fields.driverPlanCount === undefined;
+}
+
+/** A verified drawer plan can wait independently, even while work is underway. */
+export function isIndependentDriverPlan(dispatchId: string, fields: Record<string, unknown>): boolean {
+  const { driverPlanId, driverPlanSlot, driverPlanCount } = fields;
+  return typeof driverPlanId === 'string' && /^[a-z0-9]{1,24}$/.test(driverPlanId)
+    && typeof driverPlanSlot === 'number' && Number.isInteger(driverPlanSlot)
+    && typeof driverPlanCount === 'number' && Number.isInteger(driverPlanCount)
+    && driverPlanSlot >= 1 && driverPlanSlot <= driverPlanCount && driverPlanCount <= 20
+    && dispatchId === `dplan_${driverPlanId}_${String(driverPlanSlot).padStart(2, '0')}`
+    && !fields.projectId && !fields.splitGroupId && !fields.haulGroupId
+    && fields.splitSequence === undefined && fields.splitTotal === undefined;
+}

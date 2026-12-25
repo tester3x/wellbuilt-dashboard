@@ -35,3 +35,35 @@ export function authorizeMultiHaulJoin(input: {
   if (same(anchor.wellName, record.wellName)) return fail('haul_pickup_not_distinct');
   return { ok: true, anchorDispatchId: anchorId };
 }
+
+/** Resolve only a verified group; other simultaneous work stays in the conflict check. */
+export function verifiedHaulExclusions(input: Parameters<typeof authorizeMultiHaulJoin>[0] & {
+  invoiceId: string; invoice: Row | null; recovery: boolean; jobs: (Row & {id:string})[];
+}): string[] {
+  const { record, caller, groupId, dispatchId, invoiceId, invoice } = input;
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(invoiceId) || invoiceId === groupId ||
+      record.companyId !== caller.companyId || record.driverId !== caller.driverId ||
+      (record.invoiceDocId && record.invoiceDocId !== invoiceId) ||
+      (record.haulGroupId && record.haulGroupId !== groupId) ||
+      record.splitGroupId || record.sourceInvoiceDocId || record.type === 'transfer' ||
+      record.lockedForTransfer || record.removalState || record.projectId ||
+      (input.recovery && !invoice)) return [];
+  if (invoice && (invoice.status !== 'open' || invoice.driverId !== caller.driverId ||
+      invoice.companyId !== caller.companyId || invoice.dispatchId !== dispatchId ||
+      invoice.haulGroupId !== groupId || invoice.previewNotStarted || invoice.closedAt ||
+      !same(invoice.wellName,record.wellName) ||
+      !same(invoice.hauledTo || invoice.disposal,record.hauledTo || record.disposal))) return [];
+  const join = authorizeMultiHaulJoin(input);
+  if (!join.ok) return [];
+  const ids = [join.anchorDispatchId];
+  for (const job of input.jobs) {
+    if (job.id === dispatchId || job.id === join.anchorDispatchId || job.haulGroupId !== groupId ||
+        job.companyId !== caller.companyId || job.driverId !== caller.driverId ||
+        !['accepted','in_progress','paused'].includes(text(job.status))) continue;
+    if (!same(job.hauledTo || job.disposal,record.hauledTo || record.disposal) ||
+        same(job.wellName,record.wellName) || job.jobTypeId !== input.jobTypeId ||
+        DISPATCH_BINDING_KEYS.some(key => job[key] !== input.binding[key])) return [];
+    ids.push(job.id);
+  }
+  return ids;
+}

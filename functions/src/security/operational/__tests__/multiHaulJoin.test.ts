@@ -45,3 +45,24 @@ test.each([
   const f = fixture(); change(f);
   expect(authorizeMultiHaulJoin(f).ok).toBe(false);
 });
+
+import {verifiedHaulExclusions} from '../multiHaulJoin';
+import {groupedLoadStartConflict} from '../individualDispatchLoads';
+
+test('queued pickup joins verified open haul before invoice publication or during exact open retry',()=>{
+  const f=fixture();
+  const record={...f.record,...f.caller,status:'pending',dispatchLoadGroupId:'repeats'};
+  const invoice={...record,dispatchId:f.dispatchId,status:'open'};
+  const anchor={...f.anchorDispatch,id:'anchor'};
+  const input={...f,record,invoice,invoiceId:'second-invoice',jobs:[anchor],recovery:true};
+  expect(verifiedHaulExclusions(input)).toEqual(['anchor']);
+  expect(verifiedHaulExclusions({...input,invoice:null,recovery:false})).toEqual(['anchor']);
+  expect(verifiedHaulExclusions({...input,invoice:null})).toEqual([]);
+  for(const patch of [{status:'closed'},{dispatchId:'wrong'},{companyId:'other'},{driverId:'other'},
+      {haulGroupId:'other'},{wellName:'stale'},{hauledTo:'other'},{previewNotStarted:true}]){
+    expect(verifiedHaulExclusions({...input,invoice:{...invoice,...patch}})).toEqual([]);
+  }
+  const jobs=[anchor,{...anchor,id:'another'}];
+  const excluded=verifiedHaulExclusions({...input,jobs});
+  expect(groupedLoadStartConflict(jobs.filter(j=>!excluded.includes(j.id)),f.caller,{...record,id:f.dispatchId})).toBe('another');
+});
