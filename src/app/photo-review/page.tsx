@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { AppHeader } from '@/components/AppHeader';
@@ -24,6 +24,9 @@ import {
   findMatchingCanonicalDriverIds,
 } from '@/lib/canonicalDriverRoster';
 
+import { categories, classify, matches, summarize, type Category } from '@/lib/photoReviewStats';
+
+type Mode = 'Needs Review' | 'All Photos' | 'Driver Statistics';
 type StatusFilter = 'all' | 'unreviewed' | 'approved' | 'rejected' | 'addressed';
 
 const PAGE_SIZE = 25;
@@ -53,6 +56,10 @@ export default function PhotoReviewPage() {
   const [driverMap, setDriverMap] = useState<Map<string, string>>(new Map());
 
   // Results & query state (initial load fetches zero photos)
+  const [mode,setMode] = useState<Mode>('Needs Review');
+  const [category,setCategory] = useState<Category>('All results');
+  const [driverKey,setDriverKey] = useState<string|null>(null);
+  const request = useRef(0);
   const [items, setItems] = useState<PhotoReviewListItem[]>([]);
   const [loadState, setLoadState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [error, setError] = useState('');
@@ -114,6 +121,13 @@ export default function PhotoReviewPage() {
 
   const effectiveCompanyId = user?.companyId || selectedCompanyId || null;
 
+  const scoped = items.filter(p=>p.companyId===effectiveCompanyId);
+  const visible = scoped.filter(p=>(driverKey===null || (p.driverId||'')===driverKey) &&
+    matches(p,category,mode==='Needs Review'));
+  const stats = summarize(scoped.filter(p=>p.driverId));
+  const missing = scoped.filter(p=>p.readFailed).length;
+  const withoutId = scoped.filter(p=>!p.driverId).length;
+
   // Load canonical driver roster scoped to effectiveCompanyId
   useEffect(() => {
     if (!user || !effectiveCompanyId) {
@@ -138,6 +152,15 @@ export default function PhotoReviewPage() {
 
   // When company context changes, reset results and state — DO NOT auto-fetch
   const handleCompanyChange = (newCid: string | null) => {
+    ++request.current;
+    setMode('Needs Review');
+    setDriverKey(null);
+    setCategory('All results');
+    setViewer(null);
+    setRejectTarget(null);
+    setAddressTarget(null);
+    setDriverMap(new Map());
+    setFilters(prev=>({...prev,driver:'',ticketOrJob:'',pickup:'',dropoff:''}));
     setSelectedCompanyId(newCid);
     setItems([]);
     setLoadState('idle');
@@ -165,7 +188,7 @@ export default function PhotoReviewPage() {
 
   // Server-filtered query executor with America/Chicago date boundaries
   const executeQuery = useCallback(
-    async (queryType: 'search' | 'all', limit: number) => {
+    async (queryType: 'search' | 'all', limit: number, status: StatusFilter = filters.reviewStatus) => {
       if (!user || !canView || !effectiveCompanyId) return;
 
       // Validate date entry using America/Chicago boundaries
@@ -176,6 +199,7 @@ export default function PhotoReviewPage() {
       }
       setDateError(null);
 
+      const seq=++request.current;
       setLoadState('loading');
       setError('');
       setSearchNotice(null);
@@ -205,14 +229,14 @@ export default function PhotoReviewPage() {
           if (filters.pickup.trim()) payload.pickup = filters.pickup.trim();
           if (filters.dropoff.trim()) payload.dropoff = filters.dropoff.trim();
           if (filters.photoType) payload.photoType = filters.photoType;
-          payload.reviewStatus = filters.reviewStatus;
+          payload.reviewStatus = status;
         } else {
           // 'all' photos explicit request
           payload.reviewStatus = filters.reviewStatus || 'all';
         }
 
         const data = await listDispatchPhotoReviews(payload);
-        const serverCount = (data.items || []).length;
+        if(seq!==request.current)return;
         let fetched = data.items || [];
 
         // When searching by driver name, filter client results strictly by canonical legal name
@@ -225,14 +249,14 @@ export default function PhotoReviewPage() {
         }
 
         setItems(fetched);
-        // hasMore must reflect what the SERVER returned, not the client-filtered
-        // count — otherwise an active driver filter that drops rows below `limit`
-        // hides "Load More" and silently truncates results.
-        setHasMore(serverCount >= limit);
+        // The callable limits invoices before extracting and filtering photos.
+        // Even an empty photo page may have older matching invoices.
+        setHasMore(limit < 400);
         setPageLimit(limit);
         setLastQueryType(queryType);
         setLoadState('ready');
       } catch (e: unknown) {
+        if(seq!==request.current)return;
         setLoadState('error');
         const rawMsg = e instanceof Error ? e.message : 'Failed to load photo reviews';
         if (rawMsg.includes('companyId_required')) {
@@ -258,23 +282,42 @@ export default function PhotoReviewPage() {
       return;
     }
     setPageLimit(PAGE_SIZE);
+    setDriverKey(null);
+    setCategory('All results');
+    if(filters.reviewStatus!=='all' && filters.reviewStatus!=='unreviewed' && mode==='Needs Review')setMode('All Photos');
     void executeQuery('search', PAGE_SIZE);
   };
 
-  // All Photos button click handler
-  const handleAllPhotos = () => {
-    if (!effectiveCompanyId) {
-      setSearchNotice('Please select a company context first.');
+  const modeStyle = (view:Mode) => 'px-4 py-2 rounded-lg text-sm font-semibold border disabled:opacity-50 ' +
+    (view===mode?'border-sky-400 bg-sky-950 text-sky-200':'border-gray-600 hover:bg-gray-700 text-gray-200');
+  const chooseMode = (next: Mode) => {
+    setMode(next);
+    setCategory('All results');
+    setDriverKey(null);
+    if(next==='Needs Review' && filters.reviewStatus!=='all' && filters.reviewStatus!=='unreviewed'){
+      setFilters(prev=>({...prev,reviewStatus:'all'}));
+      void executeQuery('search',PAGE_SIZE,'all');
       return;
     }
-    setDateError(null);
-    setSearchNotice(null);
-    setPageLimit(PAGE_SIZE);
-    void executeQuery('all', PAGE_SIZE);
+    if(loadState==='idle' || loadState==='error'){
+      if(hasFilterCriteria()) void executeQuery('search',PAGE_SIZE);
+      else void executeQuery('all',PAGE_SIZE);
+    }
+  };
+  const handleAllPhotos = () => chooseMode('All Photos');
+
+  const drill = (id:string, filter:Category) => {
+    setDriverKey(id);
+    setMode('All Photos');
+    setCategory(filter);
   };
 
   // Clear button click handler
   const handleClear = () => {
+    ++request.current;
+    setMode('Needs Review');
+    setDriverKey(null);
+    setCategory('All results');
     setFilters({
       dateFrom: '',
       dateTo: '',
@@ -298,7 +341,7 @@ export default function PhotoReviewPage() {
   // Load More button click handler (bounded pagination)
   const handleLoadMore = () => {
     if (!lastQueryType) return;
-    const nextLimit = pageLimit + PAGE_SIZE;
+    const nextLimit = Math.min(400,pageLimit * 2);
     void executeQuery(lastQueryType, nextLimit);
   };
 
@@ -715,18 +758,12 @@ export default function PhotoReviewPage() {
                 Search
               </button>
 
-              <button
-                type="button"
-                id="action-all-photos"
-                onClick={handleAllPhotos}
-                disabled={loadState === 'loading'}
-                className="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 flex items-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                {loadState === 'loading' && lastQueryType === 'all' ? (
-                  <span className="animate-spin">↻</span>
-                ) : null}
-                All Photos
-              </button>
+              <button type="button" className={modeStyle('Needs Review')} disabled={loadState==='loading'}
+                aria-pressed={mode==='Needs Review'} onClick={()=>chooseMode('Needs Review')}>Needs Review</button>
+              <button type="button" id="action-all-photos" className={modeStyle('All Photos')} disabled={loadState==='loading'}
+                aria-pressed={mode==='All Photos'} onClick={handleAllPhotos}>All Photos</button>
+              <button type="button" className={modeStyle('Driver Statistics')} disabled={loadState==='loading'}
+                aria-pressed={mode==='Driver Statistics'} onClick={()=>chooseMode('Driver Statistics')}>Driver Statistics</button>
 
               <button
                 type="button"
@@ -771,15 +808,16 @@ export default function PhotoReviewPage() {
                 />
               </svg>
             </div>
-            <h3 className="text-base font-semibold text-white mb-1">Ready to Search Photos</h3>
+            <h3 className="text-base font-semibold text-white mb-1">Needs Review</h3>
             <p className="text-gray-400 text-sm max-w-md mx-auto mb-4">
-              Enter filter criteria and click <strong>Search</strong>, or click <strong>All Photos</strong> to browse recent records.
+              Start with unreviewed overrides, AI concerns, failed checks and unavailable recognition. Use All Photos to include passes and completed reviews.
             </p>
+            <button type="button" onClick={()=>chooseMode('Needs Review')} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold">Load recent photos</button>
           </div>
         )}
 
         {/* Loading Skeleton State */}
-        {loadState === 'loading' && items.length === 0 && effectiveCompanyId && (
+        {loadState === 'loading' && effectiveCompanyId && (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
             {Array.from({ length: 10 }).map((_, i) => (
               <div
@@ -796,12 +834,61 @@ export default function PhotoReviewPage() {
           </div>
         )}
 
+        {loadState==='ready' && effectiveCompanyId && (
+          <section className="bg-gray-800 border border-gray-700 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold text-white">{mode}{mode!=='Driver Statistics' && ' · '+visible.length}</h2>
+              <span className="text-xs text-gray-300">{scoped.length} matching photos · Up to {pageLimit} recent invoices · Use dates for older work</span>
+            </div>
+            {!!missing && <p role="alert" className="text-amber-300 text-sm">
+              Missing evidence for {missing} photos. Counts may be incomplete. See All Photos or retry.
+              <button className="ml-3 underline" onClick={()=>void executeQuery(lastQueryType||'all',pageLimit)}>Retry</button>
+            </p>}
+            {mode==='Driver Statistics' ? <>
+              <p className="text-sm text-gray-300">Rates use saved overrides divided by checked required photos in this result. Unavailable, pending and unknown checks are excluded. Select a driver to see their overrides or a count to inspect those photos.</p>
+              {!!withoutId && <p className="text-amber-300 text-sm">{withoutId} photos have no driver ID and are excluded from driver totals.</p>}
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-right whitespace-nowrap tabular-nums">
+                  <thead className="text-xs text-gray-300"><tr>
+                    <th scope="col" className="text-left py-3">Driver</th>
+                    {['Required','Checked','Use anyway','Override rate','Recognition unavailable','AI concerns'].map(label=>
+                      <th scope="col" key={label} className="pl-5">{label}</th>)}
+                  </tr></thead>
+                  <tbody>{stats.map(t=>{
+                    const name=resolveCanonicalDriverName(driverMap,t.id);
+                    const count = (value:number, group:Category) => value ?
+                      <button className="text-sky-300 underline py-2" aria-label={name+' '+group+' '+value} onClick={()=>drill(t.id,group)}>{value}</button> : '0';
+                    return <tr key={t.id} className="border-t border-gray-700 text-gray-100 hover:bg-gray-700/40">
+                      <th scope="row" className="text-left"><button className="text-sky-300 hover:underline py-3" onClick={()=>drill(t.id,'Use anyway')}>{name}</button></th>
+                      <td>{t.required}</td><td>{t.checked}</td><td>{count(t.overrides,'Use anyway')}</td>
+                      <td className="font-semibold">{t.rate===null?'—':(100*t.rate).toFixed(1)+'%'}</td>
+                      <td>{count(t.unavailable,'Recognition unavailable')}</td><td>{count(t.concerns,'AI concerns')}</td>
+                    </tr>;
+                  })}</tbody>
+                </table>
+                {!stats.length && <p className="text-sm text-gray-300 py-4">No eligible checks in these results.</p>}
+              </div>
+            </> : <>
+              {driverKey!==null && <button className="text-sky-300 text-sm underline" onClick={()=>chooseMode('Driver Statistics')}>
+                ← Driver Statistics · {resolveCanonicalDriverName(driverMap,driverKey)}</button>}
+              <div className="flex flex-wrap gap-2">
+                {categories.map(group=><button type="button" key={group} aria-pressed={category===group}
+                  onClick={()=>setCategory(group)}
+                  className={'rounded-full border px-3 py-1 text-xs font-medium '+(category===group?'bg-sky-950 border-sky-400 text-sky-200':'border-gray-600 hover:bg-gray-700 text-gray-200')}>
+                  {group} · {scoped.filter(p=>(driverKey===null || (p.driverId||'')===driverKey) && matches(p,group,mode==='Needs Review')).length}
+                </button>)}
+              </div>
+              {mode==='Needs Review' && <p className="text-xs text-gray-300">Only unreviewed exceptions appear here. All Photos includes passed checks and completed reviews.</p>}
+            </>}
+          </section>
+        )}
+
         {/* Empty State */}
-        {loadState === 'ready' && items.length === 0 && effectiveCompanyId && (
+        {loadState === 'ready' && effectiveCompanyId && mode!=='Driver Statistics' && visible.length===0 && (
           <div className="bg-gray-800 border border-gray-700 rounded-xl py-16 px-6 text-center">
-            <div className="text-white text-lg font-semibold mb-1">No Photos Found</div>
+            <div className="text-white text-lg font-semibold mb-1">{missing ? 'Some checks could not be loaded' : 'No matching photos in this window'}</div>
             <p className="text-gray-400 text-sm max-w-md mx-auto mb-4">
-              There are currently no driver inspection photos matching the selected filter criteria.
+              Expand the invoice window below or change the filters.
             </p>
             <button
               type="button"
@@ -814,10 +901,10 @@ export default function PhotoReviewPage() {
         )}
 
         {/* Ready Photo Grid */}
-        {items.length > 0 && effectiveCompanyId && (
+        {loadState==='ready' && visible.length > 0 && mode!=='Driver Statistics' && effectiveCompanyId && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-              {items.map((item) => {
+              {visible.map((item) => {
                 const itemKey = `${item.invoiceId}_${item.photoId}`;
                 const isItemBusy = !!cardBusy[itemKey];
                 const hasValidImage = !!item.displayUrl && !item.deliveryPending;
@@ -881,6 +968,7 @@ export default function PhotoReviewPage() {
                       </span>
                     </button>
 
+                    <div className="px-3 pt-3"><EvidenceLabels item={item}/></div>
                     {/* Metadata Body — Driver name strictly resolved to canonical profile name */}
                     <div className="p-3 flex flex-col gap-1 w-full text-xs flex-1">
                       <div className="flex items-center justify-between gap-1 text-gray-400 text-[11px]">
@@ -952,8 +1040,9 @@ export default function PhotoReviewPage() {
               })}
             </div>
 
-            {/* Bounded Pagination: Load More Photos button */}
-            {hasMore && (
+          </div>
+        )}
+        {(loadState==='ready' || loadState==='loading') && effectiveCompanyId && hasMore && (
               <div className="flex justify-center pt-2 pb-6">
                 <button
                   type="button"
@@ -963,11 +1052,9 @@ export default function PhotoReviewPage() {
                   className="px-6 py-2.5 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-xl text-sm font-semibold text-white transition-colors flex items-center gap-2 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   {loadState === 'loading' ? <span className="animate-spin">↻</span> : null}
-                  Load More Photos
+                  Load More Photos · Expand to {Math.min(400,pageLimit*2)} invoices
                 </button>
               </div>
-            )}
-          </div>
         )}
       </main>
 
@@ -985,6 +1072,7 @@ export default function PhotoReviewPage() {
                 <h2 className="text-base font-bold text-white capitalize">
                   {viewer.photoType || 'Photo'} Inspection
                 </h2>
+
                 <p className="text-xs text-gray-400">
                   Ticket {viewer.ticketNumber || viewer.invoiceNumber} &bull; Driver:{' '}
                   {resolveCanonicalDriverName(driverMap, viewer.driverId)}
@@ -1002,6 +1090,7 @@ export default function PhotoReviewPage() {
 
             {/* Modal Body */}
             <div className="p-5 grid md:grid-cols-2 gap-5 overflow-y-auto">
+              <div className="md:col-span-2"><EvidenceLabels item={viewer} detail/></div>
               <div className="bg-black rounded-xl overflow-hidden flex items-center justify-center min-h-[16rem]">
                 {viewer.displayUrl && !viewer.deliveryPending ? (
                   <img
@@ -1220,4 +1309,22 @@ export default function PhotoReviewPage() {
       </WellBuiltDialog>
     </div>
   );
+}
+
+
+function EvidenceLabels({item,detail=false}:{item:PhotoReviewListItem;detail?:boolean}) {
+  const {labels}=classify(item);
+  const c=item.compliance;
+  return <div className="flex flex-wrap gap-1 text-xs">
+    {labels.map(label=><span key={label} className={'rounded px-2 py-1 font-medium '+
+      (label==='Passed'?'bg-emerald-950 text-emerald-200':label==='Recognition unavailable'?'bg-sky-950 text-sky-200':
+        label==='AI concern'?'bg-rose-950 text-rose-200':label==='Use anyway'||label==='Failed check'?'bg-amber-950 text-amber-200':'bg-gray-700 text-gray-200')}>
+      {label}</span>)}
+    {detail && c && <div className="w-full space-y-1 text-gray-300 break-words">
+      {c.reason && <p>{c.reason}</p>}
+      {c.concernReason && <p>{c.concernReason}</p>}
+      {Number.isFinite(c.score) && <p>Score {c.score}{Number.isFinite(c.threshold) && ' · Threshold '+c.threshold}</p>}
+      {c.overrideAt && <p>Accepted manually · {new Date(c.overrideAt).toLocaleString()}</p>}
+    </div>}
+  </div>;
 }

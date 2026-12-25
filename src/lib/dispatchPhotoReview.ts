@@ -1,7 +1,9 @@
 import { httpsCallable } from 'firebase/functions';
-import { getFirebaseFunctions } from './firebase';
+import {doc, getDoc} from 'firebase/firestore';
+import {attachEvidence, type Evidence} from './photoReviewStats';
+import { getFirestoreDb, getFirebaseFunctions } from './firebase';
 
-export type PhotoReviewListItem = {
+export type PhotoReviewListItem = Evidence & {
   invoiceId: string;
   photoId: string;
   companyId: string;
@@ -31,7 +33,12 @@ export type PhotoReviewListItem = {
 export async function listDispatchPhotoReviews(filters: Record<string, unknown>) {
   const fn = httpsCallable(getFirebaseFunctions(), 'listDispatchPhotoReviews');
   const res = await fn(filters);
-  return res.data as { ok: true; companyId: string; count: number; items: PhotoReviewListItem[] };
+  const data = res.data as { ok: true; companyId: string; count: number; items: PhotoReviewListItem[] };
+  if (!data.companyId || data.companyId !== filters.companyId) throw Error('Photo company could not be verified.');
+  const db = getFirestoreDb();
+  const items = await attachEvidence(data.items, data.companyId, async id =>
+    (await getDoc(doc(db,'invoices',id))).data());
+  return {...data,items};
 }
 
 export async function reviewDispatchPhoto(input: {
