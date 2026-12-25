@@ -237,6 +237,7 @@ export default function PhotoReviewPage() {
 
         const data = await listDispatchPhotoReviews(payload);
         if(seq!==request.current)return;
+        const serverCount = (data.items || []).length;
         let fetched = data.items || [];
 
         // When searching by driver name, filter client results strictly by canonical legal name
@@ -251,7 +252,7 @@ export default function PhotoReviewPage() {
         setItems(fetched);
         // The callable limits invoices before extracting and filtering photos.
         // Even an empty photo page may have older matching invoices.
-        setHasMore(limit < 400);
+        setHasMore(serverCount >= limit);
         setPageLimit(limit);
         setLastQueryType(queryType);
         setLoadState('ready');
@@ -1042,7 +1043,7 @@ export default function PhotoReviewPage() {
 
           </div>
         )}
-        {(loadState==='ready' || loadState==='loading') && effectiveCompanyId && hasMore && (
+        {(loadState==='ready' || loadState==='loading') && effectiveCompanyId && pageLimit < 400 && (
               <div className="flex justify-center pt-2 pb-6">
                 <button
                   type="button"
@@ -1052,7 +1053,7 @@ export default function PhotoReviewPage() {
                   className="px-6 py-2.5 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-xl text-sm font-semibold text-white transition-colors flex items-center gap-2 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   {loadState === 'loading' ? <span className="animate-spin">↻</span> : null}
-                  Load More Photos · Expand to {Math.min(400,pageLimit*2)} invoices
+                  {hasMore ? 'Load More Photos' : 'Check older invoices'} · Expand to {Math.min(400,pageLimit*2)} invoices
                 </button>
               </div>
         )}
