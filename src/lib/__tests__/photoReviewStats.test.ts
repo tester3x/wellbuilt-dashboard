@@ -48,3 +48,12 @@ test('only same company, exact invoice/photo matches enrich the bounded list; du
   assert.equal(result[3].readFailed,true);
   await assert.rejects(attachEvidence(rows,'other',async()=>{throw Error('should not read');}),/company/);
 });
+
+test('a driver reply returns to Needs Review until resolved, remaining visible in history',()=>{
+  const r={...override,reviewStatus:'rejected'};
+  assert.equal(matches(r,'All results',true),false);
+  const answered={...r,driverReply:{text:'Trailer hid the gauge'}};
+  assert.equal(matches(answered,'Driver replies',true),true);
+  assert.equal(matches({...answered,reviewStatus:'addressed'},'Driver replies',true),false);
+  assert.equal(matches({...answered,reviewStatus:'addressed'},'Driver replies',false),true);
+});

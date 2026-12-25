@@ -7,7 +7,7 @@ export type Evidence = {
   };
   readFailed?: boolean;
 };
-type Row = Evidence & {driverId: string; reviewStatus: string};
+type Row = Evidence & {driverId: string; reviewStatus: string; driverReply?:{text:string}; replyUnavailable?:boolean};
 
 export function classify(p: Evidence) {
   const c = p.compliance;
@@ -36,12 +36,14 @@ export function classify(p: Evidence) {
     exception: manual || concern || failed || unavailable};
 }
 
-export const categories = ['All results','Use anyway','Recognition unavailable','AI concerns','Failed checks'] as const;
+export const categories = ['All results','Driver replies','Use anyway','Recognition unavailable','AI concerns','Failed checks'] as const;
 export type Category = typeof categories[number];
 export function matches(p: Row, category: Category, needs: boolean) {
   const x = classify(p);
-  if (needs && (p.reviewStatus !== 'unreviewed' || !x.exception)) return false;
+  const followUp=p.reviewStatus==='rejected' && (!!p.driverReply || p.replyUnavailable);
+  if (needs && !followUp && (p.reviewStatus !== 'unreviewed' || !x.exception)) return false;
   switch(category) {
+    case 'Driver replies': return !!p.driverReply;
     case 'Use anyway': return x.override;
     case 'Recognition unavailable': return x.unavailable;
     case 'AI concerns': return x.concern;

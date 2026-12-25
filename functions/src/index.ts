@@ -3831,3 +3831,4 @@ export { driverArrivalLocations, reviewArrivalLocations } from './security/arriv
 export { driverJobExceptions, reviewJobExceptions } from './security/jobExceptions';
 export { jsaOffShiftPeriod } from './jsaReceipt/jsaOffShiftPeriod';
 export { jsaOfflineShift } from './jsaReceipt/jsaOfflineCallable';
+export {staffPhotoReviewReplies} from './security/staffPhotoReviewReplies';

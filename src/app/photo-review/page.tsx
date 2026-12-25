@@ -799,7 +799,7 @@ export default function PhotoReviewPage() {
                     </label>
                     {(['unreviewed','approved','rejected','addressed'] as const).map(value=><label key={value} className={optionStyle(filters.reviewStatus===value)}>
                       <input type="radio" name="reviewStatus" value={value} checked={filters.reviewStatus===value}
-                        onChange={()=>setFilters({...filters,reviewStatus:value})}/> {value}
+                        onChange={()=>setFilters({...filters,reviewStatus:value})}/> {value==='addressed'?'Resolved':value}
                     </label>)}
                   </div>
                 </fieldset>
@@ -889,7 +889,7 @@ export default function PhotoReviewPage() {
             </div>
             <h3 className="text-base font-semibold text-white mb-1">Needs Review</h3>
             <p className="text-gray-400 text-sm max-w-md mx-auto mb-4">
-              Start with unreviewed overrides, AI concerns, failed checks and unavailable recognition. Use All Photos to include passes and completed reviews.
+              Start with unreviewed exceptions and driver replies awaiting resolution. Use All Photos to include passes and completed reviews.
             </p>
             <button type="button" onClick={()=>chooseMode('Needs Review')} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold">Load recent photos</button>
           </div>
@@ -916,6 +916,8 @@ export default function PhotoReviewPage() {
         {loadState==='ready' && effectiveCompanyId && (
           <section className="bg-gray-800 border border-gray-700 rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
+              <button type="button" onClick={()=>void executeQuery(lastQueryType||'all',pageLimit)}
+                className="rounded-lg border border-gray-600 px-3 py-1 text-sm hover:bg-gray-700">Refresh</button>
               <h2 className="font-semibold text-white">{mode}{mode!=='Driver Statistics' && ' · '+visible.length}</h2>
               <span className="text-xs text-gray-300">{scoped.length} matching photos · Up to {pageLimit} recent invoices · Use dates for older work</span>
             </div>
@@ -957,7 +959,7 @@ export default function PhotoReviewPage() {
                   {group} · {scoped.filter(p=>(driverKey===null || (p.driverId||'')===driverKey) && matches(p,group,mode==='Needs Review')).length}
                 </button>)}
               </div>
-              {mode==='Needs Review' && <p className="text-xs text-gray-300">Only unreviewed exceptions appear here. All Photos includes passed checks and completed reviews.</p>}
+              {mode==='Needs Review' && <p className="text-xs text-gray-300">Unreviewed exceptions and driver replies awaiting resolution. Filter All Photos by Rejected to see outstanding requests.</p>}
             </>}
           </section>
         )}
@@ -1043,11 +1045,12 @@ export default function PhotoReviewPage() {
                       <span
                         className={`absolute top-2 right-2 px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide border backdrop-blur-sm ${statusClass}`}
                       >
-                        {item.reviewStatus}
+                        {item.reviewStatus==='addressed'?'Resolved':item.reviewStatus}
                       </span>
                     </button>
 
                     <div className="px-3 pt-3"><EvidenceLabels item={item}/></div>
+                    {(item.reviewStatus==='rejected'||item.driverReply) && <div className="px-3 pt-2"><DriverReply item={item}/></div>}
                     {/* Metadata Body — Driver name strictly resolved to canonical profile name */}
                     <div className="p-3 flex flex-col gap-1 w-full text-xs flex-1">
                       <div className="flex items-center justify-between gap-1 text-gray-400 text-[11px]">
@@ -1109,7 +1112,7 @@ export default function PhotoReviewPage() {
                             }}
                             className="w-full px-2.5 py-1.5 rounded-lg bg-gray-700 hover:bg-gray-600 text-white font-semibold text-xs transition-colors disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-blue-500"
                           >
-                            Mark Coaching Addressed
+                            Mark resolved
                           </button>
                         )}
                       </div>
@@ -1221,7 +1224,7 @@ export default function PhotoReviewPage() {
                               : 'bg-amber-900/60 text-amber-300 border-amber-700'
                       }`}
                     >
-                      {viewer.reviewStatus}
+                      {viewer.reviewStatus==='addressed'?'Resolved':viewer.reviewStatus}
                     </span>
                   </div>
 
@@ -1232,6 +1235,7 @@ export default function PhotoReviewPage() {
                     </div>
                   )}
 
+                  {(viewer.reviewStatus==='rejected'||viewer.driverReply) && <DriverReply item={viewer}/>}
                   {viewer.supervisorNote && (
                     <div className="bg-gray-800 border border-gray-700 rounded-lg p-3">
                       <span className="text-gray-400 font-medium block mb-0.5">Supervisor Note:</span>
@@ -1302,7 +1306,7 @@ export default function PhotoReviewPage() {
                         }}
                         className="px-4 py-2 rounded-lg bg-gray-700 hover:bg-gray-600 text-white font-semibold text-xs transition-colors disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       >
-                        Mark Coaching Addressed
+                        Mark resolved
                       </button>
                     )}
                   </div>
@@ -1332,10 +1336,10 @@ export default function PhotoReviewPage() {
         }}
       >
         <p className="mb-3 text-gray-300">
-          This records a quality/documentation failure requiring driver coaching. The completed job, invoice, and PDF remain intact.
+          The driver will see the rejection reason in WB Tickets and can reply. The supervisor note stays private. The job, invoice and PDF stay intact.
         </p>
         <label htmlFor="reject-reason-input" className="block text-xs uppercase tracking-wide text-gray-400 mb-1">
-          Reason for rejection (required)
+          Reason visible to driver (required)
         </label>
         <textarea
           id="reject-reason-input"
@@ -1361,8 +1365,8 @@ export default function PhotoReviewPage() {
       {/* Mark Coaching Addressed Dialog */}
       <WellBuiltDialog
         open={!!addressTarget}
-        title="Mark Coaching Addressed"
-        primaryLabel="Complete Coaching"
+        title="Resolve photo review?"
+        primaryLabel="Mark resolved"
         primaryDisabled={
           !addressTarget || !!cardBusy[`${addressTarget.invoiceId}_${addressTarget.photoId}`]
         }
@@ -1374,16 +1378,17 @@ export default function PhotoReviewPage() {
         }}
       >
         <p className="mb-3 text-gray-300">
-          Record that the supervisor discussion has taken place with the driver.
+          This closes the request in WB Tickets and keeps the reply in Photo Review.
         </p>
+        {addressTarget && <DriverReply item={addressTarget}/>}
         <label htmlFor="addressed-note-input" className="block text-xs uppercase tracking-wide text-gray-400 mb-1">
-          Coaching note (optional)
+          Resolution note (optional)
         </label>
         <textarea
           id="addressed-note-input"
           value={addressedNote}
           onChange={(e) => setAddressedNote(e.target.value)}
-          placeholder="Summary of coaching conversation..."
+          placeholder="How was this resolved?"
           className="w-full bg-gray-800 border border-gray-700 rounded-lg p-2.5 text-white text-xs focus:outline-none focus:border-blue-500"
           rows={3}
         />
@@ -1407,5 +1412,15 @@ function EvidenceLabels({item,detail=false}:{item:PhotoReviewListItem;detail?:bo
       {Number.isFinite(c.score) && <p>Score {c.score}{Number.isFinite(c.threshold) && ' · Threshold '+c.threshold}</p>}
       {c.overrideAt && <p>Accepted manually · {new Date(c.overrideAt).toLocaleString()}</p>}
     </div>}
+  </div>;
+}
+
+function DriverReply({item}:{item:PhotoReviewListItem}){
+  const reply=item.driverReply;
+  return <div className="rounded-lg border border-sky-800 bg-sky-950/60 p-2 text-xs text-sky-100">
+    {item.replyUnavailable ? 'Could not check replies. Refresh to retry.' : reply ? <>
+      <strong>Driver reply · {new Date(reply.atMs).toLocaleString()}</strong>
+      <p className="mt-1 break-words whitespace-pre-wrap">{reply.text}</p>
+    </> : 'Awaiting driver response'}
   </div>;
 }

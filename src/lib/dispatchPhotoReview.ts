@@ -20,6 +20,8 @@ export type PhotoReviewListItem = Evidence & {
   displayUrl: string | null;
   deliveryPending: boolean;
   reviewStatus: 'unreviewed' | 'approved' | 'rejected' | 'addressed';
+  driverReply?: {text:string; atMs:number};
+  replyUnavailable?: boolean;
   rejectReason: string | null;
   supervisorNote: string | null;
   addressedNote: string | null;
@@ -38,6 +40,19 @@ export async function listDispatchPhotoReviews(filters: Record<string, unknown>)
   const db = getFirestoreDb();
   const items = await attachEvidence(data.items, data.companyId, async id =>
     (await getDoc(doc(db,'invoices',id))).data());
+  const reviews=items.filter(p=>p.reviewStatus==='rejected'||p.reviewStatus==='addressed');
+  const getReplies=httpsCallable(getFirebaseFunctions(),'staffPhotoReviewReplies');
+  for(let offset=0;offset<reviews.length;offset+=100){
+    const batch=reviews.slice(offset,offset+100);
+    try{
+      const result=await getReplies({companyId:data.companyId,pairs:batch.map(({invoiceId,photoId})=>({invoiceId,photoId}))});
+      const {replies}=result.data as {replies:{invoiceId:string;photoId:string;reviewedAtMs:number;text:string;atMs:number}[]};
+      for(const item of batch){
+        const reply=replies.find(r=>r.invoiceId===item.invoiceId && r.photoId===item.photoId && r.reviewedAtMs===item.reviewedAtMs);
+        if(reply)item.driverReply={text:reply.text,atMs:reply.atMs};
+      }
+    }catch{for(const item of batch)item.replyUnavailable=true;}
+  }
   return {...data,items};
 }
 
