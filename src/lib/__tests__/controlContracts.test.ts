@@ -283,7 +283,8 @@ test('AUDIT: photo-review mutate gate is capability-based (not a role denylist)'
   assert.match(p, /canMutate = canView && hasCapability\(user, 'createDispatch'/, 'canMutate uses createDispatch capability');
   assert.ok(!/user\.role !== 'viewer'/.test(p), 'the old single-role denylist is gone');
   // pagination uses the raw server count, not the client-filtered count
-  assert.match(p, /const serverCount = \(data\.items \|\| \[\]\)\.length/);
+  assert.match(read('../dispatchPhotoReview.ts'), /unfilteredCount:data\.items\.length/);
+  assert.match(p, /const serverCount = data\.unfilteredCount/);
   assert.match(p, /setHasMore\(serverCount >= limit\)/);
 });
 
