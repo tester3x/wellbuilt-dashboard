@@ -275,7 +275,7 @@ export default function PhotoReviewPage() {
 
         const data = await listDispatchPhotoReviews(payload);
         if(seq!==request.current)return;
-        const serverCount = (data.items || []).length;
+        const serverCount = data.unfilteredCount;
         let fetched = data.items || [];
 
         // When searching by driver name, filter client results strictly by canonical legal name

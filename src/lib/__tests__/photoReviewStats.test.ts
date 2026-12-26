@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {attachEvidence, classify, matches, summarize, type Evidence} from '../photoReviewStats';
+import {finalReviewRows, attachEvidence, classify, matches, summarize, type Evidence} from '../photoReviewStats';
 
 const row=(compliance:Evidence['compliance'],driverId='a',reviewStatus='unreviewed')=>
   ({driverId,reviewStatus,requirementId:'slot',compliance});
@@ -56,4 +56,22 @@ test('a driver reply returns to Needs Review until resolved, remaining visible i
   assert.equal(matches(answered,'Driver replies',true),true);
   assert.equal(matches({...answered,reviewStatus:'addressed'},'Driver replies',true),false);
   assert.equal(matches({...answered,reviewStatus:'addressed'},'Driver replies',false),true);
+});
+
+test('closed jobs only, exact leg and final slots even when a replacement falls outside the page',async()=>{
+  const photo=(photoId:string,type='dropoff')=>({companyId:'co',invoiceId:'inv',type,photoId,requirementId:'tea',
+    driverId:'a',reviewStatus:'unreviewed',takenAt:'2026-01-01T00:0'+photoId+':00Z',
+    compliance:{customerId:'c',status:photoId==='2'?'fail':'pass',overrideUsed:photoId==='2',score:50}});
+  const photos=[photo('1','pickup'),photo('3'),photo('2')];
+  const list=(status:string,n=1,rows=photos,finalPhotoIds?:string[])=>finalReviewRows(rows,'co',
+    async()=>({companyId:'co',status,photos,finalPhotoIds}),async()=>[{id:'tea',requiredCount:n}]);
+  for(const status of ['open','paused','cancelled',''])assert.deepEqual(await list(status),[]);
+  const final=await list('closed');
+  assert.deepEqual(final.map(p=>p.photoId),['1','3']);
+  assert.equal(summarize(final)[0].overrides,0);
+  assert.equal(summarize(final)[0].checked,2);
+  assert.deepEqual(await list('closed',1,[photo('2')]),[]);
+  assert.equal((await list('completed',2)).length,3);
+  assert.deepEqual((await list('closed',1,photos,['1','2'])).map(p=>p.photoId),['1','2']);
+  await assert.rejects(finalReviewRows(photos,'co',async()=>{throw Error('offline')},async()=>[]),/offline/);
 });

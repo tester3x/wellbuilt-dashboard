@@ -1,6 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
 import {doc, getDoc} from 'firebase/firestore';
-import {attachEvidence, type Evidence} from './photoReviewStats';
+import {finalReviewRows, type Evidence} from './photoReviewStats';
 import { getFirestoreDb, getFirebaseFunctions } from './firebase';
 
 export type PhotoReviewListItem = Evidence & {
@@ -38,8 +38,9 @@ export async function listDispatchPhotoReviews(filters: Record<string, unknown>)
   const data = res.data as { ok: true; companyId: string; count: number; items: PhotoReviewListItem[] };
   if (!data.companyId || data.companyId !== filters.companyId) throw Error('Photo company could not be verified.');
   const db = getFirestoreDb();
-  const items = await attachEvidence(data.items, data.companyId, async id =>
-    (await getDoc(doc(db,'invoices',id))).data());
+  const items = await finalReviewRows(data.items, data.companyId, async id =>
+    (await getDoc(doc(db,'invoices',id))).data(), async customer =>
+    (await getDoc(doc(db,'photo_requirements',customer))).data()?.requirements || []);
   const reviews=items.filter(p=>p.reviewStatus==='rejected'||p.reviewStatus==='addressed');
   const getReplies=httpsCallable(getFirebaseFunctions(),'staffPhotoReviewReplies');
   for(let offset=0;offset<reviews.length;offset+=100){
@@ -53,7 +54,7 @@ export async function listDispatchPhotoReviews(filters: Record<string, unknown>)
       }
     }catch{for(const item of batch)item.replyUnavailable=true;}
   }
-  return {...data,items};
+  return {...data,items,unfilteredCount:data.items.length};
 }
 
 export async function reviewDispatchPhoto(input: {
