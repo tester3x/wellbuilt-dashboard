@@ -24,7 +24,7 @@ export interface AnthropicMessage {
 
 export interface AnthropicLike {
   messages: {
-    create(body: unknown): Promise<AnthropicMessage>;
+    create(body: unknown, options?: {maxRetries: number; timeout: number}): Promise<AnthropicMessage>;
   };
 }
 
