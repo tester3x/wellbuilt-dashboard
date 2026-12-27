@@ -4,7 +4,7 @@ import { createHash } from 'crypto';
 import { resolveSubject } from '../security/operational/shiftAuthorityCallables';
 import { decideResolve, shiftAuthorityPath, type ShiftAuthorityRecord } from '../security/operational/shiftAuthority';
 import { parseAuthPrincipal, requireAudience } from './jsaReceiptCore';
-import type { JsaWorkPeriod } from './jsaWorkPeriod';
+import { matchesOffShiftPeriod, type JsaWorkPeriod } from './jsaWorkPeriod';
 import { canonicalJsaMode, parseJobCloseEndIntent, sameCloseIntent } from './jsaOffShiftEndCore';
 
 export const jsaOffShiftPeriod = https.onCall(async request => {
@@ -68,16 +68,26 @@ export const jsaOffShiftPeriod = https.onCall(async request => {
           || !sameCloseIntent(invoice.closeEvidenceIntent, closeIntent)
           || JSON.stringify(ticketIds) !== JSON.stringify([...closeIntent.ticketIds].sort())
           || (closeIntent.dispatchId !== null && (!dispatchSnap?.exists || dispatch.companyId !== owner.companyId || dispatch.driverId !== owner.driverId))
-          || !serverMode || serverMode !== closeIntent.jsa.mode
-          || shift.state !== 'none' || !current || current.id !== closeIntent.jsa.periodId
-          || current.state !== 'open' || current.shiftId !== null
-          || !workPeriod || workPeriod.id !== current.id || workPeriod.state !== 'open'
+          || !workPeriod || workPeriod.id !== closeIntent.jsa.periodId || workPeriod.shiftId !== null
           || workPeriod.companyId !== owner.companyId || workPeriod.driverId !== owner.driverId) {
+        throw new https.HttpsError('failed-precondition', 'Job, JSA policy or period changed. Review the close.');
+      }
+      // A later shift may have finalized the exact historical period before
+      // offline delivery. Acknowledge its state, never attribute a new close.
+      const historical = workPeriod.state === 'finalized' &&
+        !!workPeriod.finalizationReason && Number.isFinite(workPeriod.finalizedAtMs) &&
+        workPeriod.finalizedAtMs! >= workPeriod.createdAtMs &&
+        (current?.id !== workPeriod.id || current.state === 'finalized');
+      if (!historical && (!serverMode || serverMode !== closeIntent.jsa.mode ||
+          shift.state !== 'none' || !current || current.id !== workPeriod.id ||
+          current.state !== 'open' || current.shiftId !== null ||
+          current.companyId !== owner.companyId || current.driverId !== owner.driverId ||
+          workPeriod.state !== 'open')) {
         throw new https.HttpsError('failed-precondition', 'Job, JSA policy or period changed. Review the close.');
       }
       const [reads, acknowledgments, coverage] = await Promise.all([
         tx.get(db.collection('jsa_governed_requests').where('companyId', '==', owner.companyId)
-          .where('driverId', '==', owner.driverId).where('binding.jsaPeriodId', '==', current.id)
+          .where('driverId', '==', owner.driverId).where('binding.jsaPeriodId', '==', workPeriod.id)
           .where('state', '==', 'completed').limit(100)),
         tx.get(db.collection('jsa_job_acknowledgments').where('companyId', '==', owner.companyId)
           .where('driverId', '==', owner.driverId).where('jobRef', '==', closeIntent.invoiceId).limit(100)),
@@ -86,11 +96,15 @@ export const jsaOffShiftPeriod = https.onCall(async request => {
       ]);
       const completed = reads.docs.map(row => row.data());
       const jobRead = completed.some(row => row.jobRef === closeIntent.invoiceId);
-      const jobAck = acknowledgments.docs.some(row => row.data().requirementKey === `jsa:${current.id}`);
-      const jobCoverage = coverage.docs.some(row => row.data().requirementKey === `jsa:${current.id}` && row.data().method === 'scope_read');
+      const jobAck = acknowledgments.docs.some(row => row.data().requirementKey === `jsa:${workPeriod.id}`);
+      const jobCoverage = coverage.docs.some(row => row.data().requirementKey === `jsa:${workPeriod.id}` && row.data().method === 'scope_read');
       if (!completed.length || (!jobRead && !jobAck && !jobCoverage)) {
         throw new https.HttpsError('unavailable', 'Exact job JSA coverage has not arrived.');
       }
+      if (historical) {
+        return { periodId: workPeriod.id, ended: true, intentId: closeIntent.intentId, alreadyEnded: true };
+      }
+      if (!current) throw new https.HttpsError('failed-precondition', 'Missing current JSA.');
       const finalized = { ...current, state: 'finalized' as const, finalizedAtMs: Date.now(),
         finalizationReason: 'driver_ended_off_shift', closeIntentId: closeIntent.intentId };
       tx.set(active, finalized);
@@ -104,9 +118,23 @@ export const jsaOffShiftPeriod = https.onCall(async request => {
   }
   return db.runTransaction(async tx => {
     const authority = await tx.get(db.doc(shiftAuthorityPath(owner.driverId)));
-    const shift = decideResolve((authority.data() || null) as ShiftAuthorityRecord | null, owner);
+    const authorityRecord = (authority.data() || null) as ShiftAuthorityRecord | null;
+    const shift = decideResolve(authorityRecord, owner);
     const period = (await tx.get(active)).data() as JsaWorkPeriod | undefined;
-    if (shift.state !== 'none' || period?.state !== 'open' || period.shiftId !== null
+    const historyRef = operation === 'end' ? db.doc('jsa_work_periods/' + periodId) : null;
+    const ownedHistory = (entry: JsaWorkPeriod | undefined) => !!entry &&
+      entry.id === periodId && entry.companyId === owner.companyId && entry.driverId === owner.driverId;
+    if (historyRef) {
+      const previous = (await tx.get(historyRef)).data() as JsaWorkPeriod | undefined;
+      if (previous && ownedHistory(previous) && previous.state === 'finalized' &&
+          previous.finalizationReason === 'driver_ended_off_shift') return { periodId, ended: true };
+      if (!previous || !ownedHistory(previous) || previous.state !== 'open' ||
+          previous.shiftId !== period?.shiftId) {
+        throw new https.HttpsError('failed-precondition', 'Off-shift JSA changed. Reopen the current JSA.');
+      }
+    }
+    if (shift.state !== 'none' || !period || !matchesOffShiftPeriod(period, authorityRecord?.lastClosedPeriodId)
+        || (operation === 'read' && period.shiftId !== null)
         || period.companyId !== owner.companyId || period.driverId !== owner.driverId) {
       if (operation === 'read') return { periodId: null };
       throw new https.HttpsError('failed-precondition', 'No open off-shift JSA.');
@@ -123,7 +151,7 @@ export const jsaOffShiftPeriod = https.onCall(async request => {
     if (operation === 'read') return { periodId: period.id };
     const finalized = { ...period, state: 'finalized', finalizedAtMs: Date.now(), finalizationReason: 'driver_ended_off_shift' };
     tx.set(active, finalized);
-    tx.set(db.doc('jsa_work_periods/' + period.id), finalized);
+    tx.set(historyRef!, finalized);
     return { periodId: period.id, ended: true };
   });
 });

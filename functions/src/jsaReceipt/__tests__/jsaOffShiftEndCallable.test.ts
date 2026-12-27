@@ -9,7 +9,7 @@ jest.mock('../jsaReceiptCore', () => ({ parseAuthPrincipal: () => ({ ok: true,
   value: { uid: 'u', companyId: 'c', driverId: 'd', app: 'wbt' } }), requireAudience: () => ({ ok: true }) }));
 jest.mock('../../security/operational/shiftAuthorityCallables', () => ({ resolveSubject: async () => ({ companyId: 'c', driverId: 'd' }) }));
 jest.mock('../../security/operational/shiftAuthority', () => ({ shiftAuthorityPath: () => 'driver_shift_authority/d',
-  decideResolve: () => ({ state: 'none' }) }));
+  decideResolve: (row?: { open?: boolean }) => ({ state: row?.open ? 'open' : 'none' }) }));
 
 const period = 'a'.repeat(48);
 const intent = { version: 1, intentId: 'close:invoice-1', companyId: 'c', driverId: 'd',
@@ -69,6 +69,26 @@ test('ends exact job period once and returns same receipt on retry', async () =>
   expect(writes).toHaveLength(count);
 });
 
+test('after a dispatch cut, explicit end closes the retained signed period once without touching work',async()=>{
+  const shiftId='2026-11-01_100747';
+  const activePath='jsa_active_work_periods/'+activeId;
+  const periodPath='jsa_work_periods/'+period;
+  const retained={...docs.get(periodPath),shiftId};
+  docs.set(activePath,retained);
+  docs.set(periodPath,retained);
+  docs.set('driver_shift_authority/d',{lastClosedPeriodId:shiftId});
+  expect(await run({operation:'read'})).toEqual({periodId:null}); // Job-summary contract.
+  docs.set('driver_shift_authority/d',{open:true,lastClosedPeriodId:shiftId});
+  await expect(run({operation:'end',periodId:period})).rejects.toThrow('No open');
+  expect(writes).toHaveLength(0);
+  docs.set('driver_shift_authority/d',{lastClosedPeriodId:shiftId});
+  await expect(run({operation:'end',periodId:period})).resolves.toMatchObject({ended:true,periodId:period});
+  expect(writes).toEqual([activePath,periodPath]);
+  await expect(run({operation:'end',periodId:period})).resolves.toMatchObject({ended:true});
+  expect(writes).toHaveLength(2);
+  expect(docs.get('invoices/invoice-1')?.status).toBe('closed');
+});
+
 test('changed ticket or period cannot replay the receipt', async () => {
   await run({ operation: 'end_for_job', intent });
   await expect(run({ operation: 'end_for_job', intent: { ...intent, ticketIds: ['other'] } })).rejects.toThrow();
@@ -98,3 +118,31 @@ test('foreign company, missing closed invoice, and prior finalization without re
   await expect(run({ operation: 'end_for_job', intent })).rejects.toThrow();
   expect(writes).toEqual([]);
 });
+
+function afterShiftStart() {
+  const path = 'jsa_work_periods/' + period;
+  docs.set(path, { ...docs.get(path), state:'finalized', finalizedAtMs:300, finalizationReason:'shift_started' });
+  docs.set('jsa_active_work_periods/' + activeId, { id:'b'.repeat(48), state:'open', shiftId:'new', driverId:'d', companyId:'c' });
+  docs.set('driver_shift_authority/d', { open:true });
+}
+test('late job close acknowledges exact finalized history with zero writes, including on retry',async()=>{
+  afterShiftStart();
+  for (let i=0;i<2;i++) expect(await run({operation:'end_for_job',intent})).toEqual({
+    ended:true,alreadyEnded:true,periodId:period,intentId:intent.intentId});
+  expect(writes).toEqual([]);
+  expect(docs.has('jsa_off_shift_end_receipts/'+receiptId)).toBe(false);
+});
+test.each(['different ticket','other driver','different period','missing coverage','current still open','missing invoice','shift period'])(
+  'historical acknowledgment rejects %s',async reason=>{
+    afterShiftStart();
+    const path='jsa_work_periods/'+period;
+    if(reason==='different ticket') docs.get('invoices/invoice-1')!.ticketSummaries=[{docId:'other'}];
+    if(reason==='other driver') docs.get(path)!.driverId='other';
+    if(reason==='different period') docs.get(path)!.id='x';
+    if(reason==='missing coverage') docs.delete('jsa_governed_requests/read-1');
+    if(reason==='current still open') docs.get('jsa_active_work_periods/'+activeId)!.id=period;
+    if(reason==='missing invoice') docs.delete('invoices/invoice-1');
+    if(reason==='shift period') docs.get(path)!.shiftId='old';
+    await expect(run({operation:'end_for_job',intent})).rejects.toThrow();
+    expect(writes).toEqual([]);
+  });
