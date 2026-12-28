@@ -2,7 +2,7 @@ import * as httpsV2 from 'firebase-functions/v2/https';
 import * as admin from 'firebase-admin';
 import { requireSecureDriver } from './requireDriverAuth';
 import { commitmentDocumentId } from './operational/driverCommitment';
-import { projectDriverCommitmentState } from './operational/driverCommitmentState';
+import { currentDispatchStatuses, projectDriverCommitmentState } from './operational/driverCommitmentState';
 
 /** Owner-authenticated read; queue entries are planning state until promotion exists. */
 export const readDriverCommitmentState = httpsV2.onCall(
@@ -16,7 +16,10 @@ export const readDriverCommitmentState = httpsV2.onCall(
     const fs = admin.firestore();
     const [guard, jobs] = await Promise.all([
       fs.collection('driver_commitments').doc(commitmentDocumentId(driver.companyId, driver.driverId)).get(),
-      fs.collection('dispatches').where('driverId', '==', driver.driverId).limit(501).get(),
+      // Limit open commitments only. A driver's completed history grows without bound.
+      fs.collection('dispatches').where('driverId', '==', driver.driverId)
+        .where('companyId', '==', driver.companyId).where('status', 'in', currentDispatchStatuses)
+        .limit(501).get(),
     ]);
     if (jobs.size > 500) throw new httpsV2.HttpsError('resource-exhausted', 'driver_dispatch_scan_limit');
     try {

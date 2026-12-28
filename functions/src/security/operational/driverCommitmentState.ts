@@ -1,6 +1,7 @@
 import type { CommitmentJob, NextCommitment } from './driverCommitment';
 
-const CURRENT = new Set(['pending', 'pending_approval', 'accepted', 'in_progress', 'paused']);
+export const currentDispatchStatuses = ['pending', 'pending_approval', 'accepted', 'in_progress', 'paused'];
+const CURRENT = new Set(currentDispatchStatuses);
 
 /** Driver-visible plan only. A next project is not an executable WB-T job. */
 export function projectDriverCommitmentState(input: {
