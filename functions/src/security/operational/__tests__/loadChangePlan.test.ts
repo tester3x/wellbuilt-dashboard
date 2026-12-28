@@ -183,3 +183,24 @@ test('a completed multi-haul does not block edits to the remaining driver PW que
   expect(planLoadChange([past,{...next,haulGroupId:'active'}],driver,request,true).ok).toBe(false);
   expect(planLoadChange([past,next],driver,{...request,expectedPendingIds:undefined},false).ok).toBe(false);
 });
+
+test('mixed builder and repeat stacks validate the exact pending set without reparenting existing groups',()=>{
+  const old={...first,dispatchLoadGroupId:'old-group'};
+  const repeat={...middle,dispatchLoadGroupId:'second-group'};
+  const active={...old,id:'working',status:'in_progress',invoiceDocId:'live',loadsCompleted:1,driverPlanId:undefined};
+  const rows=[old,repeat,last,active];
+  for(const anchorId of addition.expectedPendingIds!){
+    const plan=planLoadChange(rows,driver,{...addition,anchorId},true);
+    if(!plan.ok) throw Error(plan.reason);
+    expect(plan.children).toHaveLength(2);
+    expect(plan.bindIds ?? []).toEqual(anchorId===last.id ? [last.id] : []);
+    expect(plan.children.every(item=>item.dispatchLoadGroupId===plan.groupId)).toBe(true);
+  }
+  expect(planLoadChange(rows,driver,subtraction,true)).toMatchObject({ok:true,removeId:last.id,extraRemoveIds:[middle.id]});
+  expect(planLoadChange(rows,driver,{...addition,expectedPendingIds:[first.id]},true).ok).toBe(false);
+  for(const patch of [{status:'accepted'},{invoiceDocId:'live'},{haulGroupId:'multi'},{splitGroupId:'split'},
+    {driverId:'foreign'},{companyId:'foreign'},{disposal:'other'},{contentHash:'different'}]){
+    expect(planLoadChange([old,repeat,{...last,...patch}],driver,addition,true).ok).toBe(false);
+  }
+  expect(planLoadChange(rows,driver,addition,false).ok).toBe(false);
+});

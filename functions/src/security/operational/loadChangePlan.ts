@@ -135,10 +135,20 @@ export function planLoadChange(rows:LoadRow[], actor:LoadChangeActor, change:Loa
     return {ok:false,reason:'load_stack_changed'};
   }
   const compatibility=independentLoadKey(anchor);
-  const members=independent
-    ? rows.filter(row=>row.dispatchLoadGroupId===undefined && !complex(row) &&
-      row.loadCount===1 && isUntouchedLoad(row) && independentLoadKey(row)===compatibility)
-    : rows.filter(row=>row.id===anchor.id || row.dispatchLoadGroupId===groupId);
+  // Recompute the full visible stack in the transaction. A group ID
+  // records provenance, not which pending loads the driver can see.
+  // Keep linked history in validation, but never bind an existing group
+  // to a different one or use a historical row as an edit target.
+  const pendingMatches = scopedPending ? rows.filter(row =>
+    (row.dispatchLoadGroupId === undefined || id(row.dispatchLoadGroupId)) &&
+    !complex(row) && row.loadCount === 1 && isUntouchedLoad(row) &&
+    independentLoadKey(row) === compatibility) : [];
+  const matchingIds = new Set(pendingMatches.map(row => row.id));
+  const groups = new Set(pendingMatches.map(row => row.dispatchLoadGroupId).filter(id));
+  if (id(anchor.dispatchLoadGroupId)) groups.add(anchor.dispatchLoadGroupId);
+  const members = rows.filter(row => row.id === anchor.id || matchingIds.has(row.id) ||
+    (id(row.dispatchLoadGroupId) && groups.has(row.dispatchLoadGroupId)) ||
+    (!scopedPending && row.dispatchLoadGroupId === groupId));
   if (scopedPending) {
     const pendingIds=members.filter(row=>row.status==='pending').map(row=>row.id).sort();
     if (!isUntouchedLoad(anchor) || JSON.stringify(pendingIds)!==JSON.stringify(change.expectedPendingIds)) {
@@ -153,10 +163,12 @@ export function planLoadChange(rows:LoadRow[], actor:LoadChangeActor, change:Loa
       row.packetRevision!==anchor.packetRevision || row.contentHash!==anchor.contentHash ||
       row.policyHash!==anchor.policyHash || row.ticketSeriesId!==anchor.ticketSeriesId ||
       row.invoiceSeriesId!==anchor.invoiceSeriesId)) return {ok:false,reason:'load_group_mismatch'};
-  if (scopedPending && !independent && members.some(row=>row.status==='pending' && independentLoadKey(row)!==compatibility)) {
+  if (scopedPending && members.some(row=>row.status==='pending' && !matchingIds.has(row.id))) {
     return {ok:false,reason:'load_group_mismatch'};
   }
-  const bindIds=independent ? members.map(row=>row.id) : undefined;
+  const bindIds=independent
+    ? pendingMatches.filter(row=>row.dispatchLoadGroupId===undefined).map(row=>row.id)
+    : undefined;
   if (scopedPending && change.action==='add' && change.expectedPendingIds!.length+change.count>100) {
     return {ok:false,reason:'invalid_load_count'};
   }
