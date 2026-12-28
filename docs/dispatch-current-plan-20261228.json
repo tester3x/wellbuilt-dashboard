@@ -1,0 +1,13 @@
+{
+  "function": "readDriverCommitmentState",
+  "head": "777ffebc4ba5dadea7fc4255e89adbc6251cebcb",
+  "previous": "readdrivercommitmentstate-00001-now",
+  "oldHash": "aeef516e31b484f27c046d8be64af1785f9638cb0e3e867c5d296299ab7d7616",
+  "newHash": "c783a72a0734d524d52f960f1b70b818e43a62e74e9a805663ac35063b598c03",
+  "op": "projects/wellbuilt-sync/locations/us-central1/operations/operation-1798493757680-663b8758eaad8-ef6c7f35-51b34f64",
+  "revision": "readdrivercommitmentstate-00002-now",
+  "updated": "2026-12-28T21:36:47.855388273Z",
+  "traffic": 100,
+  "verified": true,
+  "validation": "TypeScript and projection tests passed. Live company, driver and current status query returned 10 current dispatches from 504 total. No dispatch writes."
+}
