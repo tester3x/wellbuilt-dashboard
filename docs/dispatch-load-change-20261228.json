@@ -1,0 +1,13 @@
+{
+  "function": "changeIndividualDispatchLoads",
+  "head": "eefd6fef7c89cc499a34b0793f8a6d914b22275f",
+  "previous": "changeindividualdispatchloads-00005-qit",
+  "oldHash": "d2f62ebe8bd932f608ab71c0db753356ffb6a240f9fb4ed0a655b7ee1d9a43d3",
+  "newHash": "800cd52902faca37c7a2295fc16f497c898a9965913469ca4c643418237d4f7f",
+  "op": "projects/wellbuilt-sync/locations/us-central1/operations/operation-1798485844738-663b69de8c394-4d02e477-aaa68543",
+  "revision": "changeindividualdispatchloads-00006-lef",
+  "updated": "2026-12-28T19:25:11.129983379Z",
+  "traffic": 100,
+  "verified": true,
+  "validation": "20 planner tests passed and functions TypeScript build passed. Read-only replay of five driver stacks confirmed one historical completed haul was blocking a valid addition. Only planner TS, JS and map changed in the deployed source. No queue changes submitted."
+}
