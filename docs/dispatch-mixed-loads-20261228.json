@@ -1,0 +1,13 @@
+{
+  "function": "changeIndividualDispatchLoads",
+  "head": "ab5d3f646f61c9e0ab341733ceb35e223b1a7a35",
+  "previous": "changeindividualdispatchloads-00006-lef",
+  "oldHash": "800cd52902faca37c7a2295fc16f497c898a9965913469ca4c643418237d4f7f",
+  "newHash": "998900bf0ee9795557b25c38671c7d5334c250198555503eef0af500f7b023d2",
+  "op": "projects/wellbuilt-sync/locations/us-central1/operations/operation-1798488979298-663b758be5a2a-c3de2c4e-485a04aa",
+  "revision": "changeindividualdispatchloads-00007-xip",
+  "updated": "2026-12-28T20:17:18.702056335Z",
+  "traffic": 100,
+  "verified": true,
+  "validation": "21 planner tests plus TypeScript build. Mixed pending IDs accepted from either representative using read-only Gabriel 5 replay. Original group membership retained. No queue changes submitted."
+}
