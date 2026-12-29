@@ -1974,7 +1974,7 @@ function DispatchPageInner() {
       const invoice = job.id ? verifiedDispatchInvoices[job.id] : undefined;
       return invoice && invoice.invoiceDocId === job.invoiceDocId
         ? { ...job, verifiedHaulGroupId: invoice.group, invoiceDropoff: invoice.dropoff } : job;
-    }), projects, drivers, boardProjectHauls);
+    }), projects, drivers, boardProjectHauls, recurring?.routes);
     const represented = new Set(current.map(job => job.groupId || job.id));
     const uncovered = projects.filter(project => project.status === 'active' && project.id
       && !represented.has(`project:${project.id}`) && dispatches.some(job => job.projectId === project.id))
@@ -1989,7 +1989,7 @@ function DispatchPageInner() {
           coverageUnknown: !!project.requiredBarrels && !haul?.complete };
       });
     return [...current, ...uncovered];
-  }, [dispatches, projects, drivers, boardProjectHauls, verifiedDispatchInvoices]);
+  }, [dispatches, projects, drivers, boardProjectHauls, verifiedDispatchInvoices, recurring?.routes]);
 
 
   // ─── Assign PW Job ─────────────────────────────────────────────────────────

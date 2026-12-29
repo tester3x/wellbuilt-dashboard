@@ -42,7 +42,7 @@ export interface BoardCrewMember { dispatchId: string; driverKey?: string; name:
   productionCancellation?: ProductionCancellation; untouched?: boolean;
   removalRevision: number; removalState?: string; stage?: string; destination?: string; stageUpdatedAt?: unknown; ticketNumber?: string; invoiceNumber?: string;
   pickup?: string; actualBarrels?: number }
-export interface BoardJob { id: string; title: string; kind: 'service' | 'production' | 'project';
+export interface BoardJob { recurringRoute?: boolean; id: string; title: string; kind: 'service' | 'production' | 'project';
   subtitle?: string; status?: string; driver?: string; crew?: string[]; crewMembers?: BoardCrewMember[]; groupId?: string;
   loads?: number; priority?: number; assignable?: boolean; requiredBarrels?: number; estimatedLoads?: number;
   hauledBarrels?: number; remainingBarrels?: number; needsDriver?: boolean; coverageUnknown?: boolean; requestedDrivers?: number;
@@ -141,6 +141,11 @@ export async function assignBoardCrew(
 }
 
 export interface BoardDispatchSource {
+  queued?: boolean; haulGroupId?: string; lockedForTransfer?: unknown; activeTransferRequestId?: unknown;
+  transferSourceDocId?: unknown; transferFromDriver?: unknown; transferFromDriverHash?: unknown;
+  disposalApiNo?: unknown; destinationType?: unknown; contentHash?: unknown; policyHash?: unknown;
+  commodityType?: unknown; waterTemperature?: unknown; isHeavyWater?: boolean; requestedBbls?: unknown;
+  splitBbls?: unknown; notes?: string; onsiteBy?: unknown; disposalLat?: unknown; disposalLng?: unknown;
   id?: string; status: string; reassignedTo?: string | null; companyId?: string;
   driverId?: string; driverHash?: string; driverName?: string; driverFirstName?: string;
   wellName: string; ndicWellName?: string; jobType?: string; jobTypeId?: string; packageId?: string;
@@ -183,14 +188,59 @@ export function hasActiveDriverCommitment(dispatches: BoardDispatchSource[], dri
   return dispatches.some(job => isActiveDispatchCard(job) && resolveDispatchDriver(job, drivers)?.key === driverKey);
 }
 
+// Display only. Compare individual pending PW work across driver plans. Never
+// hand a synthetic group to the load mutation API as an authoritative family.
+function pendingDriverStacks(rows: BoardDispatchSource[]) {
+  const groups = new Map<string, BoardDispatchSource[]>();
+  const clean = (s?: string) => s?.trim().toLowerCase() || '';
+  for (const j of rows) {
+    if (!j.id || !j.driverId || !j.companyId || j.source !== 'driver' || j.builderOwnership?.kind === 'staff'
+      || j.jobType !== 'pw' || !j.jobTypeId || !j.packageId || !j.packetRevision || !clean(j.ndicWellName || j.wellName)
+      || j.status !== 'pending' || j.loadCount !== 1 || j.loadsCompleted || j.type === 'transfer'
+      || j.projectId || j.splitGroupId || j.serviceGroupId || j.verifiedHaulGroupId || j.staffBatchId
+      || j.removalState || j.driverStage || j.acceptedAt || j.startedAt || j.invoiceDocId || j.ticketNumber
+      || j.sourceInvoiceDocId || j.invoiceNumber || j.lastPullPacketId || j.haulGroupId || j.lockedForTransfer
+      || j.activeTransferRequestId || j.transferSourceDocId || j.transferFromDriver || j.transferFromDriverHash) continue;
+    const key = JSON.stringify([j.companyId, j.driverId, j.queued === true, clean(j.ndicWellName || j.wellName),
+      clean(j.operator), clean(j.disposalName) || clean(j.disposal) || clean(j.hauledTo), j.disposalApiNo,
+      j.destinationType, j.jobTypeId, j.serviceType, j.packageId, j.packetRevision, j.ticketSeriesId,
+      j.invoiceSeriesId, j.contentHash, j.policyHash, j.commodityType, j.waterTemperature, j.isHeavyWater,
+      j.bbls, j.requestedBbls, j.splitBbls, j.notes?.trim() || '', j.onsiteBy, j.disposalLat, j.disposalLng]);
+    const members = groups.get(key) || [];
+    members.push(j);
+    groups.set(key, members);
+  }
+  const result = new Map<string, string>();
+  for (const members of groups.values()) {
+    if (members.length < 2 || (members[0].dispatchLoadGroupId &&
+      members.every(j => j.dispatchLoadGroupId === members[0].dispatchLoadGroupId))) continue;
+    const group = 'pending:' + JSON.stringify(members.map(j => j.id!).sort());
+    for (const j of members) result.set(j.id!, group);
+  }
+  return result;
+}
+
+function hasRecurringRoute(job: BoardDispatchSource, routes?: RecurringRoute[]) {
+  if (!routes?.length || job.source !== 'driver' || job.builderOwnership?.kind === 'staff'
+    || job.staffBatchId || job.splitGroupId || job.serviceGroupId || job.projectId || job.type === 'transfer'
+    || job.verifiedHaulGroupId || job.haulGroupId || job.sourceInvoiceDocId || job.transferFromDriver || job.transferFromDriverHash) return false;
+  const clean = (s?: string) => s?.trim().toLowerCase() || '';
+  const activity = job.jobType === 'pw' ? 'Production Water' : job.serviceType;
+  return routes.some(r => clean(r.pickup) === clean(job.ndicWellName || job.wellName)
+    && clean(r.destination) === (clean(job.disposalName) || clean(job.disposal) || clean(job.hauledTo))
+    && clean(r.operator) === clean(job.operator) && clean(r.activity) === clean(activity));
+}
+
 /** One projection for staff and driver births; Firestore document ID is the
  * identity. A repeated listener event cannot multiply the same job or loads. */
 export function projectActiveBoardDispatches(
   dispatches: BoardDispatchSource[], projects: BoardProjectSource[], drivers: DriverIdentity[],
   projectHauls: Record<string, BoardProjectHaul> = {},
+  routes: Record<string, RecurringRoute[]> = {},
 ): BoardJob[] {
   const projectById = new Map(projects.filter(project => project.id).map(project => [project.id!, project]));
   const byId = new Map(dispatches.filter(job => job.id && isActiveDispatchCard(job)).map(job => [job.id!, job]));
+  const stacks = pendingDriverStacks([...byId.values()]);
   return [...byId.values()].map(job => {
     const name = dispatchDriverDisplayName(job, drivers);
     const project = job.projectId ? projectById.get(job.projectId) : undefined;
@@ -217,10 +267,11 @@ export function projectActiveBoardDispatches(
     return {
       id: `dispatch:${job.id}`,
       loadControl: {anchorId: job.id!, count: job.loadCount || 1, removableCount: simpleLoad && untouched ? 1 : 0, eligible: simpleLoad},
-      groupId: job.dispatchLoadGroupId && job.companyId && job.driverId && !job.projectId && !job.serviceGroupId && !job.splitGroupId && !job.verifiedHaulGroupId ? `loads:${job.companyId}:${job.driverId}:${job.dispatchLoadGroupId}` : job.projectId ? `project:${job.projectId}` : job.serviceGroupId ? `service:${job.serviceGroupId}`
+      recurringRoute: hasRecurringRoute(job, routes[job.driverId || ""]),
+      groupId: stacks.get(job.id!) || (job.dispatchLoadGroupId && job.companyId && job.driverId && !job.projectId && !job.serviceGroupId && !job.splitGroupId && !job.verifiedHaulGroupId ? `loads:${job.companyId}:${job.driverId}:${job.dispatchLoadGroupId}` : job.projectId ? `project:${job.projectId}` : job.serviceGroupId ? `service:${job.serviceGroupId}`
         : job.splitGroupId ? `split:${job.splitGroupId}`
           : job.verifiedHaulGroupId && job.companyId && job.driverId
-            ? `haul:${job.companyId}:${job.driverId}:${job.verifiedHaulGroupId}` : undefined,
+            ? `haul:${job.companyId}:${job.driverId}:${job.verifiedHaulGroupId}` : undefined),
       title: project?.name || job.ndicWellName || job.wellName,
       kind: job.jobType === 'service' ? 'service' : 'production',
       subtitle: job.disposal ? `→ ${job.disposal}` : job.serviceType || job.operator || '',
@@ -266,6 +317,12 @@ export function projectActiveBoardDispatches(
  * A well name is a location, not a job identity, even on the same day. */
 export function dispatchMatchesBoardFocus(job: BoardDispatchSource, focus: string): boolean {
   if (!job.id) return false;
+  if (focus.startsWith('pending:')) {
+    try {
+      const ids: unknown = JSON.parse(focus.slice(8));
+      return Array.isArray(ids) && ids.includes(job.id) && job.status === 'pending';
+    } catch { return false; }
+  }
   if (focus.startsWith('dispatch:')) return job.id === focus.slice(9);
   if (focus.startsWith('loads:')) return !!job.dispatchLoadGroupId && !!job.companyId && !!job.driverId && focus === `loads:${job.companyId}:${job.driverId}:${job.dispatchLoadGroupId}`;
   if (focus.startsWith('project:')) return !!job.projectId && job.projectId === focus.slice(8);
