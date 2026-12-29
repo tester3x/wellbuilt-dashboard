@@ -3835,3 +3835,5 @@ export { jsaOfflineShift } from './jsaReceipt/jsaOfflineCallable';
 export {staffPhotoReviewReplies} from './security/staffPhotoReviewReplies';
 
 export {staffListRecurringRoutes} from './security/dispatchRecurringRoutes';
+
+export {saveOwnDriverSettings} from './security/saveOwnDriverSettings';
