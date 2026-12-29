@@ -1,0 +1,8 @@
+{
+  "project": "wellbuilt-sync",
+  "source": "70548c5b82f6a02cf87f7dcf81898c4792ad74cc",
+  "verifiedAt": "2026-12-29T08:07:28.373Z",
+  "liveFiles": 441,
+  "checks": "TypeScript, 632 library tests passed, 1 skipped, browser dispatch workflow, hosting gates and live verification. Earlier WhatsApp replay test failed once then passed individually and during full release.",
+  "replay": "Historical stage replay using earlier completed trips. Within ten minutes at pickup 3/5, driving to disposal 1/5, at disposal 20/23. No qualifying pickup drive forecasts. Small sample, no live driver timing validation."
+}
