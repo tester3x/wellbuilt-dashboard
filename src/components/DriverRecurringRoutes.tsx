@@ -45,8 +45,28 @@ export function useDriverRoutes(companyId: string, uid: string, ids: (string | u
   return snapshot?.scope === scope ? snapshot : undefined;
 }
 
-export function DriverRecurringRoutes({routes}: {routes?: RecurringRoute[]}) {
+export function DriverRecurringRoutes({routes, onCard = false}: {routes?: RecurringRoute[]; onCard?: boolean}) {
+  const [expanded, setExpanded] = useState(false);
   if (!routes?.length) return null;
+  if (onCard) {
+    const extra = Math.max(0, routes.length - 2);
+    return <section className="driver-routes" aria-label="Driver-created recurring routes">
+      <div className="driver-routes-title">
+        <span>DRV ∞</span>
+        {routes.length} recurring {routes.length === 1 ? 'route' : 'routes'}
+      </div>
+      <ul aria-label="Driver recurring routes">
+        {(expanded ? routes : routes.slice(0, 2)).map(({pickup, destination, activity, operator}, i) =>
+          <li key={i}>
+            <b>{pickup}</b>{destination && <> <span className="route-arrow">→</span> {destination}</>}
+            {expanded && <div className="route-meta">{[activity, operator].filter(Boolean).join(' · ')}</div>}
+          </li>)}
+      </ul>
+      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+        {expanded ? 'Show less' : extra ? 'Show ' + extra + ' more' : 'Route details'}
+      </button>
+    </section>;
+  }
   return <details className="mt-2 border-t border-slate-600/60 pt-1 text-xs text-slate-200">
     <summary className="cursor-pointer py-1 text-amber-300" title="Driver-created recurring routes • Read only">
       <span className="font-bold">DRV ∞</span> · {routes.length === 1 ? routes[0].pickup : routes.length + ' recurring routes'}

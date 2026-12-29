@@ -120,6 +120,16 @@ body {
 .dispatch-makeover .dispatch-driver-select {border:0;background:transparent;padding:0;width:100%;}
 .dispatch-makeover .dispatch-driver-select:hover:not(:disabled) {background:transparent;}
 .dispatch-makeover-card.driver-card p,.dispatch-makeover-card.driver-card small {margin:.2rem 0;}
+.driver-card .driver-routes {margin-top:.4rem;padding:.45rem .55rem;background:#17212c;border-left:3px solid #e5b65c;border-radius:.3rem;font-size:.77rem;color:#c7d5e3;line-height:1.4;overflow-wrap:anywhere;}
+.driver-routes-title {display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;font-weight:600;color:#f4d69e;}
+.driver-routes-title span {color:#221802;background:#efc56e;border-radius:.25rem;font-weight:800;padding:.04rem .35rem;}
+.driver-routes ul {list-style:none;margin:0;padding:0;}
+.driver-routes li {padding:.32rem 0;}
+.driver-routes li+li {border-top:1px solid #344356;}
+.driver-routes b {color:#f5f8fc;}
+.driver-routes .route-arrow {color:#efc56e;}
+.driver-routes .route-meta {color:#aebed0;font-size:.72rem;margin-top:.12rem;}
+.dispatch-makeover .driver-routes button {background:transparent;border:0;color:#9bdafa;font-size:.75rem;padding:.16rem 0;text-decoration:underline;text-underline-offset:3px;}
 .dispatch-driver-check {width:1rem;height:1rem;display:grid;place-items:center;flex:none;border:1px solid #83a5b5;border-radius:.22rem;color:#041c26;font-weight:900;}
 .dispatch-makeover-card.driver-card.selected .dispatch-driver-check {background:#55dafa;border-color:#55dafa;}
 .dispatch-makeover-card.driver-card.selected {outline:1px solid #55dafa;box-shadow:inset 3px 0 #55dafa;background:#263844;}

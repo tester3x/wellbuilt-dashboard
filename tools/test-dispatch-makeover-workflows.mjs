@@ -120,7 +120,7 @@ function Fixture() {
     onService={async type => {window.events.push(['choose-service',job.id,type,job.chatRequestedBbls ?? null]);}} /> : null;
   return <><DispatchMakeoverBoard drivers={[
     {key:'service',name:'Service Driver',eligible:false,onShift:true,activeJobs:0,queuedJobs:0,serviceHold:true},
-    {key:'pw',name:'Water Driver',eligible:true,onShift:true,activeJobs:1,queuedJobs:2,nextAvailableAt:12345,availabilityNote:'Est. finish ~2:30 PM'},
+    {key:'pw',name:'Water Driver',recurring:[{pickup:'Gabriel 4',destination:'Hydro Clear'},{pickup:'Kahuna 5',destination:'Alati Arnegard',activity:'Production Water',operator:'Example Operator'},{pickup:'Long Route',destination:'South'}],eligible:true,onShift:true,activeJobs:1,queuedJobs:2,nextAvailableAt:12345,availabilityNote:'Est. finish ~2:30 PM'},
     {key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0},
     {key:'d2',name:'Michael ZFold7 Burger',eligible:true,onShift:false,activeJobs:0,queuedJobs:0},
     {key:'d3',name:'Driver Day Off',eligible:false,onShift:false,activeJobs:0,queuedJobs:0}]}
@@ -192,6 +192,21 @@ try {
   assert(await page.getByText(/Est. finish ~2:30 PM · 2 queued/).isVisible());
   assert(await page.getByText('Unavailable · SW').isVisible());
   assert(await page.getByRole('button',{name:'Select Service Driver'}).isDisabled());
+  const routeCard = page.locator('.driver-card').filter({hasText:'Water Driver'});
+  const routes = routeCard.getByRole('list',{name:'Driver recurring routes'});
+  assert.deepEqual(await routes.locator('li').allTextContents(),['Gabriel 4 → Hydro Clear','Kahuna 5 → Alati Arnegard']);
+  for (const width of [344, 1280]) {
+    await page.setViewportSize({width,height:800});
+    assert(await routes.getByText('Kahuna 5').isVisible());
+    assert(await routes.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  await routeCard.getByRole('button',{name:'Show 1 more'}).click();
+  assert(await routes.getByText('Long Route').isVisible());
+  assert(await routes.getByText('Production Water · Example Operator').isVisible());
+  await routeCard.getByRole('button',{name:'Show less'}).click();
+  assert.equal(await routes.locator('li').count(),2);
+  assert(await routeCard.getByText(/2 queued/).isVisible());
+  assert.equal(await routeCard.getByRole('button',{name:'Select Water Driver'}).getAttribute('aria-pressed'),'false');
   for (const width of [1920, 1366, 1181, 1280]) {
     await page.setViewportSize({width, height:800});
     const layout = await page.locator('.dispatch-makeover-panel').evaluateAll(panels => panels.map(panel => ({

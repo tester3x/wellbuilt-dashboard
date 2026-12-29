@@ -347,7 +347,7 @@ export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], on
               driver.queuedJobs ? driver.queuedJobs + ' queued' : ''].filter(Boolean).join(' · ')}</small>
           </>}
           </button>
-          <DriverRecurringRoutes routes={driver.recurring}/>
+          <DriverRecurringRoutes routes={driver.recurring} onCard/>
         </article>)}
       </section>
       <section className="dispatch-makeover-panel available" aria-label="Available work"><header><h2><DispatchIcon name="pumpjack" /> Available Work <small>({availableCards.length})</small></h2><span>{workFilter === 'full' ? 'Full loads' : workFilter === 'partials' ? 'Partials' : 'All work'}</span></header>
