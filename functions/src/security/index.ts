@@ -115,3 +115,5 @@ export { verifyDriverSession } from './verifyDriverSession';
 
 /** Staff-only reviewed WhatsApp historical pull import. */
 export { previewHistoricalPullImport, applyHistoricalPullImport } from '../imports/pullImportCallable';
+
+export {syncDriverRouteBook} from './driverRouteBook';

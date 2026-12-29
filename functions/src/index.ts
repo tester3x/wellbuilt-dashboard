@@ -3667,6 +3667,7 @@ export {
   onQueueCurrentInvoiceWritten,
   onQueueCurrentDispatchUpdated,
   onQueueCloseReceiptCreated,
+  syncDriverRouteBook,
   readDriverCommitmentState,
   staffExternalAssignmentDelivery,
   staffIndependentDispatchJobs,
