@@ -1,0 +1,7 @@
+{
+  "project": "wellbuilt-sync",
+  "source": "a8efa9f4f97ff6da1f2535125dbf2b11b82f3bd1",
+  "verifiedAt": "2026-12-29T07:44:32.51Z",
+  "liveFiles": 441,
+  "checks": "627 tests passed, one superseded skip. Hosting gates passed. Chromium fixture with production CSS confirmed matching heights and first card offsets at 1181, 1280, 1366 and 1920px. Synthetic mixed shifts and eligibility checks. No return forecast supplied by live dispatch."
+}
