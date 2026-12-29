@@ -184,6 +184,19 @@ try {
   const page = await browser.newPage();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.locator('.driver-card').first().waitFor();
+  for (const width of [1920, 1366, 1181, 1280]) {
+    await page.setViewportSize({width, height:800});
+    const layout = await page.locator('.dispatch-makeover-panel').evaluateAll(panels => panels.map(panel => ({
+      header: panel.querySelector('header').getBoundingClientRect().height,
+      top: panel.querySelector('article').getBoundingClientRect().top
+    })));
+    assert.equal(layout.length, 3);
+    for (const item of layout) {
+      assert(Math.abs(item.header-layout[0].header)<1 && Math.abs(item.top-layout[0].top)<1,
+        'Headers and first cards align at '+width+'px '+JSON.stringify(layout));
+    }
+  }
   const activeCard = page.locator('.active-card').filter({hasText:'Gabriel 7'});
   const availableWell = page.locator('.job-card').filter({hasText:'Gabriel 4'});
   const driverRequest = page.locator('.job-card[data-work-type="request"]').filter({hasText:'Gabriel 6'});

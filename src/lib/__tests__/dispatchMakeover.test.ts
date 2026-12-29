@@ -261,3 +261,16 @@ test('verified multi-haul groups only same tenant, driver, and open-invoice link
     [['Gabriel 4', 'T-0004', 'I-0004', 65], ['Gabriel 5', 'T-0005', 'I-0005', undefined]]);
   assert.equal(projected.length, 3);
 });
+
+test('on-shift work and blocked drivers precede unknown and confirmed off-shift drivers', () => {
+  const base = {eligible:true,onShift:true,activeJobs:0,queuedJobs:0};
+  const rows = [
+    {...base,key:'off',name:'A',onShift:false},
+    {...base,key:'blocked',name:'B',eligible:false},
+    {...base,key:'unknown',name:'C',onShift:false,shiftUnknown:true},
+    {...base,key:'queued',name:'D',queuedJobs:1},
+    {...base,key:'available',name:'Z'},
+    {...base,key:'working',name:'E',activeJobs:1,nextAvailableAt:500}
+  ];
+  assert.deepEqual(sortBoardDrivers(rows).map(r=>r.key),['available','working','queued','blocked','unknown','off']);
+});

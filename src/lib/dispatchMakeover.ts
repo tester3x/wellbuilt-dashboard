@@ -11,6 +11,7 @@ export interface BoardDriver {
   name: string;
   eligible: boolean;
   onShift: boolean;
+  shiftUnknown?: boolean;
   activeJobs: number;
   queuedJobs: number;
   currentWork?: string;
@@ -23,7 +24,12 @@ export interface BoardDriver {
 /** Free eligible drivers precede busy drivers; an unknown return time is never
  * presented as a forecast. Off-shift drivers remain visible at the bottom. */
 export function sortBoardDrivers<T extends BoardDriver>(rows: T[]): T[] {
-  const group = (row: BoardDriver) => !row.eligible || !row.onShift ? 2 : row.activeJobs ? 1 : 0;
+  const group = (row: BoardDriver) => {
+    if (row.shiftUnknown) return 3;
+    if (!row.onShift) return 4;
+    if (!row.eligible) return 2;
+    return row.activeJobs || row.queuedJobs ? 1 : 0;
+  };
   return [...rows].sort((a, b) => {
     const tier = group(a) - group(b);
     if (tier) return tier;
@@ -31,7 +37,7 @@ export function sortBoardDrivers<T extends BoardDriver>(rows: T[]): T[] {
       const eta = (a.nextAvailableAt ?? Infinity) - (b.nextAvailableAt ?? Infinity);
       if (Number.isFinite(eta) && eta) return eta;
       if (Number.isFinite(a.nextAvailableAt ?? Infinity) !== Number.isFinite(b.nextAvailableAt ?? Infinity))
-        return a.nextAvailableAt == null ? 1 : -1;
+        return Number.isFinite(a.nextAvailableAt) ? -1 : 1;
     }
     return a.name.localeCompare(b.name) || a.key.localeCompare(b.key);
   });

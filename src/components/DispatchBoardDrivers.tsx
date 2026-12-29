@@ -1,17 +1,23 @@
 'use client';
 import { DriverRecurringRoutes } from './DriverRecurringRoutes';
+import {sortBoardDrivers} from '@/lib/dispatchMakeover';
 import {useState} from 'react';
 export interface DispatchBoardDriverRow {
   recurring?: import('@/lib/dispatchMakeover').RecurringRoute[];
   key:string; name:string; shift:string; currentWork:string; stage:string;
-  queued:number; active:number; canSelect:boolean;
+  queued:number; active:number; eligible?:boolean; canSelect:boolean;
 }
 // Presentation only; identity, shift authority and permissions come from Dispatch.
 export function DispatchBoardDrivers({rows,selected,onSelect,loading}:{rows:DispatchBoardDriverRow[];
   selected:Set<string>;onSelect:(key:string)=>void;loading:boolean}){
   const [search,setSearch]=useState('');
   const [filter,setFilter]=useState('all');
-  const visible=rows.filter(r=>(filter==='all'||(filter==='working'?r.active>0:r.shift==='On shift'&&r.active===0))&&
+  const sorted = sortBoardDrivers(rows.map(row => ({
+    ...row, eligible: row.eligible ?? true,
+    onShift: row.shift === 'On shift', shiftUnknown: row.shift === 'Shift status unavailable',
+    activeJobs: row.active, queuedJobs: row.queued
+  })));
+  const visible=sorted.filter(r=>(filter==='all'||(filter==='working'?r.active>0:r.shift==='On shift'&&r.active===0))&&
     `${r.name} ${r.currentWork}`.toLowerCase().includes(search.toLowerCase()));
   return <section className="dispatch-board-drivers" aria-label="Driver roster">
     <div className="flex flex-wrap items-center justify-between gap-2 mb-2"><h3 className="text-base font-semibold text-white">Drivers &amp; active work</h3>

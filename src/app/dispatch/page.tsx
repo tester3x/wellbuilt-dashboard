@@ -3807,7 +3807,7 @@ function DispatchPageInner() {
             const current = active[0];
             const shift = driverShiftDot(driver).title;
             return { key: driver.key, name: operationalDriverName(driver),
-              onShift: shift === 'On shift', eligible: !preDispatchBlocked(driver, builderShiftDate, shift),
+              onShift: shift === 'On shift', shiftUnknown: shift === 'Shift status unavailable', eligible: !preDispatchBlocked(driver, builderShiftDate, shift),
               activeJobs: active.length, queuedJobs: 0, recurring: recurringFor(driver),
               currentWork: current?.ndicWellName || current?.wellName || '',
               currentStage: current?.driverStage?.replace(/_/g, ' ') || current?.status?.replace(/_/g, ' '),
@@ -5583,11 +5583,12 @@ function DispatchPageInner() {
                     const jobs=dispatches.filter(job=>isActiveDispatchCard(job)&&resolveDispatchDriver(job,drivers)?.key===driver.key);
                     const active=jobs.filter(job=>job.status==='accepted'||job.status==='in_progress'||job.status==='paused');
                     const current=active[0];
-                    return {key:driver.key,recurring:recurringFor(driver),name:driver.legalName||driver.displayName,shift:driverShiftDot(driver).title,
+                    const eligible = !preDispatchBlocked(driver,builderShiftDate,driverShiftDot(driver).title);
+                    return {key:driver.key,eligible,recurring:recurringFor(driver),name:driver.legalName||driver.displayName,shift:driverShiftDot(driver).title,
                       currentWork:current?`${current.wellName}${current.disposal?' → '+current.disposal:''}`:'',
                       stage:current?`${(current.driverStage||current.status).replace(/_/g,' ')}${active.length>1?' · '+active.length+' active jobs':''}`:'',
                       queued:jobs.length-active.length,active:active.length,
-                      canSelect:canCreateDispatch&&!preDispatchBlocked(driver,builderShiftDate,driverShiftDot(driver).title)&&(builderTab==='pw'||builderTab==='sw')};
+                      canSelect:canCreateDispatch&&eligible&&(builderTab==='pw'||builderTab==='sw')};
                   })}
                   selected={builderTab==='sw'?swDriverHashes:new Set(assignDriverHash?[assignDriverHash]:[])}
                   loading={driversLoading||!dispatchesLoaded}
