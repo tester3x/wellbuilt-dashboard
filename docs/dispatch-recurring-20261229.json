@@ -1,0 +1,16 @@
+{
+  "project": "wellbuilt-sync",
+  "source": "62d2f85f05a20db2181496235628ae740e8efaf4",
+  "verifiedAt": "2026-12-29T07:12:46.606Z",
+  "liveFiles": 441,
+  "functionSource": "e3ce6ff7a86b376be6071cba9c3f23c51ac6a59d",
+  "functions": [
+    "staffListRecurringRoutes",
+    "readDriverCommitmentState",
+    "syncDriverRouteBook",
+    "changeIndividualDispatchLoads"
+  ],
+  "region": "us-central1",
+  "functionHash": "307eee24ed245cc6768c0df7f769c0997d01cf45",
+  "verification": "All four ACTIVE, unsigned calls refused 401. Hybrid roster fixtures, permission checks, server tests and hosting gates passed. Dashboard 625 passed, 1 obsolete test skipped. WBT 599 verified on S24 and Fold, no active recurring cards on Fold account at check. No mode or dispatch data changes."
+}
