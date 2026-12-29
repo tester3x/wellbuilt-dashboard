@@ -1,4 +1,5 @@
 'use client';
+import { DriverRecurringRoutes } from './DriverRecurringRoutes';
 
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { assignBoardCrew, boardStaffing, groupActiveBoardJobs, consolidateAvailableBoardJobs, sortBoardDrivers, uniqueBoardJobs, type BoardCrewMember, type BoardDriver, type BoardJob } from '@/lib/dispatchMakeover';
@@ -320,6 +321,7 @@ export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], on
             <small>{boardUpdateTime(driver.stageUpdatedAt)?.label || 'Update unavailable'} · {driver.nextAvailableAt ? 'Free ' + new Date(driver.nextAvailableAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Return unknown'}{driver.queuedJobs ? ' · ' + driver.queuedJobs + ' queued' : ''}</small>
           </>}
           </button>
+          <DriverRecurringRoutes routes={driver.recurring}/>
         </article>)}
       </section>
       <section className="dispatch-makeover-panel available" aria-label="Available work"><header><h2><DispatchIcon name="pumpjack" /> Available Work <small>({availableCards.length})</small></h2><span>{workFilter === 'full' ? 'Full loads' : workFilter === 'partials' ? 'Partials' : 'All work'}</span></header>

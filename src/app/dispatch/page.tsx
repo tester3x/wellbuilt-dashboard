@@ -66,6 +66,7 @@ import { ExternalAssignmentDeliveryPanel } from '@/components/ExternalAssignment
 import { getExternalDeliveryAccess } from '@/lib/externalAssignmentDelivery';
 import { hasIndependentDispatchPackage, hasOnlyIndependentDispatchPackage } from '@/lib/independentDispatchPackage';
 import { DetachablePane } from '@/components/DetachablePane';
+import { useDriverRoutes } from '@/components/DriverRecurringRoutes';
 import { getFirestoreDb, getFirebaseFunctions } from '@/lib/firebase';
 import { httpsCallable } from 'firebase/functions';
 import { AddPullModal } from '@/components/AddPullModal';
@@ -1804,6 +1805,9 @@ function DispatchPageInner() {
   const [pausedWellRefresh, setPausedWellRefresh] = useState(0);
   const pausedWellCompany = user && viewedCompanyId && (user.companyId === viewedCompanyId || isPlatformAdmin(user))
     && hasCapability(user, 'viewDispatch', userCompany) ? viewedCompanyId : '';
+  const recurring = useDriverRoutes(isDemoCompany ? '' : pausedWellCompany, user?.uid || '',
+    drivers.map(driver => assignmentIdentityForDriver(driver).driverId));
+  const recurringFor = (driver: (typeof drivers)[number]) => recurring?.routes[assignmentIdentityForDriver(driver).driverId || ''];
   useEffect(() => {
     if (!pausedWellCompany || boardMode !== 'overview') return;
     let live = true;
@@ -3790,6 +3794,7 @@ function DispatchPageInner() {
           )}
         </div>}
 
+        {recurring?.error && <p role="status" className="text-xs text-amber-300">Recurring routes unavailable. Retrying automatically.</p>}
         {boardMode === 'overview' && <DispatchMakeoverBoard
           drivers={drivers.map(driver => {
             const jobs = dispatches.filter(job => isActiveDispatchCard(job) && resolveDispatchDriver(job, drivers)?.key === driver.key);
@@ -3803,7 +3808,7 @@ function DispatchPageInner() {
             const shift = driverShiftDot(driver).title;
             return { key: driver.key, name: operationalDriverName(driver),
               onShift: shift === 'On shift', eligible: !preDispatchBlocked(driver, builderShiftDate, shift),
-              activeJobs: active.length, queuedJobs: 0,
+              activeJobs: active.length, queuedJobs: 0, recurring: recurringFor(driver),
               currentWork: current?.ndicWellName || current?.wellName || '',
               currentStage: current?.driverStage?.replace(/_/g, ' ') || current?.status?.replace(/_/g, ' '),
               destination: current?.driverDest || current?.hauledTo || current?.disposal || current?.disposalName,
@@ -5578,7 +5583,7 @@ function DispatchPageInner() {
                     const jobs=dispatches.filter(job=>isActiveDispatchCard(job)&&resolveDispatchDriver(job,drivers)?.key===driver.key);
                     const active=jobs.filter(job=>job.status==='accepted'||job.status==='in_progress'||job.status==='paused');
                     const current=active[0];
-                    return {key:driver.key,name:driver.legalName||driver.displayName,shift:driverShiftDot(driver).title,
+                    return {key:driver.key,recurring:recurringFor(driver),name:driver.legalName||driver.displayName,shift:driverShiftDot(driver).title,
                       currentWork:current?`${current.wellName}${current.disposal?' → '+current.disposal:''}`:'',
                       stage:current?`${(current.driverStage||current.status).replace(/_/g,' ')}${active.length>1?' · '+active.length+' active jobs':''}`:'',
                       queued:jobs.length-active.length,active:active.length,

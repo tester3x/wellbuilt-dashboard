@@ -3,7 +3,10 @@ import { dispatchDriverDisplayName, resolveDispatchDriver, type DriverIdentity }
 import { remainingDispatchLoads } from './dispatchJobStacks';
 import type { AvailableWellFacts } from './dispatchAvailableWell';
 
+export type RecurringRoute = {pickup: string; destination: string; activity: string; operator: string};
+
 export interface BoardDriver {
+  recurring?: RecurringRoute[];
   key: string;
   name: string;
   eligible: boolean;
