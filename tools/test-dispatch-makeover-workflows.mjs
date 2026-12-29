@@ -118,7 +118,10 @@ function Fixture() {
     onSelectionChange={type => setRequestTypes(previous => ({...previous,[job.id]:type}))}
     onProduction={async () => {window.events.push(['choose-pw',job.id]);}}
     onService={async type => {window.events.push(['choose-service',job.id,type,job.chatRequestedBbls ?? null]);}} /> : null;
-  return <><DispatchMakeoverBoard drivers={[{key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0},
+  return <><DispatchMakeoverBoard drivers={[
+    {key:'service',name:'Service Driver',eligible:false,onShift:true,activeJobs:0,queuedJobs:0,serviceHold:true},
+    {key:'pw',name:'Water Driver',eligible:true,onShift:true,activeJobs:1,queuedJobs:2,nextAvailableAt:12345,availabilityNote:'Est. finish ~2:30 PM'},
+    {key:'d1',name:'Driver One',eligible:true,onShift:true,activeJobs:0,queuedJobs:0},
     {key:'d2',name:'Michael ZFold7 Burger',eligible:true,onShift:false,activeJobs:0,queuedJobs:0},
     {key:'d3',name:'Driver Day Off',eligible:false,onShift:false,activeJobs:0,queuedJobs:0}]}
     planningLoadBbls={140} canManagePlanningSize={true} onSavePlanningSize={async size => window.events.push(['size',size])}
@@ -185,6 +188,10 @@ try {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.locator('.driver-card').first().waitFor();
+  assert.deepEqual((await page.locator('.driver-card .dispatch-driver-name').allTextContents()).slice(0,3), ['Driver One','Water Driver','Service Driver']);
+  assert(await page.getByText(/Est. finish ~2:30 PM · 2 queued/).isVisible());
+  assert(await page.getByText('Unavailable · SW').isVisible());
+  assert(await page.getByRole('button',{name:'Select Service Driver'}).isDisabled());
   for (const width of [1920, 1366, 1181, 1280]) {
     await page.setViewportSize({width, height:800});
     const layout = await page.locator('.dispatch-makeover-panel').evaluateAll(panels => panels.map(panel => ({

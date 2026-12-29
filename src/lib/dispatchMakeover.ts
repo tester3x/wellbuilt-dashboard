@@ -12,6 +12,9 @@ export interface BoardDriver {
   eligible: boolean;
   onShift: boolean;
   shiftUnknown?: boolean;
+  pendingPwOnly?: boolean;
+  serviceHold?: boolean;
+  availabilityNote?: string;
   activeJobs: number;
   queuedJobs: number;
   currentWork?: string;
@@ -27,7 +30,8 @@ export function sortBoardDrivers<T extends BoardDriver>(rows: T[]): T[] {
   const group = (row: BoardDriver) => {
     if (row.shiftUnknown) return 3;
     if (!row.onShift) return 4;
-    if (!row.eligible) return 2;
+    if (!row.eligible || row.serviceHold) return 2;
+    if (row.pendingPwOnly) return 0;
     return row.activeJobs || row.queuedJobs ? 1 : 0;
   };
   return [...rows].sort((a, b) => {

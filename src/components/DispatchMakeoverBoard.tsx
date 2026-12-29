@@ -333,13 +333,18 @@ export function DispatchMakeoverBoard({ drivers, available, pausedWells = [], on
           <div className="dispatch-driver-identity">
             <span className="dispatch-driver-check" aria-hidden="true">{selectedDriverKeys.includes(driver.key) ? '✓' : ''}</span>
             <strong className="dispatch-driver-name" title={driver.name}>{driver.name}</strong>
-            <span className="dispatch-driver-status">{driver.shiftUnknown ? (driver.activeJobs ? 'Assigned · shift unknown' : 'Shift unknown')
+            <span className="dispatch-driver-status">{driver.serviceHold ? (driver.onShift ? 'Unavailable · SW' : driver.shiftUnknown ? 'SW · shift unknown' : 'Off shift · SW')
+              : driver.shiftUnknown ? (driver.activeJobs ? 'Assigned · shift unknown' : 'Shift unknown')
+              : driver.onShift && driver.availabilityNote === 'Availability unknown' ? driver.availabilityNote
+              : driver.pendingPwOnly && driver.eligible ? 'No current haul'
               : driver.activeJobs ? driver.onShift ? 'On job' : 'Assigned · off shift'
               : !driver.eligible ? (driver.onShift ? 'Unavailable' : 'Off shift · unavailable') : driver.onShift ? 'Available' : 'Off shift · pre-assign'}</span>
           </div>
-          {driver.eligible && driver.activeJobs > 0 && <>
+          {(driver.eligible || driver.serviceHold) && driver.activeJobs > 0 && <>
             <p>{driver.currentWork || 'Current job unavailable'}{driver.currentStage ? ' · ' + driver.currentStage : ''}{driver.destination ? ' · ' + driver.destination : ''}</p>
-            <small>{boardUpdateTime(driver.stageUpdatedAt)?.label || 'Update unavailable'} · {driver.nextAvailableAt ? 'Free ' + new Date(driver.nextAvailableAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Return unknown'}{driver.queuedJobs ? ' · ' + driver.queuedJobs + ' queued' : ''}</small>
+            <small>{[driver.stageUpdatedAt && boardUpdateTime(driver.stageUpdatedAt)?.label,
+              !driver.serviceHold && driver.onShift && driver.availabilityNote,
+              driver.queuedJobs ? driver.queuedJobs + ' queued' : ''].filter(Boolean).join(' · ')}</small>
           </>}
           </button>
           <DriverRecurringRoutes routes={driver.recurring}/>

@@ -66,11 +66,12 @@ import { ExternalAssignmentDeliveryPanel } from '@/components/ExternalAssignment
 import { getExternalDeliveryAccess } from '@/lib/externalAssignmentDelivery';
 import { hasIndependentDispatchPackage, hasOnlyIndependentDispatchPackage } from '@/lib/independentDispatchPackage';
 import { DetachablePane } from '@/components/DetachablePane';
+import { driverAvailability, finishSamples, type Availability } from '@/lib/dispatchAvailability';
 import { useDriverRoutes } from '@/components/DriverRecurringRoutes';
 import { getFirestoreDb, getFirebaseFunctions } from '@/lib/firebase';
 import { httpsCallable } from 'firebase/functions';
 import { AddPullModal } from '@/components/AddPullModal';
-import { collection, addDoc, getDocs, getDoc, getDocFromServer, setDoc, query, where, orderBy, Timestamp, doc, updateDoc, onSnapshot, deleteDoc } from 'firebase/firestore';
+import { collection, limit, addDoc, getDocs, getDoc, getDocFromServer, setDoc, query, where, orderBy, Timestamp, doc, updateDoc, onSnapshot, deleteDoc } from 'firebase/firestore';
 import { loadDisposals, searchDisposals, type NdicWell, loadOperators, searchOperators, type NdicOperator, loadWellsForOperator } from '@/lib/firestoreWells';
 import { loadCompanyById, updateCompanyFields } from '@/lib/companySettings';
 import { listNumberSeries, MANAGED_SERIES_SERVICE_ENABLED, type CustomerSeriesDefault, type NumberSeriesRow } from '@/lib/numberSeries';
@@ -1969,6 +1970,56 @@ function DispatchPageInner() {
       }, () => { if (mounted) setVerifiedDispatchInvoices(prev => ({ ...prev, [dispatchId]: { invoiceDocId } })); }));
     return () => { mounted = false; unsubs.forEach(unsub => unsub()); };
   }, [makeoverHaulLinks]);
+  // Read recent company history only when a PW haul needs an estimate.
+  // Retain timing samples in this page only. Clock ticks never re-query invoices.
+  const historyScope = JSON.stringify([user?.uid, pausedWellCompany]);
+  const [finishHistory, setFinishHistory] = useState<{scope:string; samples:ReturnType<typeof finishSamples>}>();
+  const needsHistory = !!pausedWellCompany && !isDemoCompany && dispatchesLoaded && !readErrors.dispatches &&
+    dispatches.some(row => row.companyId === pausedWellCompany && row.jobType === 'pw'
+      && (row.status === 'accepted' || row.status === 'in_progress') && !!row.driverStage);
+  useEffect(() => {
+    if (!needsHistory || finishHistory?.scope === historyScope) return;
+    let disposed = false;
+    const history = query(collection(getFirestoreDb(), 'invoices'), where('companyId','==',pausedWellCompany),
+      where('createdAt','>=',Timestamp.fromMillis(Date.now()-14*86400000)), orderBy('createdAt','desc'), limit(120));
+    getDocs(history).then(snap => {
+      if (disposed) return;
+      const samples = finishSamples(snap.docs.map(d=>({...d.data(),id:d.id})),pausedWellCompany);
+      setFinishHistory({scope:historyScope,samples});
+    }).catch(()=>{ if (!disposed) setFinishHistory({scope:historyScope,samples:[]}); });
+    return ()=>{ disposed=true; };
+  }, [historyScope, pausedWellCompany, needsHistory, finishHistory?.scope]);
+
+  const rosterWork = useMemo(() => {
+    const work = new Map<string,DispatchJob[]>();
+    for (const row of dispatches) {
+      if (!isActiveDispatchCard(row)) continue;
+      const owner = resolveDispatchDriver(row, drivers);
+      if (!owner) continue;
+      const rows = work.get(owner.key) || [];
+      rows.push(row);
+      work.set(owner.key, rows);
+    }
+    return work;
+  },[dispatches,drivers]);
+
+  function availabilityFor(driver: (typeof drivers)[number], jobs: DispatchJob[]): Availability {
+    const rows = jobs.map(row=>{
+      const link = row.id ? verifiedDispatchInvoices[row.id] : undefined;
+      return link && link.invoiceDocId===row.invoiceDocId
+        ? {...row, verifiedHaulGroupId:link.group, hauledTo:link.dropoff || row.hauledTo} : row;
+    });
+    const state = driverAvailability(rows,recurringFor(driver) || [],
+      finishHistory?.scope===historyScope ? finishHistory.samples : [], pausedWellCompany,asOfMs);
+    if (state.serviceHold) return state;
+    if (!dispatchesLoaded || readErrors.dispatches || recurring?.error ||
+        (pausedWellCompany && !isDemoCompany && !recurring && assignmentIdentityForDriver(driver).driverId)) {
+      return {queueCount:state.queueCount, availabilityNote:'Availability unknown', incomplete:true};
+    }
+    if (driverShiftDot(driver).title !== 'On shift') return {queueCount:state.queueCount};
+    return state;
+  }
+
   const makeoverActive = useMemo<BoardJob[]>(() => {
     const current = projectActiveBoardDispatches(dispatches.map(job => {
       const invoice = job.id ? verifiedDispatchInvoices[job.id] : undefined;
@@ -3797,7 +3848,8 @@ function DispatchPageInner() {
         {recurring?.error && <p role="status" className="text-xs text-amber-300">Recurring routes unavailable. Retrying automatically.</p>}
         {boardMode === 'overview' && <DispatchMakeoverBoard
           drivers={drivers.map(driver => {
-            const jobs = dispatches.filter(job => isActiveDispatchCard(job) && resolveDispatchDriver(job, drivers)?.key === driver.key);
+            const jobs = rosterWork.get(driver.key) || [];
+            const availability = availabilityFor(driver,jobs);
             // Pending work is already committed to this driver. Do not show the
             // driver as free or describe that commitment as a safe next-job queue.
             const active = [...jobs].sort((a, b) => {
@@ -3807,8 +3859,8 @@ function DispatchPageInner() {
             const current = active[0];
             const shift = driverShiftDot(driver).title;
             return { key: driver.key, name: operationalDriverName(driver),
-              onShift: shift === 'On shift', shiftUnknown: shift === 'Shift status unavailable', eligible: !preDispatchBlocked(driver, builderShiftDate, shift),
-              activeJobs: active.length, queuedJobs: 0, recurring: recurringFor(driver),
+              onShift: shift === 'On shift', shiftUnknown: shift === 'Shift status unavailable', eligible: !availability.serviceHold && !availability.incomplete && !preDispatchBlocked(driver, builderShiftDate, shift),
+              ...availability, activeJobs: active.length, queuedJobs: availability.queueCount, recurring: recurringFor(driver),
               currentWork: current?.ndicWellName || current?.wellName || '',
               currentStage: current?.driverStage?.replace(/_/g, ' ') || current?.status?.replace(/_/g, ' '),
               destination: current?.driverDest || current?.hauledTo || current?.disposal || current?.disposalName,
@@ -5580,14 +5632,15 @@ function DispatchPageInner() {
               <div data-dashboard-scroll="dispatch-jobs" className="dispatch-jobs-body p-3">
                 {rightPanelTab==='jobs'&&<DispatchBoardDrivers
                   rows={drivers.map(driver=>{
-                    const jobs=dispatches.filter(job=>isActiveDispatchCard(job)&&resolveDispatchDriver(job,drivers)?.key===driver.key);
+                    const jobs=rosterWork.get(driver.key) || [];
+                    const availability=availabilityFor(driver,jobs);
                     const active=jobs.filter(job=>job.status==='accepted'||job.status==='in_progress'||job.status==='paused');
                     const current=active[0];
-                    const eligible = !preDispatchBlocked(driver,builderShiftDate,driverShiftDot(driver).title);
-                    return {key:driver.key,eligible,recurring:recurringFor(driver),name:driver.legalName||driver.displayName,shift:driverShiftDot(driver).title,
+                    const eligible = !availability.serviceHold && !availability.incomplete && !preDispatchBlocked(driver,builderShiftDate,driverShiftDot(driver).title);
+                    return {...availability,key:driver.key,eligible,recurring:recurringFor(driver),name:driver.legalName||driver.displayName,shift:driverShiftDot(driver).title,
                       currentWork:current?`${current.wellName}${current.disposal?' → '+current.disposal:''}`:'',
                       stage:current?`${(current.driverStage||current.status).replace(/_/g,' ')}${active.length>1?' · '+active.length+' active jobs':''}`:'',
-                      queued:jobs.length-active.length,active:active.length,
+                      queued:availability.queueCount,active:active.length,
                       canSelect:canCreateDispatch&&eligible&&(builderTab==='pw'||builderTab==='sw')};
                   })}
                   selected={builderTab==='sw'?swDriverHashes:new Set(assignDriverHash?[assignDriverHash]:[])}
