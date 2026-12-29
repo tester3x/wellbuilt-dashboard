@@ -1,0 +1,12 @@
+{
+  "checked": "2026-12-29T06:22:51.4646325Z",
+  "region": "us-central1",
+  "source": "74cdaee2b9ef0401bd512273fef045b753760d7a",
+  "functions": [
+    "syncDriverRouteBook",
+    "readDriverCommitmentState"
+  ],
+  "project": "wellbuilt-sync",
+  "firebaseFunctionsHash": "e7d4e21d1e91ebd0f75585f79baf1b6dd27c8053",
+  "verification": "Both ACTIVE. Anonymous POST 401 for each. TS, driverRouteBook, 17 Jest tests and isolated edit handler checks passed. No production data edits in checks."
+}
