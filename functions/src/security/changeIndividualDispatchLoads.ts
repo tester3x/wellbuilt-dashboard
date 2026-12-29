@@ -46,8 +46,16 @@ export async function executeIndividualLoadChange(db:Firestore, actor:LoadChange
     const company=companySnap.data();
     if (!company) return refuse('company_unavailable');
     if (actor.kind==='driver' && company.liveDispatchSync===false) return refuse('dispatch_authority_required');
+    // Independent drivers can resize their own exact pending stack only.
+    // Preserve the hybrid assignment policy and all transaction fences.
+    const independentStack=actor.kind==='driver' && !('liveDispatchSync' in company) &&
+      !!change.expectedPendingIds?.every(id=>{
+        const row=driverRows.docs.find(doc=>doc.id===id)?.data();
+        return row?.source==='driver' && row.companyId===actor.companyId && row.driverId===actor.driverId &&
+          row.builderOwnership?.kind==='driver' && row.builderOwnership.actorId===actor.driverId;
+      });
     const plan=planLoadChange(driverRows.docs.map(doc=>({...doc.data(),id:doc.id})),actor,change,
-      company.liveDispatchSync===true);
+      company.liveDispatchSync===true || independentStack);
     if (!plan.ok) return refuse(plan.reason);
     const selector=packetRefFromDispatch(plan.anchor);
     if (!selector.ok) return refuse(selector.reason);

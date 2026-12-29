@@ -3833,3 +3833,5 @@ export { driverJobExceptions, reviewJobExceptions } from './security/jobExceptio
 export { jsaOffShiftPeriod } from './jsaReceipt/jsaOffShiftPeriod';
 export { jsaOfflineShift } from './jsaReceipt/jsaOfflineCallable';
 export {staffPhotoReviewReplies} from './security/staffPhotoReviewReplies';
+
+export {staffListRecurringRoutes} from './security/dispatchRecurringRoutes';
