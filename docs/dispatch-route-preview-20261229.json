@@ -1,0 +1,7 @@
+{
+  "project": "wellbuilt-sync",
+  "source": "5b59e5ce08001171b392e20cd027c31454d1c32e",
+  "verifiedAt": "2026-12-29T10:17:12.269Z",
+  "liveFiles": 441,
+  "checks": "TypeScript, 632 library tests passed, 1 skipped, responsive browser workflow, hosting gates. Live signed-in driver card showed both route pairs with Route details collapsed and 9 queued."
+}
