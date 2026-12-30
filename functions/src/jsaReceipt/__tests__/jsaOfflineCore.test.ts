@@ -20,6 +20,11 @@ test('full read requires authored signature and all frozen assessment switches',
  const snapshot={prepared:{r:true},locationAcks:{},locations:[],stepsAcknowledged:true,stepAcks:{s:true},ppeSelected:{},ppeOtherItems:[],notes:'',pusher:'',otherInfo:'',printedName:'Test Driver',signature:{mimeType:'image/png',data:Buffer.from([137,80,78,71,13,10,26,10,1]).toString('base64')}};
  const e={...event,kind:'read',fullReadId:undefined,assessmentHash:'h',snapshot};delete e.fullReadId;
  expect(run(grant,e).method).toBe('read');
+ const withEquipment=(extra:object)=>run(grant,{...e,snapshot:{...snapshot,truckNumber:'101',formDate:'2026-12-30',...extra}});
+ expect(withEquipment({trailerNumber:'TR-1'}).snapshot?.snapshot).toEqual({...snapshot,truckNumber:'101',trailerNumber:'TR-1',formDate:'2026-12-30'});
+ expect(withEquipment({trailerNumber:''}).method).toBe('read');
+ for(const extra of [{trailerNumber:123},{trailerNumber:'X'.repeat(33)},{unknownKey:true},{trailerNumber:'TR-1',signature:null}])
+  expect(()=>withEquipment(extra)).toThrow('invalid_signed_read');
  expect(()=>run(grant,{...e,snapshot:{...snapshot,prepared:{r:false}}})).toThrow('incomplete_read');
  expect(()=>run(grant,{...e,snapshot:{...snapshot,stepAcks:{}}})).toThrow('incomplete_read');
  expect(()=>run(grant,{...e,snapshot:{...snapshot,signature:{mimeType:'image/png',data:'not-a-png'}}})).toThrow('invalid_signed_read');

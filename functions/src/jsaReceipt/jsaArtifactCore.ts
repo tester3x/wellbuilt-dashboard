@@ -17,10 +17,10 @@ export const JSA_SNAPSHOT_MAX_JSON_CHARS = 180_000;
 const SNAPSHOT_KEYS = [
   'prepared', 'locationAcks', 'locations', 'stepsAcknowledged', 'stepAcks',
   'ppeSelected', 'ppeOtherItems', 'notes', 'pusher', 'otherInfo', 'printedName',
-  'signature', 'truckNumber', 'formDate',
+  'signature', 'truckNumber', 'trailerNumber', 'formDate',
 ] as const;
 const LIMITS = { mapKeys: 40, locations: 24, locationItem: 120, ppeOther: 16, ppeOtherItem: 80,
-  notes: 4000, pusher: 120, otherInfo: 2000, printedName: 120, truckNumber: 32 };
+  notes: 4000, pusher: 120, otherInfo: 2000, printedName: 120, truckNumber: 32, trailerNumber: 32 };
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
@@ -42,6 +42,7 @@ export interface GovernedSnapshot {
   printedName: string;
   signature: { mimeType: 'image/png'; data: string };
   truckNumber?: string;
+  trailerNumber?: string;
   formDate?: string;
 }
 
@@ -124,6 +125,7 @@ export function parseArtifactInput(data: unknown): ArtifactDecision<{ requestId:
     signature: { mimeType: 'image/png', data: sig.data },
   };
   if (s.truckNumber !== undefined) { const x = boundedString(s.truckNumber, 'truckNumber', LIMITS.truckNumber); if (!x.ok) return x; if (x.value) snapshot.truckNumber = x.value; }
+  if (s.trailerNumber !== undefined) { const x = boundedString(s.trailerNumber, 'trailerNumber', LIMITS.trailerNumber); if (!x.ok) return x; if (x.value) snapshot.trailerNumber = x.value; }
   if (s.formDate !== undefined) { if (typeof s.formDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s.formDate)) return fail('malformed', 'formDate'); snapshot.formDate = s.formDate; }
   return { ok: true, value: { requestId: root.requestId, snapshot, signatureBytes } };
 }
