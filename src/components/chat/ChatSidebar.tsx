@@ -8,7 +8,7 @@ import { AnnouncementMessage } from './AnnouncementMessage';
 import { selectChatMessageText } from '@/lib/chatTextSelection';
 
 import { useEffect, useRef, useState, useCallback } from 'react';
-import {Priority} from '@/components/DispatchInbox';
+import {Priority} from '@/components/DispatchPriority';
 import { watchStaffChat, watchStaffChatCompany, staffChatCall, sendStaffChat } from '@/lib/staffChatClient';
 import { useAuth } from '@/contexts/AuthContext';
 import { hasCapability } from '@/lib/auth';

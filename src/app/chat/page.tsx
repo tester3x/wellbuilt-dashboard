@@ -18,7 +18,7 @@ import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import { useAuth } from '@/contexts/AuthContext';
 import { hasCapability } from '@/lib/auth';
 import { getFirestoreDb } from '@/lib/firebase';
-import {Priority} from '@/components/DispatchInbox';
+import {Priority} from '@/components/DispatchPriority';
 import { watchStaffChat, watchStaffChatCompany, staffChatCall, sendStaffChat, chatIntentId } from '@/lib/staffChatClient';
 import {
   type ChatThread,

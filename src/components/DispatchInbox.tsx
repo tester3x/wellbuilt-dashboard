@@ -7,10 +7,7 @@ import {staffChatCall,chatIntentId} from '@/lib/staffChatClient';
 type Job={id?:string;driverId?:string;driverHash:string;wellName:string;status:string};
 type Driver={key:string;driverId?:string;displayName:string;phone?:string;active?:boolean};
 type Row={id:string;driverId:string;kind:string;priority:string;sent:number;due:number;opened:number;ack:number;delivered:number;audio:string;required:boolean;resolved:boolean;text:string;revision:number};
-export function Priority({value,change}:{value:string;change:(v:string)=>void}){
- return <select aria-label="Driver notification" className="rounded border border-slate-600 bg-slate-900 text-xs text-white p-2" value={value} onChange={e=>change(e.target.value)}>
- <option value="normal">Normal</option><option value="ack">Require acknowledgment</option><option value="urgent">Urgent + voice</option></select>
-}
+import {Priority} from './DispatchPriority';
 export function DispatchInbox({companyId,drivers,jobs,canSend,canRedirect}:{companyId:string;drivers:Driver[];jobs:Job[];canSend:boolean;canRedirect:boolean}){
  const [rows,setRows]=useState<Row[]>([]),[now,setNow]=useState(Date.now()),[error,setError]=useState(false);
  const [driver,setDriver]=useState(''),[job,setJob]=useState(''),[text,setText]=useState(''),[level,setLevel]=useState('normal');
