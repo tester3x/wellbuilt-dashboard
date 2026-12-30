@@ -68,14 +68,14 @@ export function watchStaffChat(data: Record<string, unknown>, onRows: (rows: any
 
 /** Persist the exact send identity before attempting delivery. Failed responses
  * keep the same ID for automatic reconnect retries instead of duplicating it. */
-type Pending = { clientId: string; threadId: string; text: string; companyId: string; queuedAt: string };
+type Pending = { noticePriority?: string; clientId: string; threadId: string; text: string; companyId: string; queuedAt: string };
 const queueKey = (uid: string) => `wb_staff_chat_v1:${uid}`;
 let draining: Promise<void> | null = null;
-export async function sendStaffChat(threadId: string, text: string, companyId: string): Promise<void> {
+export async function sendStaffChat(threadId: string, text: string, companyId: string, noticePriority='normal'): Promise<void> {
   const owner = getFirebaseAuth().currentUser;
   if (!owner) throw new Error('Sign in to send messages');
   const key = queueKey(owner.uid), rows: Pending[] = JSON.parse(localStorage.getItem(key) || '[]');
-  rows.push({ threadId, text, companyId, clientId: chatIntentId(), queuedAt: new Date().toISOString() });
+  rows.push({ threadId, text, companyId, noticePriority, clientId: chatIntentId(), queuedAt: new Date().toISOString() });
   localStorage.setItem(key, JSON.stringify(rows));
   void flushStaffChat();
 }

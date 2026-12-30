@@ -3814,6 +3814,7 @@ export {platformIssueDeviceAccount,platformExchangeDeviceAccount,platformRevokeD
 export { reportDriverSyncAlert, adminListSyncAlerts } from './security/officeSyncAlerts';
 
 export { staffLoadTransfers } from './security/staffLoadTransfers';
+export { captureDispatchNotice, driverDispatchNotices, staffDispatchNotices } from './security/dispatchNotices';
 export { staffChat } from './security/staffChat';
 export { chatDispatchAssignmentSettings } from './security/chatDispatchAssignmentSettings';
 export { onChatDispatchRequestCreated } from './security/chatDispatchAuto';

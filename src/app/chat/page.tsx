@@ -18,6 +18,7 @@ import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import { useAuth } from '@/contexts/AuthContext';
 import { hasCapability } from '@/lib/auth';
 import { getFirestoreDb } from '@/lib/firebase';
+import {Priority} from '@/components/DispatchInbox';
 import { watchStaffChat, watchStaffChatCompany, staffChatCall, sendStaffChat, chatIntentId } from '@/lib/staffChatClient';
 import {
   type ChatThread,
@@ -202,6 +203,7 @@ function ChatPageInner() {
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [filter, setFilter] = useState<FilterKey>('all');
   const [paneMessages, setPaneMessages] = useState<Record<string, ChatMessage[]>>({});
+  const [priorities,setPriorities]=useState<Record<string,string>>({});
   const [paneInputs, setPaneInputs] = useState<Record<string, string>>({});
   const [showDriverPicker, setShowDriverPicker] = useState(false);
   const [showGroupCreator, setShowGroupCreator] = useState(false);
@@ -699,14 +701,14 @@ function ChatPageInner() {
     const db = getFirestoreDb();
     if (!db) return;
     try {
-      await sendStaffChat(threadId, text, companyId || '');
+      await sendStaffChat(threadId, text, companyId || '',priorities[threadId]||'normal');setPriorities(v=>({...v,[threadId]:'normal'}));
     } catch (err) {
       console.error('[ChatPage] sendInPane failed', err);
       // Restore the unsent text so it isn't silently lost.
       setPaneInputs((prev) => ({ ...prev, [threadId]: text }));
       setToastMsg('Message failed to send. Check your access.');
     }
-  }, [paneInputs, myParticipantId, user, userCompany, companyId]);
+  }, [priorities, paneInputs, myParticipantId, user, userCompany, companyId]);
 
   // --- Start chat with driver (creates thread if needed, returns thread ID) ---
   const [newConversationScope, setNewConversationScope] = useState<'dispatch' | 'private'>('dispatch');
@@ -1742,6 +1744,7 @@ function ChatPageInner() {
               </ChatMessageViewport>
 
               {thread?.permanent && <p className="px-3 py-2 text-xs text-[#FFD700] bg-[#211d08]">Post to all drivers, including off shift. Each driver must acknowledge.</p>}
+              {threadId?.startsWith('dispatch_')&&!thread?.permanent&&canSendChat&&<Priority value={priorities[threadId]||'normal'} change={v=>setPriorities(p=>({...p,[threadId]:v}))}/>}
               {/* Input */}
               <div className="flex items-center gap-2 px-2 py-1.5 border-t border-gray-800 bg-[#0d0d0d] flex-shrink-0">
                 <div className="flex-1 flex items-end gap-1">

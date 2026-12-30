@@ -2,6 +2,7 @@
 import { canChooseHotWater, freshWaterFields } from '@/lib/freshWater';
 import { FreshWaterRate } from '@/components/FreshWaterRate';
 import {DispatchBoardDrivers} from '@/components/DispatchBoardDrivers';
+import { DispatchInbox } from '@/components/DispatchInbox';
 import { DispatchMakeoverBoard } from '@/components/DispatchMakeoverBoard';
 import { fillEmptyDraftField, parseJobRequest } from '@/lib/dispatchJobRequestParser';
 import { activeDispatchDropoff, actualCompletedInvoiceBarrels, dispatchMatchesBoardFocus, hasActiveDriverCommitment, projectActiveBoardDispatches, projectBarrelProgress, resolveBoardChatWell, type BoardCrewMember, type BoardJob, type ProductionCancellation } from '@/lib/dispatchMakeover';
@@ -3846,6 +3847,9 @@ function DispatchPageInner() {
         </div>}
 
         {recurring?.error && <p role="status" className="text-xs text-amber-300">Recurring routes unavailable. Retrying automatically.</p>}
+        {boardMode==='overview' && user && viewedCompanyId && user.companyId===viewedCompanyId && hasCapability(user,'viewChat') &&
+          <DispatchInbox key={user.uid+':'+viewedCompanyId} companyId={viewedCompanyId} drivers={drivers} jobs={dispatches}
+            canSend={hasCapability(user,'sendChat')} canRedirect={canCreateDispatch}/>}
         {boardMode === 'overview' && <DispatchMakeoverBoard
           drivers={drivers.map(driver => {
             const jobs = rosterWork.get(driver.key) || [];

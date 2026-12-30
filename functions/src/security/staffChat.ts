@@ -1,3 +1,4 @@
+import {notice,noticeRef,voiceWake} from './dispatchNotices';
 import {isWhatsappLevelsId, whatsappLevelsId, whatsappLevelsThread, readWhatsappLevels} from './whatsappLevels';
 import { announcementThread, handleAnnouncement, isAnnouncementId } from './dispatchAnnouncements';
 import * as https from 'firebase-functions/v2/https';
@@ -254,17 +255,37 @@ export const staffChat = https.onCall({ timeoutSeconds: 30, memory: '256MiB', en
   }
   const clientId = key(data.clientId), text = String(data.text || '').trim();
   if (!text || text.length > 4000) throw new https.HttpsError('invalid-argument', 'Message must contain 1–4000 characters');
+  const priority=data.noticePriority??'normal', jobId=data.redirectJobId||'';
+  const driver=snapshot.get('driverId');
+  if(!['normal','ack','urgent'].includes(priority)||((jobId||priority!=='normal')&&
+    (!dispatchAccess||!governedId(threadId)||snapshot.get('audience')!=='dispatch_team')))throw new https.HttpsError('invalid-argument','Select a dispatch team driver');
+  if(jobId)await requireTrustedCompanyCapability(request.auth?.uid,'createDispatch');
   const message = ref.collection('messages').doc(`c_${clientId}`);
-  return db.runTransaction(async tx => {
+  const sent=await db.runTransaction(async tx => {
     const [thread, previous] = await Promise.all([tx.get(ref), tx.get(message)]);
     if (!admits(thread.data(), threadId)) throw new https.HttpsError('permission-denied', 'Thread company changed');
     if (previous.exists) {
-      if (previous.get('senderId') !== participant || previous.get('text') !== text) throw new https.HttpsError('permission-denied', 'Message identity conflict');
+      if (previous.get('senderId') !== participant || previous.get('text') !== text || (previous.get('noticePriority')||'normal')!==priority || (previous.get('redirectJobId')||'')!==jobId) throw new https.HttpsError('permission-denied', 'Message identity conflict');
       return { ok: true, messageId: message.id, duplicate: true };
     }
     const preview = { text, senderId: participant, senderName: name, timestamp: stamp(), type: 'text' };
-    tx.create(message, { ...preview, createdAt: stamp(), clientId });
+    if(governedId(threadId)&&driver&&thread.get('driverId')===driver){
+      const target=noticeRef(staff.companyId,driver,jobId?'redirect:'+jobId:threadId+':'+message.id);
+      let revision=1;
+      if(jobId){
+        const job=await tx.get(db.collection('dispatches').doc(key(jobId)));
+        if(job.get('companyId')!==staff.companyId||(job.get('driverId')||job.get('driverHash'))!==driver||
+           !['pending','accepted','paused','in_progress'].includes(job.get('status')))throw new https.HttpsError('failed-precondition','Assignment changed');
+        const prior=await tx.get(target);
+        revision=Math.max(Date.now(),(prior.get('revision')||0)+1);
+      }
+      tx.set(target,{...notice(staff.companyId,driver,jobId?'redirect':'chat',text,priority,revision,jobId),
+        audioId:noticeRef(staff.companyId,driver,threadId+':'+message.id).id,privateUid:thread.get('audience')==='private_driver'?staff.uid:null});
+    }
+    tx.create(message, { ...preview, createdAt: stamp(), clientId, noticePriority:priority,redirectJobId:jobId });
     tx.update(ref, { lastMessage: preview, updatedAt: stamp(), [`lastRead.${participant}`]: stamp() });
-    return { ok: true, messageId: message.id };
+    return { ok: true, messageId: message.id,duplicate:false };
   });
+  if(priority==='urgent'&&!sent.duplicate)await voiceWake(staff.companyId,driver,noticeRef(staff.companyId,driver,threadId+':'+message.id).id,!!jobId).catch(()=>console.warn('Voice wake unavailable'));
+  return sent;
 });

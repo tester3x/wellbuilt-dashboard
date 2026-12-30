@@ -8,6 +8,7 @@ import { AnnouncementMessage } from './AnnouncementMessage';
 import { selectChatMessageText } from '@/lib/chatTextSelection';
 
 import { useEffect, useRef, useState, useCallback } from 'react';
+import {Priority} from '@/components/DispatchInbox';
 import { watchStaffChat, watchStaffChatCompany, staffChatCall, sendStaffChat } from '@/lib/staffChatClient';
 import { useAuth } from '@/contexts/AuthContext';
 import { hasCapability } from '@/lib/auth';
@@ -108,6 +109,7 @@ export function ChatSidebar({ visible, onClose, userId, onUnreadChange }: ChatSi
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [messageScope, setMessageScope] = useState('');
   const visibleMessages = messageScope === `${companyId}:${selectedThreadId}` ? messages : [];
+  const [priorities,setPriorities]=useState<Record<string,string>>({});
   const [inputText, setInputText] = useState('');
   const [sendError, setSendError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterKey>('all');
@@ -219,14 +221,14 @@ export function ChatSidebar({ visible, onClose, userId, onUnreadChange }: ChatSi
 
     setInputText('');
     try {
-      await sendStaffChat(selectedThreadId, text, companyId || '');
+      await sendStaffChat(selectedThreadId, text, companyId || '',priorities[selectedThreadId]||'normal');setPriorities(v=>({...v,[selectedThreadId]:'normal'}));
     } catch (err) {
       console.error('[Chat] send failed', err);
       // Restore the unsent text so it isn't silently lost.
       setInputText(text);
       setSendError('Message failed to send. Check your access.');
     }
-  }, [inputText, selectedThreadId, myParticipantId, user, userCompany, companyId]);
+  }, [priorities, inputText, selectedThreadId, myParticipantId, user, userCompany, companyId]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -461,7 +463,8 @@ export function ChatSidebar({ visible, onClose, userId, onUnreadChange }: ChatSi
           </ChatMessageViewport>
 
           {selectedThread.permanent && <p className="px-3 py-2 text-xs text-[#FFD700] bg-[#211d08]">Post to all drivers, including off shift. Each driver must acknowledge.</p>}
-          {/* Input */}
+          {selectedThreadId?.startsWith('dispatch_')&&!selectedThread?.permanent&&canSendChat&&<Priority value={priorities[selectedThreadId]||'normal'} change={v=>setPriorities(p=>({...p,[selectedThreadId]:v}))}/>}
+              {/* Input */}
           <div className="border-t border-gray-700 px-3 py-2 bg-[#111] flex flex-col gap-1 flex-shrink-0">
             {sendError && (
               <p className="text-[11px] text-red-400 px-1">{sendError}</p>
