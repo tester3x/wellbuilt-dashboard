@@ -13,6 +13,13 @@ const valid=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,160}
 const live=(j:any)=>j&&['pending','accepted','in_progress','paused'].includes(j.status);
 const route=(j:any)=>String(j?.hauledTo||j?.disposal||j?.destination||'').trim();
 const owner=(j:any)=>j?.driverId||j?.driverHash;
+// An assignment can remain pending after a redirect has been acknowledged.
+// Keep mutable instructions only on the latest redirect and in the job drawer.
+export function assignmentSummary(row:any,redirect:boolean){
+ const well=row.ndicWellName||row.wellName;
+ return (redirect?[well,route(row)||'Destination changed. Review the job drawer.']:
+   [well,row.serviceType,'Open the job drawer for current details.']).filter(Boolean).join(' · ').slice(0,4000);
+}
 export const captureDispatchNotice=onDocumentWritten({document:'dispatches/{job}',retry:true},async event=>{
  const change=event.data;if(!change)return;
  const before=change.before.data(),after=change.after.data(),id=event.params.job;
@@ -41,7 +48,7 @@ export const captureDispatchNotice=onDocumentWritten({document:'dispatches/{job}
    cleanup();
    const version=change.after.updateTime!.toMillis();
    if((old.get('revision')||0)>=version)return;
-   const text=[row.ndicWellName||row.wellName,route(row),row.serviceType,row.notes].filter(Boolean).join(' · ').slice(0,4000);
+   const text=assignmentSummary(row,redirect);
    tx.set(ref,notice(row.companyId,owner(row),kind,text||'Review the job drawer',redirect?'ack':'normal',version,id));
  });
 });

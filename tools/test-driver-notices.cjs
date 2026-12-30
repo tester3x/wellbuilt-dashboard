@@ -1,5 +1,8 @@
 const assert=require('node:assert/strict')
-const {receiptPatch,notice}=require('../functions/lib/security/dispatchNotices')
+const {receiptPatch,notice,assignmentSummary}=require('../functions/lib/security/dispatchNotices')
+const job={wellName:'Example well',hauledTo:'Previous destination',notes:'Old instruction'}
+assert.doesNotMatch(assignmentSummary(job,false),/Previous destination|Old instruction/)
+assert.match(assignmentSummary({...job,hauledTo:'New destination'},true),/New destination/)
 for (const [kind,priority,minutes] of [['service','normal',15],['chat','normal',null],['redirect','urgent',5],['pw','normal',null],['chat','ack',15]]){
  const row=notice('one','driver',kind,'test',priority,2)
  assert.equal(row.followUpMinutes,minutes)
