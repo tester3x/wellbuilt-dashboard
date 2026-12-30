@@ -1,4 +1,4 @@
-import {notice,noticeRef,voiceWake} from './dispatchNotices';
+import {notice,noticeRef,voiceWake} from './noticeWriter';
 import {isWhatsappLevelsId, whatsappLevelsId, whatsappLevelsThread, readWhatsappLevels} from './whatsappLevels';
 import { announcementThread, handleAnnouncement, isAnnouncementId } from './dispatchAnnouncements';
 import * as https from 'firebase-functions/v2/https';
