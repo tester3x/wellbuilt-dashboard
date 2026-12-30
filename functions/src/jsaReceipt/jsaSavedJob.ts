@@ -1,3 +1,4 @@
+import {displayStops} from './jsaStopDisplay';
 import {jsaNumber} from './jsaNumber';
 import {parseAuthPrincipal, requireAudience, decideInvoiceJobFields} from './jsaReceiptCore';
 import {parseArtifactInput} from './jsaArtifactCore';
@@ -54,8 +55,9 @@ export async function readSavedJobJsa(deps:SavedJobDeps,auth:{uid?:string|null;c
   add(original?{wellName:original.wellName,jobType:original.commodityType||original.jobType,dropOff:original.hauledTo||original.disposal}:read,read.jobRef,read.completedAtMs);
   for(const location of snapshot.value.snapshot.locations||[])
     if(!coveredJobs.some(job=>job.wellName===location))add({wellName:location,jobType:read.jobType},read.jobRef,read.completedAtMs);
-  for(const stop of stops)if(stop.fullReadId===read.requestId&&['acknowledged','scope_read'].includes(stop.method)
-    && Number.isFinite(stop.recordedAtMs)&&stop.recordedAtMs>=read.completedAtMs&&stop.job)
+  const linkedStops=stops.filter(stop=>stop.fullReadId===read.requestId&&['acknowledged','scope_read'].includes(stop.method)
+    && Number.isFinite(stop.recordedAtMs)&&stop.recordedAtMs>=read.completedAtMs&&stop.job);
+  for(const stop of await displayStops(linkedStops,p,ref=>ref===b.jobRef?Promise.resolve(invoice):deps.invoice(ref)))
     add(stop.job,stop.jobRef,stop.recordedAtMs);
   return {...base,jsaPeriodId:read.binding?.jsaPeriodId||null,coveredJobs,fullRead:{requestId:read.requestId,jobRef:read.jobRef,completedAt:new Date(read.completedAtMs).toISOString(),snapshot:snapshot.value.snapshot}};
 }

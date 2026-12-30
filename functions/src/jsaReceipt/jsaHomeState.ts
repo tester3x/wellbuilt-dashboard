@@ -1,11 +1,12 @@
+import {displayStops} from './jsaStopDisplay';
 import {jsaNumber} from './jsaNumber';
 import {decideInvoiceJobFields} from './jsaReceiptCore';
 import {parseArtifactInput} from './jsaArtifactCore';
-import {offShiftJsaExpired,OFF_SHIFT_JSA_WINDOW_MS} from './jsaWorkPeriod';
+import {matchesOffShiftPeriod,offShiftJsaExpired,OFF_SHIFT_JSA_WINDOW_MS} from './jsaWorkPeriod';
 type Row=Record<string,any>;
 export type HomeDeps={
   nowMs?():number;
-  shift():Promise<{state:'none'|'open'|'unverifiable';periodId?:string}>;
+  shift():Promise<{state:'none'|'open'|'unverifiable';periodId?:string;lastClosedShiftId?:string|null}>;
   activeOffShiftPeriod?():Promise<Row|null>;
   list(collection:string,shiftId:string,periodIds:string[]):Promise<Row[]>;
   artifact(id:string):Promise<Row|null>;
@@ -27,10 +28,10 @@ export async function readJsaHomeState(deps:HomeDeps,owner:{companyId:string;dri
   const period=await deps.activeOffShiftPeriod?.();
   if(!period)return {...base,action:'new',active:null};
   if(!owned(period))throw Error('scope_or_size');
-  if(period.state!=='open'||period.shiftId!=null)return {...base,action:'new',active:null};
+  if(!matchesOffShiftPeriod(period,shift.lastClosedShiftId))return {...base,action:'new',active:null};
   if(typeof period.id!=='string'||!/^[a-f0-9]{48}$/.test(period.id))throw Error('scope_or_size');
   if(!Number.isFinite(period.createdAtMs))throw Error('scope_or_size');
-  if(offShiftJsaExpired({shiftId:null,createdAtMs:period.createdAtMs},deps.nowMs?.()??Date.now()))
+  if(offShiftJsaExpired({shiftId:period.shiftId,createdAtMs:period.createdAtMs},deps.nowMs?.()??Date.now()))
    return {...base,action:'new',active:null,offShiftWindowExpired:true};
   periods=[period];
  }else{
@@ -38,7 +39,8 @@ export async function readJsaHomeState(deps:HomeDeps,owner:{companyId:string;dri
   periods=checked(await deps.list('jsa_work_periods',shift.periodId,[])).filter(r=>r.shiftId===shift.periodId&&r.state==='open');
  }
  const scopeShift=shift.state==='open'?shift.periodId!:'';
- const scopeBase={...base,...(shift.state==='none'?{jsaPeriodId:periods[0].id,offShiftExpiresAtMs:periods[0].createdAtMs+OFF_SHIFT_JSA_WINDOW_MS}:{})};
+ const scopeBase={...base,...(shift.state==='none'?{jsaPeriodId:periods[0].id,
+  ...(periods[0].shiftId===null?{offShiftExpiresAtMs:periods[0].createdAtMs+OFF_SHIFT_JSA_WINDOW_MS}:{})}:{})};
  const ids=periods.map(r=>r.id);if(ids.length>20)throw Error('scope_or_size');
  const [requests,standalone]=await Promise.all(['jsa_governed_requests','standalone'].map(c=>deps.list(c,scopeShift,ids).then(checked)));
  const inScope=(r:Row)=>r.binding?.jsaPeriodId?ids.includes(r.binding.jsaPeriodId):shift.state==='open'&&(r.binding?.associatedPeriodId===scopeShift||r.binding?.periodId===scopeShift);
@@ -75,7 +77,7 @@ export async function governedJsaDocument(deps:HomeDeps,owner:{companyId:string;
   const activity=(v:Row)=>String(v.commodityType||v.jobType||'');
   const originalJob=job?{wellName:String(job.wellName||''),jobType:activity(job),dropOff:String(job.hauledTo||job.disposal||'')}:null;
   const coveredJobs=[...(originalJob?[{...originalJob,jobRef:r.jobRef,recordedAtMs:r.completedAtMs,method:'read_and_acknowledged'}]:[]),
-    ...[...acks,...coverage].filter(x=>x.fullReadId===r.requestId&&['acknowledged','scope_read'].includes(x.method)&&Number.isFinite(x.recordedAtMs)&&x.recordedAtMs>=r.completedAtMs&&x.job)
+    ... (await displayStops([...acks,...coverage].filter(x=>x.fullReadId===r.requestId&&['acknowledged','scope_read'].includes(x.method)&&Number.isFinite(x.recordedAtMs)&&x.recordedAtMs>=r.completedAtMs&&x.job),owner,deps.job))
       .map(x=>({jobRef:x.jobRef,wellName:String(x.job.wellName||''),jobType:String(x.job.jobType||''),dropOff:String(x.job.dropOff||''),recordedAtMs:x.recordedAtMs,method:x.method}))]
     .sort((a,b)=>a.recordedAtMs-b.recordedAtMs||String(a.jobRef).localeCompare(String(b.jobRef)));
 

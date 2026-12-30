@@ -15,7 +15,10 @@ export const jsaHomeState=https.onCall({timeoutSeconds:30,memory:'256MiB',enforc
  if(!await checkRateLimit({bucket:'jsa_home_state',key:request.auth!.uid,limit:90,windowMs:600000}))throw new https.HttpsError('resource-exhausted','retry_later');
  const db=admin.firestore(),store=shiftJsaSummaryStore(db),hash=(s:string)=>createHash('sha256').update(s).digest('hex');
  try{return await readJsaHomeState({
-  shift:async()=>decideResolve(((await db.doc('driver_shift_authority/'+owner.driverId).get()).data()||null) as ShiftAuthorityRecord|null,owner),
+  shift:async()=>{
+   const authority=((await db.doc('driver_shift_authority/'+owner.driverId).get()).data()||null) as ShiftAuthorityRecord|null;
+   return {...decideResolve(authority,owner),lastClosedShiftId:authority?.lastClosedPeriodId};
+  },
   activeOffShiftPeriod:async()=>{
    const key=hash(JSON.stringify([owner.companyId,owner.driverId]));
    const snap=await db.doc('jsa_active_work_periods/'+key).get();
