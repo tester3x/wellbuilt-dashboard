@@ -2,12 +2,24 @@
 import {useEffect,useState} from 'react';
 import {httpsCallable} from 'firebase/functions';
 import {getFirebaseFunctions,getFirebaseAuth} from '@/lib/firebase';
-import {staffChatCall,chatIntentId} from '@/lib/staffChatClient';
+import {staffChatCall,chatIntentId,watchStaffChatCompany} from '@/lib/staffChatClient';
 
 type Job={id?:string;driverId?:string;driverHash:string;wellName:string;status:string};
 type Driver={key:string;driverId?:string;displayName:string;phone?:string;active?:boolean};
 type Row={id:string;driverId:string;kind:string;priority:string;sent:number;due:number;opened:number;ack:number;delivered:number;audio:string;required:boolean;resolved:boolean;text:string;revision:number};
 import {Priority} from './DispatchPriority';
+// Platform accounts select an operating company. Only show this company's
+// recipients when staffChat independently confirms the same tenant.
+export function ScopedDispatchInbox({verifyCompany,...props}:React.ComponentProps<typeof DispatchInbox>&{verifyCompany:boolean}){
+ const [confirmed,setConfirmed]=useState('');
+ const [failed,setFailed]=useState(false);
+ useEffect(()=>{
+  if(!verifyCompany)return;
+  return watchStaffChatCompany(id=>{setConfirmed(id);setFailed(false)},()=>setFailed(true));
+ },[verifyCompany,props.companyId]);
+ if(verifyCompany&&confirmed!==props.companyId)return failed?<p role="status">Could not verify driver alerts. Retrying…</p>:null;
+ return <DispatchInbox {...props}/>;
+}
 export function DispatchInbox({companyId,drivers,jobs,canSend,canRedirect}:{companyId:string;drivers:Driver[];jobs:Job[];canSend:boolean;canRedirect:boolean}){
  const [rows,setRows]=useState<Row[]>([]),[now,setNow]=useState(Date.now()),[error,setError]=useState(false);
  const [driver,setDriver]=useState(''),[job,setJob]=useState(''),[text,setText]=useState(''),[level,setLevel]=useState('normal');
