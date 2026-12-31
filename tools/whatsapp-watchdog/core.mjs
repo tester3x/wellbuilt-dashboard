@@ -1,3 +1,4 @@
+import {contextViews} from './report-context.mjs';
 import {combinedPullTimes} from './combined-times.mjs';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
@@ -22,12 +23,12 @@ export function header(timestamp,author,body){
 export class Queue{
  constructor(directory){this.directory=directory;mkdirSync(directory,{recursive:true});this.file=path.join(directory,'queue.json');try{this.data=JSON.parse(readFileSync(this.file,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;this.data={version:1,messages:{}};}if(this.data.version!==1)throw Error('Unsupported queue version');}
  save(){const tmp=this.file+'.tmp';writeFileSync(tmp,JSON.stringify(this.data),{mode:0o600});renameSync(tmp,this.file);}
- ingest({id,channel,chat,options={},deleted=false,senderId,photoEvidence,photoPending=false,body,author,timestamp}){
+ ingest({id,channel,chat,unsafeContext,options={},deleted=false,senderId,photoEvidence,photoPending=false,body,author,timestamp}){
  if(!id||!channel||typeof chat!=='string'||chat.length>2000000)throw Error('Invalid message');
  const key=hash(channel+'\0'+id),previous=this.data.messages[key];
  if(previous?.photoOnly&&!deleted&&!photoEvidence)return {duplicate:true};
  const digest=hash(chat+'\0'+deleted+'\0'+JSON.stringify(options)+'\0'+(senderId||'')+(photoEvidence?JSON.stringify([photoEvidence,photoPending]):''));
- if(previous?.digest===digest)return {duplicate:true};
+ if(previous?.digest===digest){if(unsafeContext&&!previous.unsafeContext){previous.unsafeContext=true;this.save();}return {duplicate:true};}
  const post=splitChat(chat)[0];
  let postedAt='';if(post)try{postedAt=chatTimestamp(post.date,post.time);}catch{}
  if(photoEvidence)postedAt=new Date(timestamp*1000).toISOString();
@@ -41,7 +42,7 @@ export class Queue{
   const old=previous.rows.find(r=>r.id===row.id),d=this.data.deliveries?.[row.id];
   if(!row.issues.length&&old?.issues.some(i=>i.includes('daylight-saving time'))&&d?.status==='review'&&!d.identity&&!d.review&&d.issues?.every(i=>i.includes('daylight-saving time')||i==='Invalid stated pull time'))delete this.data.deliveries[row.id];
  }
- this.data.messages[key]={key,id,channel,chat,digest,senderId:senderId||previous?.senderId||null,rows,notices,deleted,edited:!!previous&&(previous.edited||!sameBody||!!previous.postedAt&&previous.postedAt!==postedAt),postedAt,author:photoEvidence?author:post?.author||'',body:photoEvidence?body:post?.body||chat,updatedAt:new Date().toISOString(),...(photoEvidence||previous?.photoOnly?{photoOnly:true,photoPending}: {})};
+ this.data.messages[key]={contextEligible:previous?!!previous.contextEligible:typeof unsafeContext==="boolean",unsafeContext:!!(unsafeContext||previous?.unsafeContext),key,id,channel,chat,digest,senderId:senderId||previous?.senderId||null,rows,notices,deleted,edited:!!previous&&(previous.edited||!sameBody||!!previous.postedAt&&previous.postedAt!==postedAt),postedAt,author:photoEvidence?author:post?.author||'',body:photoEvidence?body:post?.body||chat,updatedAt:new Date().toISOString(),...(photoEvidence||previous?.photoOnly?{photoOnly:true,photoPending}: {})};
  if(photoEvidence){
   this.data.deliveries??={};
   const delivery=this.data.deliveries[rows[0].id];
@@ -51,11 +52,29 @@ export class Queue{
  this.save();return {duplicate:false,rows:rows.length,notices:notices.length};
  }
  reparseChannels(channelOptions){
+ const views=contextViews(this.data.messages,channelOptions,this.data.deliveries);
  let changed=false;
  for(const message of Object.values(this.data.messages)){
   const options=channelOptions[message.channel];
   if(!options||message.deleted||message.edited||message.photoOnly||message.id.startsWith('export:'))continue;
-  let rows=parsePullChat(message.chat,{...options,levelNotation:'feet_inches'}).map(row=>({...row,id:message.key+':'+row.id})).map(row=>{const d=this.data.deliveries?.[row.id];return d&&(['duplicate','excluded','archived','before_activation'].includes(d.status)||(d.status==='complete'&&!d.needsReview))?message.rows.find(old=>old.id===row.id)||row:row;});
+  const view=views.get(message.key);
+  if(message.contextChat&&!view&&message.rows.some(r=>this.data.deliveries?.[r.id]?.identity||this.data.deliveries?.[r.id]?.review))continue;
+  let rows=parsePullChat(view?.chat||message.chat,{...options,levelNotation:'feet_inches'}).map(row=>({...row,id:message.key+':'+row.id})).map(row=>{const d=this.data.deliveries?.[row.id];return d&&(['duplicate','excluded','archived','before_activation'].includes(d.status)||(d.status==='complete'&&!d.needsReview))?message.rows.find(old=>old.id===row.id)||row:row;});
+  if(view||message.contextChat){
+   const r=message.rows[0],x=rows[0],d=this.data.deliveries?.[r?.id];
+   if(!r||d?.identity||d?.review||d&&!d.contextPending)continue;
+   const valid=view?.chat&&rows.length===1&&x.id===r.id&&!x.issues.length&&(!view.partner||
+    x.wellName===view.well&&x.dateTimeUTC===message.postedAt&&Math.round(x.tankLevelFeet*12)===view.top&&Math.round(x.bottomLevelFeet*12)===view.bottom&&x.bblsTaken===view.qty);
+   const issue=view?.issue||(!valid?'Check split report or well alias':null);
+   if(!valid)rows=message.rows;
+   if(issue){
+    this.data.deliveries??={};
+    if(d?.issues?.[0]!==issue){this.data.deliveries[r.id]={status:'review',contextPending:true,issues:[issue]};changed=true;}
+   }else if(d?.contextPending){delete this.data.deliveries[r.id];changed=true;}
+   if(message.contextChat!==(valid?view.chat:undefined)||message.contextPartner!==view?.partner){
+    message.contextChat=valid?view.chat:undefined;message.contextPartner=view?.partner;changed=true;
+   }
+  }
   const estimated=combinedPullTimes({...message,rows},this.data);if(estimated)rows=estimated.map(row=>{const d=this.data.deliveries?.[row.id];return d&&(['duplicate','excluded','archived','before_activation'].includes(d.status)||(d.status==='complete'&&!d.needsReview)||d.review)?message.rows.find(old=>old.id===row.id)||row:row;});
    if(JSON.stringify(rows)!==JSON.stringify(message.rows)){message.rows=rows;changed=true;}
   for(const row of rows){const delivery=this.data.deliveries?.[row.id];

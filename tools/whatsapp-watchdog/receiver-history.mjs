@@ -74,7 +74,7 @@ export async function collectReceiver({ids, checkpoints, now, pairedPhotoChannel
       if (pairPhotos && m.type==='image' && m.pairedMediaType==='SD_IMAGE_PARENT' &&
           !photoMediaId && now-Number(m.t)<90) continue;
       if ((m.type !== 'image' && typeof m.body !== 'string') || !Number.isFinite(Number(m.t)) || Number(m.t) < since) continue;
-      messages.push({id:m.id._serialized || m.id.id, channel:id, timestamp:Number(m.t), fromMe:!!m.id.fromMe,
+      messages.push({unsafeContext:!!(m.isForwarded||m.forwardingScore||m.isQuotedMsg||m.quotedMsg||m.quotedStanzaID||m.lastEditKey||m.lastEditSenderTimestampMs||m.type!=="chat"),id:m.id._serialized || m.id.id, channel:id, timestamp:Number(m.t), fromMe:!!m.id.fromMe,
         senderId:(typeof m.id?.participant === 'string' ? m.id.participant : m.id?.participant?._serialized) ||
           (typeof m.author === 'string' ? m.author : m.author?._serialized) || null,
         author:m.notifyName || m.author?._serialized || m.from?._serialized || 'Driver', body:m.type==='image'?(m.caption||''):m.body, photoMediaId, image:m.type==='image', deleted:m.type === 'revoked'});

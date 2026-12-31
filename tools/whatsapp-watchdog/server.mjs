@@ -83,7 +83,7 @@ async function pollReceiver(){
     : download(m.id))?.catch(e=>{error=e.message;});
    continue;
   }
-  queue.ingest({id:m.id,channel:m.channel,chat:header(m.timestamp*1000,m.author,m.body),options:{...selected.options,wellNames:(transport.wells||[]).filter(w=>w.channels?.includes(selected.id)).map(w=>w.wellName)},deleted:m.deleted,senderId:m.senderId});}
+  queue.ingest({unsafeContext:m.unsafeContext,id:m.id,channel:m.channel,chat:header(m.timestamp*1000,m.author,m.body),options:{...selected.options,wellNames:(transport.wells||[]).filter(w=>w.channels?.includes(selected.id)).map(w=>w.wellName)},deleted:m.deleted,senderId:m.senderId});}
  if(!paused){queue.data.receiverCheckpoints={...queue.data.receiverCheckpoints,...result.covered};queue.save();}
  }catch(e){if(client===pollClient){error='Receiver not ready: '+String(e?.message||e);if(state==='Connected')state='Syncing WhatsApp';}}
  finally{if(client===pollClient)polling=false;}
@@ -111,12 +111,12 @@ const workerReportTimer=setInterval(()=>{if(workerCoordinator&&transport.secret)
 });},30000);workerReportTimer.unref();
 function status(){return {reviewCorrectionsEnabled:true,receiverControl:control,remoteReviewError:remoteReviews.error,remotePhotoInboxError:photoInbox.error,remotePhotoInboxEnabled:queue.data.remotePhotoInboxEnabled===true,reviewAlerts:{enabled:!!queue.data.reviewAlerts?.enabled,groupId:queue.data.reviewAlerts?.groupId||'',lastSentAt:queue.data.reviewAlerts?.lastSentAt||null,error:alerts.error},state,paused,error,qr,channels,chats,receiverMode,lastReceiverCheck,receiverGroups,transportStatus:transport.status,wellLifecycle:transport.wells||[],enabledAt:transport.config?.enabledAt,deliveries:queue.data.deliveries||{},livePosts:queue.liveFeed(channels.map(c=>c.id)),...queue.snapshot()};}
 function respond(res,code,value,type='application/json'){res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'"});res.end(type==='application/json'?JSON.stringify(value):value);}
-async function capture(m,deleted=false){const channelId=m.fromMe?m.to:m.from;if(await commands.receive({id:m.id._serialized||m.id.id,channel:channelId,body:m.body,timestamp:m.timestamp,fromMe:m.fromMe,senderId:m.id?.participant?._serialized||m.author||null,deleted},(id,body)=>client.sendMessage(id,body),{state,paused,transportStatus:transport.status}))return;if(paused)return;const configured=channels.find(c=>c.id===channelId);if(!configured)return;const senderId=m.id?.participant?._serialized||m.author||null;if(isIgnoredSender(senderIgnoreRules,channelId,senderId))return;
+async function capture(m,deleted=false,edited=false){const channelId=m.fromMe?m.to:m.from;if(await commands.receive({id:m.id._serialized||m.id.id,channel:channelId,body:m.body,timestamp:m.timestamp,fromMe:m.fromMe,senderId:m.id?.participant?._serialized||m.author||null,deleted},(id,body)=>client.sendMessage(id,body),{state,paused,transportStatus:transport.status}))return;if(paused)return;const configured=channels.find(c=>c.id===channelId);if(!configured)return;const senderId=m.id?.participant?._serialized||m.author||null;if(isIgnoredSender(senderIgnoreRules,channelId,senderId))return;
  if(!deleted&&m.type==='image'&&(isTallgrassChannel(configured)||isChordPhotoChannel(configured))){
   // History polling resolves linked SD and HD media before enqueueing the post.
   return;
  }
- queue.ingest({id:m.id._serialized||m.id.id,channel:configured.id,chat:header(m.timestamp*1000,m.author||m.from,m.body||''),options:configured.options,deleted,senderId});}
+ queue.ingest({unsafeContext:!!(edited||m.isForwarded||m.forwardingScore||m.hasQuotedMsg||m.type!=="chat"),id:m.id._serialized||m.id.id,channel:configured.id,chat:header(m.timestamp*1000,m.author||m.from,m.body||''),options:configured.options,deleted,senderId});}
 async function connect(){if(client||restartingReceiver)return;const {Client,LocalAuth}=require('whatsapp-web.js');
  client=new Client({userAgent:false,authStrategy:createProfileAuth(LocalAuth,{dataPath:path.join(directory,'session')},()=>console.log('[receiver-auth] WhatsApp logged out; preserving live browser profile for QR relinking.')),puppeteer:{headless:true,timeout:120000,executablePath:process.env.WBC_CHROME_PATH||'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'}});
  const current=client;let authenticated=false;state='Connecting';error='';
@@ -131,7 +131,7 @@ async function connect(){if(client||restartingReceiver)return;const {Client,Loca
  client.on('auth_failure',()=>{if(client!==current)return;state='Authentication failed';error='Relink WhatsApp using QR.';});
  client.on('disconnected',reason=>{if(client!==current)return;state=reason==='LOGOUT'?'Authentication failed':'Disconnected';error=reason==='LOGOUT'?'WhatsApp revoked this link. Scan QR to relink.':'';qr='';});
  const receive=m=>{if(client!==current)return;void capture(m).catch(e=>{error=e.message;});};
- client.on('message_create',receive);client.on('message_edit',receive);
+ client.on('message_create',receive);client.on('message_edit',m=>{if(client===current)void capture(m,false,true).catch(e=>{error=e.message;});});
  client.on('message_revoke_everyone',(after,before)=>{if(client===current)void capture(before||after,true).catch(e=>{error=e.message;});});
  client.initialize().catch(e=>{if(client===current){error=String(e?.message||e);state='Connection failed';}});
 }
