@@ -71,6 +71,15 @@ test('same replacement event id counts once and corrections retain prior values'
   expect(list.replacements[0].corrections[0].previous.actualCost).toBe(14);
 });
 
+test('shared part association requires explicit confirmed fitment',async()=>{
+  mockStore.set(`${root}/equipment/truck122`,{companyId:'demo',equipmentId:'truck122',equipmentTypeId:'truck',unitNumber:'122',active:true});
+  const first=await call(request('savePart',{equipmentId:'truck121',part:cap}));
+  await expect(call(request('savePart',{equipmentId:'truck122',part:cap}))).rejects.toMatchObject({code:'failed-precondition'});
+  const second=await call(request('savePart',{equipmentId:'truck122',part:cap,confirmSharedFitment:true}));
+  expect(second.part.id).toBe(first.part.id);
+  expect(second.part.equipmentIds).toEqual(['truck121','truck122']);
+});
+
 test('cross-company, missing part and unauthenticated writes are rejected',async()=>{
   await expect(call(request('savePart',{equipmentId:'truck121',part:cap},'other'))).rejects.toMatchObject({code:'not-found'});
   await expect(call(request('logReplacement',{eventId:'event1',equipmentId:'truck121',partId:'absent',replacement:{date:'2027-01-01',quantity:1}}))).rejects.toMatchObject({code:'not-found'});

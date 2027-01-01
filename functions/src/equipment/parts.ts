@@ -163,6 +163,8 @@ export const eQuipmentParts = onCall({ timeoutSeconds: 60, memory: '256MiB' }, a
       if (existing && (word(existing.manufacturer).toLowerCase() !== part.manufacturer.toLowerCase() ||
         word(existing.partNumber).toLowerCase() !== part.partNumber.toLowerCase()))
         throw new HttpsError('already-exists', 'Part key collision; review the existing catalog entry');
+      if (existing && !(existing.equipmentIds || []).includes(equipmentId) && input?.confirmSharedFitment !== true)
+        throw new HttpsError('failed-precondition', 'Confirm this part fits the selected truck before sharing it');
       const equipmentIds = [...new Set([...(Array.isArray(existing?.equipmentIds) ? existing.equipmentIds : []), equipmentId])];
       // An existing fleet entry keeps its curated data; linking another truck never overwrites it.
       const updateFields = existing ? (input?.edit === true ? part : {}) : part;
