@@ -219,6 +219,19 @@ test('five-load catch-up real handlers retain pending receipts and deduplicate r
  expect([...database.keys()].filter(k=>k.startsWith('packets/processed/'))).toHaveLength(5);
  expect([...database.keys()].filter(k=>k.startsWith('packets/incoming/')||k.startsWith('packets/rejected/'))).toHaveLength(0);
 });
+test('missing reserved packet becomes review without replaying a historical load',async()=>{
+ const first=await call(ingestWatchdogPullV2,'ingestWatchdogPullV2',observation());
+ expect(first.result.status).toBe('queued');
+ const {identity,packetId}=first.result;
+ const entry=documents.get('watchdog_v2_deliveries/'+identity);
+ entry.createdAt=Date.now()-11*60*1000;
+ database.delete('packets/incoming/'+packetId);
+ const receipt=await call(getWatchdogPullReceiptV2,'getWatchdogPullReceiptV2',{identity});
+ expect(receipt.result).toMatchObject({identity,packetId,status:'review',needsReview:true});
+ expect(receipt.result.issues[0]).toMatch(/no incoming, processed, or rejected packet/);
+ expect(database.has('packets/incoming/'+packetId)).toBe(false);
+ expect(database.has('packets/processed/'+packetId)).toBe(false);
+});
 test('top-only requires an explicitly enabled canonical sender and keeps zero removal',async()=>{
  const body={...observation(),senderId:'123456789@lid',chat:observation().chat.replace('Top 12.5\nBottom 11.125\n165 bbl', '@ 6\u2032 5\u2033 off')};
  const {watchdogSenderKey}=require('../senderOwnership');const policy=documents.get('watchdog_v2_config/laptop');

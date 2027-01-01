@@ -216,6 +216,17 @@ export const getWatchdogPullReceiptV2=https.onRequest(options,async(req,res)=>{
     issues:['Processor held this load: '+String(rejected.reason||'rejected')+'. Review the original record before retrying.'],
     measurements:{tankLevelFeet:entry.top,bottomLevelFeet:entry.reportedBottomFeet??entry.bottom,bblsTaken:entry.bbl,dateTimeUTC:entry.dateTimeUTC}});return;
   }
+  // A reservation with no packet in any processor state cannot complete. Keep
+  // the original identity for review, but release later reports for this well.
+  // Never recreate a historical load here: it may have been removed on purpose.
+  if(Number.isFinite(entry.createdAt)&&Date.now()-entry.createdAt>10*60*1000){
+   const incoming=(await db.ref('packets/incoming/'+entry.packetId).once('value')).val();
+   if(!incoming){
+    res.json({ok:true,identity,packetId:entry.packetId,status:'review',needsReview:true,correctionPending:false,
+     issues:['Reserved load has no incoming, processed, or rejected packet. Verify the original report and well history before replaying.'],
+     measurements:{tankLevelFeet:entry.top,bottomLevelFeet:entry.reportedBottomFeet??entry.bottom,bblsTaken:entry.bbl,dateTimeUTC:entry.dateTimeUTC}});return;
+   }
+  }
  }
 
  if(entry.pendingReview){
