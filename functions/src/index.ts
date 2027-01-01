@@ -3609,6 +3609,7 @@ export {
 export { recoverRejectedPull } from './recoverRejectedPullCallable';
 
 export { eQuipmentDocuments, eQuipmentEquipment, eQuipmentAssignments, eQuipmentDVIR } from './equipment';
+export { eQuipmentParts } from './equipment/parts';
 export {
   listEquipmentInspectionProfiles,
   getEquipmentInspectionProfile,
